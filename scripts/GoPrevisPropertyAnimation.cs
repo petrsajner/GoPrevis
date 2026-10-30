@@ -117,6 +117,7 @@ public partial class GoPrevisApp
             all.Add(BindProperty(id,name,"Display","Visible","Visible","",p,()=>e.Data.Visible?1:0,v=>e.Data.Visible=v>=.5,0,1,true));
             all.Add(BindProperty(id,name,"Display","ShowLabel","Show label","",p,()=>e.Data.Appearance.ShowLabel?1:0,v=>e.Data.Appearance.ShowLabel=v>=.5,0,1,true));
             all.AddRange(BindVector(id,name,"Material/Color","Color",p,()=>PropertyBaseColor(e),v=>e.Data.Appearance.ColorOverride=v,"",0,1,true));
+            if(!IsSceneLightKind(e.Data.Kind))all.Add(BindProperty(id,name,"Material","Opacity","Opacity","",p,()=>e.Data.Appearance.Opacity,v=>e.Data.Appearance.Opacity=(float)v,0,1));
             if(e.Data.Light is {} light)
             {
                 all.Add(BindProperty(id,name,"Light","Light.Enabled","Enabled","",p,()=>e.Data.Light!.Enabled?1:0,v=>e.Data.Light!.Enabled=v>=.5,0,1,true));

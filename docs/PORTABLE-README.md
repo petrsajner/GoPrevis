@@ -1,4 +1,4 @@
-# GoPrevis 0.21.1 Alpha - Animation editor update
+# GoPrevis 0.22.0 Alpha - Animation editor update
 
 This is an alpha development build. Extract the complete archive and launch **GoPrevis.exe**. Keep the executable, PCK, runtime directory and tools together. Godot and the .NET SDK do not need to be installed.
 
@@ -10,9 +10,16 @@ The example also contains a walking figure, an animated light, material color, c
 
 Read **docs/ANIMATION-EDITOR.md** for controls, keyframes, curve handles, filtering, copy/paste and source-time animation. The earlier complete English PDF manual is also included for the broader scene-building workflow.
 
+Use the new overview navigator to zoom from a complete shot to individual frames. Wheel zooms time, Ctrl+wheel zooms graph values and Space+drag pans. P/R/S/T reveal Position/Rotation/Scale/Opacity; U shows keyed properties, UU modified properties and Shift adds or hides another property group. Edit → Timeline shortcuts opens the control reference.
+
+Select an animated object or camera and use **Edit → Save animation to library…**. Your editable action appears in **Motions → My animations**. Apply it to a compatible selected target at the playhead, edit its keys and use **Update saved**, or Save as another action. Relative placement and original placement are available. Applying replaces only the destination's animation and is one Undo action.
+
 ## Included animation tools
 
 - Independent XYZ transform and joint-correction channels.
+- Shared time zoom and navigator across Dope sheet, Graph and Clips; independent value zoom and temporary hand panning.
+- After Effects property-reveal shortcuts and keyable object opacity.
+- Named editable user actions for objects, character actions and camera flights, with owned human mocap sources.
 - Expandable property hierarchy; animated/selected/search/pinned filters.
 - Value and signed-speed graphs with weighted Bezier handles and numeric Time/Value/Speed editing.
 - Editable numeric property fields directly in Dope sheet and Graph, with precise scrubbing.
@@ -21,7 +28,7 @@ Read **docs/ANIMATION-EDITOR.md** for controls, keyframes, curve handles, filter
 - Keyable lights, colors, visibility, camera and environment settings, paths and motion playback controls.
 - Integrated mocap source time, additive body corrections and synchronized color/depth/pose exports.
 
-Projects saved by this build use schema 14. Existing projects load; older application versions cannot open newly saved schema-14 projects. Use Save project as to keep a separate copy when needed.
+Projects saved by this build use schema 14. Earlier projects load; application versions before 0.21 cannot open schema-14 projects. Use 0.22 or newer for editable library actions and object opacity, and Save project as to keep a separate copy when needed.
 
 All manual scene, animation, camera and export tools work without an AI key. AI Director and the optional Vividia connection have their own settings. No paid AI request is made by opening or playing an example.
 

@@ -104,12 +104,14 @@ public partial class GoPrevisApp
         public override void _Ready()
         {
             FocusMode=FocusModeEnum.All;
+            ClipContents=true;
             TooltipText = "Select a clip, key or track and press Delete to remove its animation. Right-click a clip for Duplicate, Copy, Paste or Delete. Ctrl/Shift adds keys. Drag the ruler to scrub; clip edges trim IN/OUT. Grey blocks show unused recorded source data.";
             UpdateMinimumHeight();
         }
 
         public override void _Input(InputEvent input)
         {
+            if(UpdateTimelineNavigation(input))return;
             if(_marquee&&input is InputEventMouseMotion){UpdateMarquee(GetLocalMousePosition());GetViewport().SetInputAsHandled();return;}
             if (_dragClip == null && _dragPathEntry == null && !_dragKey && !_scrubbing&&!_marquee) return;
             if (input is InputEventMouseMotion)
@@ -278,7 +280,7 @@ public partial class GoPrevisApp
             {
                 float x = Left + TrackWidth * i / ticks;
                 DrawLine(new Vector2(x, Top - 6), new Vector2(x, end), App._line);
-                string label = (ViewStart+ViewDuration * i / ticks).ToString("0.##", CultureInfo.InvariantCulture) + " s";
+                string label=TimelineTimeText.Label(ViewStart+ViewDuration*i/ticks,ViewDuration);
                 DrawString(font, new Vector2(Math.Min(x, Size.X - 34), 15), label, fontSize: 11, modulate: App._muted);
             }
             if(ViewEnd>App._duration+.01){float endX=X(App._duration);DrawLine(new(endX,Top),new(endX,end),new Color("b89b6d"));DrawString(font,new(endX+4,Top+13),"Shot end",fontSize:9,modulate:new Color("b89b6d"));}
@@ -305,22 +307,23 @@ public partial class GoPrevisApp
                 else DrawMotionRow(row.Object!, y, selected);
             }
             float head = X(App._time);
-            DrawLine(new Vector2(head, Top - 5), new Vector2(head, end), new Color("e8dcff"), 1.5f);
-            DrawColoredPolygon(new[] { new Vector2(head - 4, Top - 6), new Vector2(head + 4, Top - 6), new Vector2(head, Top) }, new Color("e8dcff"));
+            if(head>=Left&&head<=Left+TrackWidth)
+            {DrawLine(new Vector2(head, Top - 5), new Vector2(head, end), new Color("e8dcff"), 1.5f);
+            DrawColoredPolygon(new[] { new Vector2(head - 4, Top - 6), new Vector2(head + 4, Top - 6), new Vector2(head, Top) }, new Color("e8dcff"));}
             DrawMarquee();
         }
 
         private void DrawTransformRow(TrackRow row, float y, bool selected)
         {
             DrawRect(new Rect2(Left, y + 2, TrackWidth, RowHeight - 5), row.Child ? new Color("202027") : new Color("28232f"));
-            if(row.Camera is {} moving&&!row.Child&&App.CameraMovementActive(moving))
+            if(row.Camera is {} moving&&!row.Child&&App.CameraMovementActive(moving)&&moving.Movement.Start<ViewEnd&&moving.Movement.Start+moving.Movement.Duration>ViewStart)
             {
-                var movement=moving.Movement;float from=X(movement.Start),to=X(Math.Min(App._duration,movement.Start+movement.Duration));DrawRect(new Rect2(from,y+2,Math.Max(2,to-from),19),new Color("38565d"));
+                var movement=moving.Movement;float from=X(Math.Max(ViewStart,movement.Start)),to=X(Math.Min(ViewEnd,movement.Start+movement.Duration));DrawRect(new Rect2(from,y+2,Math.Max(2,to-from),19),new Color("38565d"));
                 DrawString(ThemeDB.FallbackFont,new Vector2(from+6,y+16),Fit(movement.Mode+(movement.Mode=="Orbit"?" · "+movement.OrbitDegrees.ToString("0.#")+"°":""),to-from-12),fontSize:11,modulate:new Color("bde5ec"));
                 if(_selectedItem is {} item&&item.Target==moving.Id&&(item.Kind=="CameraMove"||item.Kind=="TrackTransform"&&item.Channel=="All"))DrawRect(new Rect2(from,y+2,Math.Max(2,to-from),19),new Color("bde5ec"),false,1.5f);
             }
             double[] times = KeyTimes(row);
-            foreach (double time in times)
+            foreach (double time in times.Where(t=>t>=ViewStart&&t<=ViewEnd))
             {
                 bool chosen = IsTimelineKeySelected(row,time);
                 Diamond(X(time), y + 11, chosen ? new Color("f0e6ff") : selected ? App._accent : new Color("897c9b"));
@@ -333,7 +336,7 @@ public partial class GoPrevisApp
         {
             DrawRect(new Rect2(Left,y+2,TrackWidth,RowHeight-5),row.Child?new Color("28251f"):new Color("302a21"));
             var times=KeyTimes(row);
-            foreach(double time in times)
+            foreach(double time in times.Where(t=>t>=ViewStart&&t<=ViewEnd))
             {
                 bool chosen=IsTimelineKeySelected(row,time);
                 Diamond(X(time),y+11,chosen?new Color("fff0cd"):selected?new Color("e7c787"):new Color("b49b70"));
@@ -360,7 +363,7 @@ public partial class GoPrevisApp
                 if (chosen) DrawRect(rect, App._accent, false, 1);
                 var previous = clips.Where(c => c != clip && c.Start <= clip.Start).LastOrDefault();
                 double overlap = previous == null ? 0 : Math.Min(clip.BlendIn, previous.Start + previous.Duration - clip.Start);
-                if (overlap > 0)
+                if (overlap > 0&&clip.Start+overlap>ViewStart)
                 {
                     float blendEnd = Math.Min(finish, X(clip.Start + overlap));
                     DrawRect(new Rect2(start, y + 2, blendEnd - start, 19), new Color("8a72a6"));
@@ -374,9 +377,9 @@ public partial class GoPrevisApp
             // Selected trim handles remain visible and reachable when an
             // overlapping incoming clip is drawn above the outgoing clip.
             var selectedClip=_selectedItem is {Kind:"MotionClip"} chosenClip&&chosenClip.Target==actor.Data.Id?clips.FirstOrDefault(c=>c.Id==chosenClip.Id):null;
-            if(selectedClip!=null)
+            if(selectedClip!=null&&selectedClip.Start<ViewEnd&&selectedClip.Start+selectedClip.Duration>ViewStart)
             {
-                float begin=X(selectedClip.Start),end=X(Math.Min(App._duration,selectedClip.Start+selectedClip.Duration));
+                float begin=X(Math.Max(ViewStart,selectedClip.Start)),end=X(Math.Min(ViewEnd,selectedClip.Start+selectedClip.Duration));
                 DrawRect(new Rect2(begin,y+2,Math.Max(2,end-begin),19),App._accent,false,1);
                 DrawLine(new Vector2(begin+3,y+5),new Vector2(begin+3,y+18),new Color("f0e0ff"),2);
                 DrawLine(new Vector2(end-3,y+5),new Vector2(end-3,y+18),new Color("f0e0ff"),2);
@@ -388,14 +391,13 @@ public partial class GoPrevisApp
             double[] times = ActorPathRuntime.PointTimes(actor.Data.Path);
             if (times.Length > 0)
             {
-                float begin = X(Math.Clamp(actor.Data.Path.Start + times[0], 0, App._duration));
-                float finish = X(Math.Clamp(actor.Data.Path.Start + times[^1], 0, App._duration));
-                DrawRect(new Rect2(begin, y + 9, Math.Max(2, finish - begin), 4), new Color("3b6570"));
+                double start=Math.Max(ViewStart,actor.Data.Path.Start+times[0]),end=Math.Min(ViewEnd,actor.Data.Path.Start+times[^1]);
+                if(end>=start){float begin=X(start),finish=X(end);DrawRect(new Rect2(begin,y+9,Math.Max(2,finish-begin),4),new Color("3b6570"));}
             }
             for (int i = 0; i < times.Length; i++)
             {
                 double absoluteTime = actor.Data.Path.Start + times[i];
-                if (absoluteTime < 0 || absoluteTime > App._duration) continue;
+                if (absoluteTime < ViewStart || absoluteTime > ViewEnd) continue;
                 float x = X(absoluteTime);
                 Color color = actor.Data.Path.Enabled ? selected && i == App._selectedPathPoint
                     ? new Color("c2f5fc") : new Color("78c4d1") : new Color("62757a");
@@ -406,6 +408,7 @@ public partial class GoPrevisApp
 
         public override void _GuiInput(InputEvent input)
         {
+            if(BeginTimelineNavigation(input))return;
             if(_marquee&&input is InputEventMouseMotion marqueeMotion){UpdateMarquee(marqueeMotion.Position);AcceptEvent();return;}
             if (input is InputEventMouseButton button && button.ButtonIndex is MouseButton.Left or MouseButton.Right)
             {

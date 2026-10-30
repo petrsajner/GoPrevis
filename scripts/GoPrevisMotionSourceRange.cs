@@ -40,18 +40,16 @@ public partial class GoPrevisApp
     }
     partial class TimelineView
     {
-        double _motionViewStart,_motionViewEnd;
-        double ViewStart=>_motionViewEnd>_motionViewStart?_motionViewStart:0;
-        double ViewEnd=>_motionViewEnd>_motionViewStart?_motionViewEnd:App._duration;
+        double ViewStart=>App._animationTimeRange.Start;
+        double ViewEnd=>App._animationTimeRange.End;
         double ViewDuration=>Math.Max(1.0/App._fps,ViewEnd-ViewStart);
         internal void FitMotionSourceRange()
         {
-            if(_motionViewEnd>_motionViewStart){_motionViewStart=_motionViewEnd=0;if(App._motionSourceViewButton!=null)App._motionSourceViewButton.Text="Fit source";UpdateMinimumHeight();return;}
+            if(App._animationTimeRange.Minimum<0||App._animationTimeRange.Maximum>App._duration+1e-6){App.FitAnimationShot();UpdateMinimumHeight();return;}
             var entry=App._selected;var clip=entry?.Data.MotionClips.FirstOrDefault(c=>c.Id==App._selectedClipId);
             if(entry==null||clip==null){App.Status("Select a motion clip to fit its complete source.");return;}
             var data=App.MotionAvailableData(entry,clip);if(data.SourceLength<=0)return;
-            _motionViewStart=Math.Min(0,Math.Max(-MaxSceneDuration,data.Start));
-            _motionViewEnd=Math.Max(App._duration,Math.Min(MaxSceneDuration,Math.Max(data.End,clip.Start+clip.Duration)));
+            App._animationTimeRange.FitSource(data.Start,Math.Max(data.End,clip.Start+clip.Duration));
             if(App._motionSourceViewButton!=null)App._motionSourceViewButton.Text="Shot range";
             UpdateMinimumHeight();App.Status("Source "+data.SourceLength.ToString("0.###")+" s · grey: unused source · color: active clip · Fit source returns to shot range.");
         }

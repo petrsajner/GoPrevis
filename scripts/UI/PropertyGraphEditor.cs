@@ -28,6 +28,16 @@ public partial class PropertyGraphEditor : Control
     public Action? Changed;
     public Action<double>? Scrub;
     public Action? SelectionChanged;
+    public Func<bool>? SpaceHeld;
+    public Action? PanStarted;
+    TimelineNavigationRange? _navigation;
+    public TimelineNavigationRange? Navigation
+    {
+        get=>_navigation;
+        set{if(_navigation==value)return;if(_navigation!=null)_navigation.Changed-=SyncNavigation;_navigation=value;if(_navigation!=null)_navigation.Changed+=SyncNavigation;SyncNavigation();}
+    }
+    void SyncNavigation(){if(_navigation!=null){_timeFrom=_navigation.Start;_timeTo=_navigation.End;}QueueRedraw();}
+    public override void _ExitTree(){if(_navigation!=null)_navigation.Changed-=SyncNavigation;}
 
     readonly HashSet<string> _selected = new(StringComparer.Ordinal);
     readonly Dictionary<string, KeySnapshot> _original = new(StringComparer.Ordinal);
@@ -59,6 +69,9 @@ public partial class PropertyGraphEditor : Control
     public double? SelectedTime => SelectedKeys().FirstOrDefault()?.Key.Time;
     public double? SelectedValue => SelectedKeys().FirstOrDefault()?.Key.Value;
     public double? SelectedSpeed => SelectedKeys().FirstOrDefault() is { } key ? KeySpeed(key) : null;
+    internal double[] SelectedKeyTimes()=>SelectedKeys().Select(k=>k.Key.Time).ToArray();
+    internal (double From,double To,double Low,double High) ViewBounds=>(_timeFrom,_timeTo,_low,_high);
+    internal Rect2 PlotRect=>Plot;
     internal Vector2 KeyScreenPoint(string channelIdentity, string keyId)
     {
         var key = AllKeys().FirstOrDefault(k => k.Binding.Identity == channelIdentity && k.Key.Id == keyId);
@@ -69,14 +82,14 @@ public partial class PropertyGraphEditor : Control
         var key = AllKeys().FirstOrDefault(k => k.Binding.Identity == channelIdentity && k.Key.Id == keyId);
         return key == null ? new Vector2(float.NaN, float.NaN) : HandlePoint(key, incoming);
     }
-    Rect2 Plot => new(new Vector2(65, 34), new Vector2(Math.Max(30, Size.X - 82), Math.Max(30, Size.Y - 67)));
+    Rect2 Plot => new(new Vector2(65, 28), new Vector2(Math.Max(30, Size.X - 82), Math.Max(30, Size.Y - 58)));
 
     public override void _Ready()
     {
         FocusMode = FocusModeEnum.All;
         MouseFilter = MouseFilterEnum.Stop;
         CustomMinimumSize = new Vector2(280, 160);
-        TooltipText = "Value / speed graph. Drag keys or tangent handles. Double-click adds a key. Ctrl-click toggles selection. Drag empty space to select. Wheel zooms; Ctrl: values only; Shift: time only. Middle-drag pans. F fits. Delete removes selected keys.";
+        TooltipText = "Value / speed graph. Wheel zooms time around the pointer; Ctrl+wheel zooms values; Shift+wheel pans time. Space+drag or middle-drag pans both axes. Drag keys / tangents; double-click adds a key. F fits the graph; Shift+F fits selected keys. Home moves to the first frame.";
     }
 
     public override void _Process(double delta)
@@ -87,7 +100,7 @@ public partial class PropertyGraphEditor : Control
             _selectionSignature = signature;
             _speedPreviously = SpeedMode;
             _selected.RemoveWhere(id => !AllKeys().Any(k => k.Identity == id));
-            FitCurves();
+            if(_navigation==null)FitCurves();else FitValues();
         }
         if (_lastTime != Time) { _lastTime = Time; QueueRedraw(); }
     }
@@ -159,22 +172,26 @@ public partial class PropertyGraphEditor : Control
     }
     public void FitCurves()
     {
-        _timeFrom = 0;
-        _timeTo = Math.Max(.1, Duration);
+        if(_navigation!=null)_navigation.FitShot();
+        else{_timeFrom=0;_timeTo=Math.Max(.1,Duration);}
+        FitValues();
+    }
+    public void FitValues()
+    {
         double min = double.PositiveInfinity, max = double.NegativeInfinity;
         foreach (var channel in Channels)
         {
             var curve = channel.Curve();
             for (int i = 0; i <= 192; i++)
             {
-                double t = _timeTo * i / 192.0;
+                double t = _timeFrom+(_timeTo-_timeFrom) * i / 192.0;
                 double v = SpeedMode ? PropertyCurveRuntime.Velocity(curve, t)
                     : PropertyCurveRuntime.Evaluate(curve, t, channel.Read());
                 if (!double.IsFinite(v)) continue;
                 min = Math.Min(min, v); max = Math.Max(max, v);
             }
             if (!SpeedMode && curve != null)
-                foreach (var key in curve.Keys) { min = Math.Min(min, key.Value); max = Math.Max(max, key.Value); }
+                foreach (var key in curve.Keys.Where(k=>k.Time>=_timeFrom&&k.Time<=_timeTo)) { min = Math.Min(min, key.Value); max = Math.Max(max, key.Value); }
         }
         if (!double.IsFinite(min) || !double.IsFinite(max)) { min = -1; max = 1; }
         if (SpeedMode) { min = Math.Min(0, min); max = Math.Max(0, max); }
@@ -198,7 +215,7 @@ public partial class PropertyGraphEditor : Control
             float y = plot.Position.Y + plot.Size.Y * fraction;
             DrawLine(new Vector2(x, plot.Position.Y), new Vector2(x, plot.End.Y), _grid);
             DrawLine(new Vector2(plot.Position.X, y), new Vector2(plot.End.X, y), _grid);
-            DrawString(font, new Vector2(x - 8, plot.End.Y + 17), Number(_timeFrom + (_timeTo - _timeFrom) * fraction) + "s", fontSize: 10, modulate: _muted);
+            DrawString(font,new Vector2(Math.Min(x-8,Size.X-64),plot.End.Y+17),TimelineTimeText.Label(_timeFrom+(_timeTo-_timeFrom)*fraction,_timeTo-_timeFrom),fontSize:10,modulate:_muted);
             DrawString(font, new Vector2(3, y + 4), Number(_high - (_high - _low) * fraction), fontSize: 10, modulate: _muted);
         }
         if (_low <= 0 && _high >= 0)
@@ -249,7 +266,7 @@ public partial class PropertyGraphEditor : Control
             DrawRect(_marquee, new Color(.5f, .4f, .9f, .12f));
             DrawRect(_marquee, new Color("ae91ef"), false);
         }
-        string hint = SelectedKeyCount == 0 ? "Double-click to add a key · F: fit · Wheel: zoom · Middle-drag: pan"
+        string hint = SelectedKeyCount == 0 ? "Wheel: time zoom · Ctrl+wheel: value zoom · Space+drag: pan · F: fit"
             : SelectedKeyCount + " selected · Drag keys / handles · Delete · Right-click: interpolation";
         DrawString(font, new Vector2(8, Size.Y - 4), hint, fontSize: 10, modulate: _muted);
     }
@@ -343,11 +360,16 @@ public partial class PropertyGraphEditor : Control
         GrabFocus();
         if (mouse.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown)
         {
-            Zoom(mouse.Position, mouse.ButtonIndex == MouseButton.WheelUp ? .8 : 1.25, !mouse.CtrlPressed, !mouse.ShiftPressed);
+            if(mouse.ShiftPressed&&!mouse.CtrlPressed)
+            {
+                double change=(_timeTo-_timeFrom)*(mouse.ButtonIndex==MouseButton.WheelUp?-.12:.12);
+                PanTime(change);
+            }
+            else Zoom(mouse.Position,mouse.ButtonIndex==MouseButton.WheelUp?.8:1.25,!mouse.CtrlPressed,mouse.CtrlPressed);
             AcceptEvent(); return;
         }
-        if (mouse.ButtonIndex == MouseButton.Middle)
-        { _drag = DragMode.Pan; _down = _last = mouse.Position; AcceptEvent(); return; }
+        if (mouse.ButtonIndex == MouseButton.Middle||mouse.ButtonIndex==MouseButton.Left&&SpaceHeld?.Invoke()==true)
+        { _drag = DragMode.Pan; _down = _last = mouse.Position;PanStarted?.Invoke(); AcceptEvent(); return; }
         if (mouse.ButtonIndex == MouseButton.Right)
         {
             var hit = HitKey(mouse.Position);
@@ -416,7 +438,7 @@ public partial class PropertyGraphEditor : Control
         {
             var change = at - _last;
             double panTime = -change.X / Plot.Size.X * (_timeTo - _timeFrom), panValue = change.Y / Plot.Size.Y * (_high - _low);
-            _timeFrom += panTime; _timeTo += panTime; _low += panValue; _high += panValue; _last = at; QueueRedraw(); return;
+            PanTime(panTime);_low+=panValue;_high+=panValue;_last=at;QueueRedraw();return;
         }
         if (_drag == DragMode.Scrub) { Scrub?.Invoke(Snap(Seconds(at.X))); QueueRedraw(); return; }
         if (_drag == DragMode.Marquee)
@@ -513,9 +535,14 @@ public partial class PropertyGraphEditor : Control
     {
         if (horizontal)
         {
-            double pivot = Seconds(at.X), span = Math.Clamp((_timeTo - _timeFrom) * factor, 2.0 / Math.Max(1, Fps), Math.Max(10, Duration * 8));
-            double fraction = (pivot - _timeFrom) / (_timeTo - _timeFrom);
-            _timeFrom = pivot - span * fraction; _timeTo = _timeFrom + span;
+            double pivot=Seconds(at.X);
+            if(_navigation!=null)_navigation.Zoom(factor,pivot);
+            else
+            {
+                double span=Math.Clamp((_timeTo-_timeFrom)*factor,1.0/Math.Max(1,Fps),Math.Max(.1,Duration));
+                double fraction=Math.Clamp((pivot-_timeFrom)/Math.Max(1e-9,_timeTo-_timeFrom),0,1);
+                _timeFrom=Math.Clamp(pivot-span*fraction,0,Math.Max(0,Duration-span));_timeTo=_timeFrom+span;
+            }
         }
         if (vertical)
         {
@@ -524,6 +551,11 @@ public partial class PropertyGraphEditor : Control
             _low = pivot - span * fraction; _high = _low + span;
         }
         QueueRedraw();
+    }
+    void PanTime(double change)
+    {
+        if(_navigation!=null)_navigation.Pan(change);
+        else{double span=_timeTo-_timeFrom;_timeFrom=Math.Clamp(_timeFrom+change,0,Math.Max(0,Duration-span));_timeTo=_timeFrom+span;}
     }
 
     public bool DeleteSelectedKeys()

@@ -15,12 +15,13 @@ public partial class GoPrevisApp
         {
             if(data.VariantType!=Variant.Type.Dictionary)return false;var d=data.AsGodotDictionary();if(!d.ContainsKey("goprevis_type"))return false;
             if(d["goprevis_type"].AsString()=="asset")return true;
+            if(d["goprevis_type"].AsString()=="animation")return App.CanDropSavedAnimation(d["id"].AsString(),position);
             if(d["goprevis_type"].AsString()=="pose")return App.FindLibraryPose(d["id"].AsString()) is {} pose&&(App.PickMotionTarget(position) is not {} poseTarget||App.CompatiblePose(poseTarget,pose));
             var motion=MotionCatalog.Find(d["id"].AsString());var target=App.PickMotionTarget(position);return motion!=null&&(target==null||App.CompatibleMotion(target,motion));
         }
         public override void _DropData(Vector2 position,Variant data)
         {
-            var d=data.AsGodotDictionary();try{if(d["goprevis_type"].AsString()=="asset")App.DropAsset(d["id"].AsString(),App.GroundPoint(position));else if(d["goprevis_type"].AsString()=="pose")App.DropPose(d["id"].AsString(),App.PickMotionTarget(position),App.GroundPoint(position));else App.DropMotion(d["id"].AsString(),App.PickMotionTarget(position),App.GroundPoint(position));}catch(Exception ex){App.Error(ex.Message);}
+            var d=data.AsGodotDictionary();try{if(d["goprevis_type"].AsString()=="asset")App.DropAsset(d["id"].AsString(),App.GroundPoint(position));else if(d["goprevis_type"].AsString()=="animation")App.DropSavedAnimation(d["id"].AsString(),position);else if(d["goprevis_type"].AsString()=="pose")App.DropPose(d["id"].AsString(),App.PickMotionTarget(position),App.GroundPoint(position));else App.DropMotion(d["id"].AsString(),App.PickMotionTarget(position),App.GroundPoint(position));}catch(Exception ex){App.Error(ex.Message);}
         }
     }
     partial class LibraryCard:Button

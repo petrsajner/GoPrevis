@@ -13,6 +13,7 @@ public partial class GoPrevisApp
         public Material? OriginalOverride;
         public Material?[] OriginalSurfaces=Array.Empty<Material?>();
         public readonly List<Material> Tints=new();
+        public readonly List<(BaseMaterial3D Material,float Alpha,BaseMaterial3D.TransparencyEnum Transparency)> TintBases=new();
     }
     sealed class ObjectAppearanceState
     {
@@ -20,6 +21,7 @@ public partial class GoPrevisApp
         public readonly List<ObjectMaterialState> Meshes=new();
         public Label3D Label=null!;
         public float[]? AppliedColor;
+        public float AppliedOpacity=1;
     }
     readonly Dictionary<string,ObjectAppearanceState> _objectAppearanceStates=new(StringComparer.Ordinal);
     VBoxContainer _objectAppearancePanel=null!,_objectMaterialControls=null!;
@@ -27,10 +29,12 @@ public partial class GoPrevisApp
     ColorPickerButton _objectColor=null!;
     LineEdit _objectColorHex=null!;
     Button _objectOriginalColor=null!,_objectMaterialHeader=null!;
+    SpinBox? _objectOpacity;
     bool _objectColorGesture,_objectMaterialExpanded=true;
 
     static Color? AppearanceColor(ObjectAppearanceData data)
     {
+        if(!float.IsFinite(data.Opacity)||data.Opacity<0||data.Opacity>1)throw new FormatException("Object opacity must be between zero and one.");
         var value=data.ColorOverride;
         if(value==null)return null;
         if(value.Length!=3||value.Any(v=>!float.IsFinite(v)||v<0||v>1))throw new FormatException("Object color must contain three RGB values between zero and one.");
@@ -59,7 +63,7 @@ public partial class GoPrevisApp
                 material.Mesh.MaterialOverride=material.OriginalOverride;
                 for(int i=0;i<material.OriginalSurfaces.Length;i++)material.Mesh.SetSurfaceOverrideMaterial(i,material.OriginalSurfaces[i]);
             }
-            foreach(var tint in material.Tints)tint.Dispose();material.Tints.Clear();
+            foreach(var tint in material.Tints)tint.Dispose();material.Tints.Clear();material.TintBases.Clear();
         }
     }
     static void ReleaseObjectAppearanceState(ObjectAppearanceState state)
@@ -70,35 +74,41 @@ public partial class GoPrevisApp
     {
         foreach(var state in _objectAppearanceStates.Values)ReleaseObjectAppearanceState(state);_objectAppearanceStates.Clear();
     }
-    static Material ObjectTintMaterial(Material? source,Color color)
+    static BaseMaterial3D ObjectTintMaterial(Material? source,Color? color)
     {
         BaseMaterial3D tint=source is BaseMaterial3D material?(BaseMaterial3D)material.Duplicate():new StandardMaterial3D{Roughness=.8f};
-        tint.ResourceName="GoPrevis sketch color";tint.AlbedoTexture=null;tint.AlbedoColor=color;return tint;
+        tint.ResourceName="GoPrevis appearance";if(color is {} chosen){tint.AlbedoTexture=null;tint.AlbedoColor=chosen;}return tint;
     }
+    bool ObjectAppearanceNeedsUpdate(Entry entry)=>_objectAppearanceStates.TryGetValue(entry.Data.Id,out var state)&&
+        (!SameAppearanceColor(state.AppliedColor,entry.Data.Appearance.ColorOverride)||Math.Abs(state.AppliedOpacity-entry.Data.Appearance.Opacity)>1e-6);
     void ApplyObjectAppearance(Entry entry)
     {
         entry.Data.Appearance??=new();var color=AppearanceColor(entry.Data.Appearance);var state=EnsureObjectAppearanceState(entry);
-        if(!SameAppearanceColor(state.AppliedColor,entry.Data.Appearance.ColorOverride))
+        float opacity=entry.Data.Appearance.Opacity;
+        if(!SameAppearanceColor(state.AppliedColor,entry.Data.Appearance.ColorOverride)||(state.AppliedOpacity<.9999f)!=(opacity<.9999f))
         {
             RestoreObjectMaterials(state);
-            if(color is {} chosen)
+            if(color!=null||opacity<.9999f)
             {
                 foreach(var material in state.Meshes)
                 {
                     if(!GodotObject.IsInstanceValid(material.Mesh)||material.Mesh.Mesh==null)continue;
                     if(material.OriginalOverride!=null)
                     {
-                        var tint=ObjectTintMaterial(material.OriginalOverride,chosen);material.Tints.Add(tint);material.Mesh.MaterialOverride=tint;
+                        var tint=ObjectTintMaterial(material.OriginalOverride,color);material.Tints.Add(tint);material.TintBases.Add((tint,tint.AlbedoColor.A,tint.Transparency));material.Mesh.MaterialOverride=tint;
                     }
                     else for(int i=0;i<material.Mesh.Mesh.GetSurfaceCount();i++)
                     {
                         var source=i<material.OriginalSurfaces.Length?material.OriginalSurfaces[i]:null;source??=material.Mesh.Mesh.SurfaceGetMaterial(i);
-                        var tint=ObjectTintMaterial(source,chosen);material.Tints.Add(tint);material.Mesh.SetSurfaceOverrideMaterial(i,tint);
+                        var tint=ObjectTintMaterial(source,color);material.Tints.Add(tint);material.TintBases.Add((tint,tint.AlbedoColor.A,tint.Transparency));material.Mesh.SetSurfaceOverrideMaterial(i,tint);
                     }
                 }
             }
             state.AppliedColor=entry.Data.Appearance.ColorOverride?.ToArray();
         }
+        foreach(var material in state.Meshes)foreach(var value in material.TintBases)
+        {var albedo=value.Material.AlbedoColor;albedo.A=value.Alpha*opacity;value.Material.AlbedoColor=albedo;value.Material.Transparency=opacity<.9999f?BaseMaterial3D.TransparencyEnum.Alpha:value.Transparency;}
+        state.AppliedOpacity=opacity;
         RefreshObjectLabel(entry,state);
     }
     void RefreshObjectLabel(Entry entry,ObjectAppearanceState state)
@@ -125,6 +135,9 @@ public partial class GoPrevisApp
         };_objectAppearancePanel.AddChild(_objectShowLabel);
         _objectMaterialHeader=Button("▾ Material",()=>{},true);_objectMaterialHeader.Alignment=HorizontalAlignment.Left;_objectMaterialHeader.ButtonPressed=true;_objectAppearancePanel.AddChild(_objectMaterialHeader);
         _objectMaterialControls=new VBoxContainer();_objectMaterialControls.AddThemeConstantOverride("separation",4);_objectAppearancePanel.AddChild(_objectMaterialControls);
+        _objectOpacity=Spin(0,100,.1,100);_objectOpacity.SizeFlagsHorizontal=SizeFlags.ExpandFill;
+        _objectOpacity.ValueChanged+=value=>{if(!_refreshing&&_selected!=null)AnimationBindings(_selected.Data.Id).First(b=>b.Path=="Opacity").Write?.Invoke(value/100);};
+        _objectMaterialControls.AddChild(Row(Text("Opacity",11,true),_objectOpacity,Text("%",11,true),AnimatedParameterKey("Opacity")));
         _objectMaterialHeader.Pressed+=()=>{_objectMaterialExpanded=!_objectMaterialExpanded;_objectMaterialControls.Visible=_objectMaterialExpanded;_objectMaterialHeader.Text=(_objectMaterialExpanded?"▾ ":"▸ ")+"Material";_objectMaterialHeader.ButtonPressed=_objectMaterialExpanded;};
         _objectColor=new ColorPickerButton{EditAlpha=false,CustomMinimumSize=new Vector2(42,27)};_objectColorHex=new LineEdit{PlaceholderText="#RRGGBB",SizeFlagsHorizontal=SizeFlags.ExpandFill};_objectColorHex.TextSubmitted+=hex=>
         {
@@ -154,6 +167,7 @@ public partial class GoPrevisApp
         bool materialObject=item&&!IsSceneLightKind(_selected!.Data.Kind);_objectMaterialHeader.Visible=materialObject;_objectMaterialControls.Visible=materialObject&&_objectMaterialExpanded;
         if(item)
         {
+            if(_objectOpacity!=null)_objectOpacity.Value=AnimationBindings(_selected!.Data.Id).FirstOrDefault(b=>b.Path=="Opacity")?.Read()*100??100;
             var color=AppearanceColor(_selected!.Data.Appearance??new());if(color==null){var mesh=Descendants(_selected.Node).OfType<MeshInstance3D>().FirstOrDefault(m=>m.Mesh!=null);color=mesh?.GetActiveMaterial(0) is BaseMaterial3D material?material.AlbedoColor:new Color("b8bcc8");}
             _objectColor.Color=color.Value;_objectColorHex.Text="#"+color.Value.ToHtml(false);_objectOriginalColor.Disabled=_selected.Data.Appearance?.ColorOverride==null;
         }

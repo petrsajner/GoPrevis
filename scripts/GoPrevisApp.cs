@@ -66,7 +66,8 @@ public partial class GoPrevisApp : Control
         var window=GetWindow();float dpiScale=Math.Clamp(Math.Max(DisplayServer.ScreenGetScale(),DisplayServer.ScreenGetDpi()/96f),1,2.5f);window.ContentScaleMode=Window.ContentScaleModeEnum.CanvasItems;window.ContentScaleSize=Vector2I.Zero;window.ContentScaleFactor=dpiScale;
         window.Title="GoPrevis "+AppVersion+" — 3D control clips for AI video";
         BuildTheme(); BuildUi(); BuildWorld(); StarterScene();InitializeProjectProtection();
-        if(OS.GetCmdlineUserArgs().Contains("--animation-editing-test"))_=RunAnimationEditingChecksAndQuit();
+        if(OS.GetCmdlineUserArgs().Contains("--timeline-workflow-test"))_=RunTimelineWorkflowChecksAndQuit();
+        else if(OS.GetCmdlineUserArgs().Contains("--animation-editing-test"))_=RunAnimationEditingChecksAndQuit();
         else if(OS.GetCmdlineUserArgs().Contains("--property-animation-test"))_=RunPropertyAnimationChecksAndQuit();
         else if(OS.GetCmdlineUserArgs().Contains("--credential-isolation-test"))_=RunCredentialIsolationChecksAndQuit();
         else if(OS.GetCmdlineUserArgs().Contains("--vividia-link-test"))_=RunVividiaLinkChecksAndQuit();
@@ -449,6 +450,7 @@ public partial class GoPrevisApp : Control
     }
     public override void _Input(InputEvent input)
     {
+        if(HandleTimelineNavigationInput(input)||HandleTimelinePropertyShortcut(input)){GetViewport().SetInputAsHandled();return;}
         UpdateViewportModifiers(input);
         if(input is InputEventMouseButton { Pressed: false } button) { if(button.ButtonIndex==MouseButton.Right)_rightDown=false; if(button.ButtonIndex==MouseButton.Middle){_middleDown=false;_middleZoom=false;_zoomUndo=false;} if(button.ButtonIndex==MouseButton.Left){ReleasePoseViewportDrag();ReleaseObjectGizmoDrag();EndArrangeDrag();} }
     }

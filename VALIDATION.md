@@ -1,4 +1,18 @@
-# GoPrevis 0.21.1 validation
+# GoPrevis 0.22.0 validation
+
+Prepared: **2026-10-31**. Native Windows verification completed **2026-10-30**, before the work was paused. The resumed packaging uses that same tested executable and application assembly; no application code changed after verification. English UI, Windows x64 alpha, project schema **14** and saved-animation format **1**.
+
+The final exported **GoPrevis.exe 0.22.0** passes **113 timeline-workflow checks** covering shared time navigation, pointer-anchored time/value zoom, Space-drag and tap-to-play, overview handles, fit and frame navigation; After Effects property shortcuts and combined reveal/hide/search behavior; real object opacity and material restoration; saved editable object, body and camera actions; update/save-as/rename/delete and library UI; independent key identities, one-step Undo, source ownership, compatible rigs, relative/absolute placement, live Follow/Look at and analytic camera movement. Moving-target camera placement, animated controller offsets, future Follow activation, legacy correction bases, corrupt entries and invalid timing are included.
+
+The same executable also passes property animation **125**, animation editing **70**, library browser **16**, interaction **38 +15 numeric +14 trim**, timeline deletion **35**, pose corrections **55 +13 timeline**, camera tracking **32**, project workflow **181**, project files **22 +24 layout**, unsaved changes **31**, and shot export **34** checks. Export verification renders **192 frames in three synchronized color/depth/pose passes**. All **12 native suites** exit zero and their stderr logs are empty. Source compilation and the headless smoke suite pass with zero C# warnings/errors.
+
+Actual final-build UI images were inspected, including responsive animation layouts at **1100x700**, **1280x800** and **2560x1440**. The overview reuses the transport row to preserve graph height. The graph retains a usable 100-pixel minimum plotting area in the smallest tested layout. Opacity zero hides source geometry from color/depth/pose capture; partially transparent objects retain geometric depth and pose guidance.
+
+Evidence: `output/native-0.22.0-verified-regression-summary.json`, matching `native-0.22.0-verified-*.log` files, `output/build-goprevis-0.22.0-verified.log` and the exported build's diagnostic `output/` reports. The clean portable ZIP is created with `tools/release/package_windows.py --public`; it verifies required runtime/documentation files and archive CRC, records SHA-256 and source revision, and excludes diagnostic output, user projects and debug symbols. Packaging does not publish a release.
+
+English usage instructions are in `docs/ANIMATION-EDITOR.md` and the portable README. The existing complete English PDF manual remains included for the broader workflow. All manual tools work without an AI key. No paid AI request or GitHub publication is part of this local build completion.
+
+# Historical GoPrevis 0.21.1 validation
 
 Validation date: **2026-10-28**. Windows x64 local alpha build, English UI, schema **14**. Numeric values in both animation hierarchies are editable with precise scrubbing; motion clips support Duplicate / Copy / Paste; selected keys retain their group during dragging; and the timeline distinguishes active motion from unused recorded source data. Fit source changes only the view range. Loop boundaries, actual BVH/native source lengths and held source ends remain explicit.
 

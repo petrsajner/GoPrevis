@@ -38,11 +38,12 @@ public partial class GoPrevisApp
 
     void BuildMotionLibrary()
     {
-        BuildLibraryBrowser("Motions",MotionCatalog.All.Select(m=>new ContentCard(m.Id,m.Name,$"{m.Category} · {m.Duration:0.##} s · {m.License}\n{m.Description}\n{m.Attribution}\nDrag onto a matching actor or empty ground.",null,m)));
+        BuildLibraryBrowser("Motions",MotionCatalog.All.Select(m=>new ContentCard(m.Id,m.Name,$"{m.Category} · {m.Duration:0.##} s · {m.License}\n{m.Description}\n{m.Attribution}\nDrag onto a matching actor or empty ground.",null,m)).Concat(SavedAnimations.Select(AnimationContentCard)));
         _library.AddChild(Button("Import BVH…",ImportMotion));
+        BuildAnimationLibraryTools();
     }
 
-    sealed record ContentCard(string Id,string Name,string Detail,LibraryModel? Model,LibraryMotion? Motion,LibraryPose? Pose=null);
+    sealed record ContentCard(string Id,string Name,string Detail,LibraryModel? Model,LibraryMotion? Motion,LibraryPose? Pose=null,SavedAnimationPreset? Animation=null);
     void BuildPagedCards(Func<ContentCard[]> query,LineEdit search,params OptionButton[] filters)
     {
         var count=Text("",11,true);_library.AddChild(count);int page=0;
@@ -64,8 +65,8 @@ public partial class GoPrevisApp
 
     LibraryCard CreateContentCard(ContentCard item)
     {
-        var card=new LibraryCard{Kind=item.Pose!=null?"pose":item.Motion==null?"asset":"motion",Id=item.Id,Caption=item.Name,CustomMinimumSize=new Vector2(88,116),SizeFlagsHorizontal=SizeFlags.ExpandFill,ClipText=true,TooltipText=item.Name+"\n"+item.Detail};
-        card.Pressed+=()=>{try{if(item.Pose!=null)DropPose(item.Id,_selected!=null&&CompatiblePose(_selected,item.Pose)?_selected:null,new Vector3(0,SceneGroundHeight,0));else if(item.Motion!=null)DropMotion(item.Id,_selected!=null&&CompatibleMotion(_selected,item.Motion)?_selected:null,new Vector3(0,SceneGroundHeight,0));else DropAsset(item.Id,new Vector3(0,SceneGroundHeight,0));}catch(Exception ex){Error(ex.Message);}};
+        var card=new LibraryCard{Kind=item.Animation!=null?"animation":item.Pose!=null?"pose":item.Motion==null?"asset":"motion",Id=item.Id,Caption=item.Name,CustomMinimumSize=new Vector2(88,116),SizeFlagsHorizontal=SizeFlags.ExpandFill,ClipText=true,TooltipText=item.Name+"\n"+item.Detail};
+        card.Pressed+=()=>UseBrowserCard(item);
         AddContentThumbnail(card,item);return card;
     }
 
@@ -74,6 +75,7 @@ public partial class GoPrevisApp
         var box=new VBoxContainer{MouseFilter=MouseFilterEnum.Ignore};box.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);box.OffsetLeft=3;box.OffsetRight=-3;box.OffsetTop=3;box.OffsetBottom=-4;box.AddThemeConstantOverride("separation",2);card.AddChild(box);
         var texture=new TextureRect{ExpandMode=TextureRect.ExpandModeEnum.IgnoreSize,StretchMode=TextureRect.StretchModeEnum.KeepAspectCentered,CustomMinimumSize=new Vector2(80,76),SizeFlagsVertical=SizeFlags.ExpandFill,MouseFilter=MouseFilterEnum.Ignore};box.AddChild(texture);
         var label=Text(item.Name,11);label.HorizontalAlignment=HorizontalAlignment.Center;label.AutowrapMode=TextServer.AutowrapMode.WordSmart;label.MaxLinesVisible=2;label.CustomMinimumSize=new Vector2(0,28);label.MouseFilter=MouseFilterEnum.Ignore;box.AddChild(label);
+        if(item.Animation!=null){texture.Texture=SavedAnimationIcon(item.Animation);return;}
         string path="res://assets/content/thumbnails/"+item.Id+".png";Texture2D? cover=ResourceLoader.Exists(path)?GD.Load<Texture2D>(path):null;if(cover==null&&item.Pose!=null){string saved=SavedPoseLibrary.ThumbnailPath(item.Id);if(System.IO.File.Exists(saved))cover=ImageTexture.CreateFromImage(Image.LoadFromFile(saved));}texture.Texture=cover;
         SubViewport? viewport=null;RiggedActor? actor=null;NativeMotionTrack? native=null;double time=.2;bool hovered=false;
         void CreatePreview()

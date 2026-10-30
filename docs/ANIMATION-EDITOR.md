@@ -1,6 +1,6 @@
-# Animation editor - GoPrevis 0.21.1
+# Animation editor - GoPrevis 0.22.0
 
-This version adds a shared property-animation system, independent axes, and editable value and signed-speed graphs. The UI is English. Existing projects load with their previous animation; new saves use project schema 14 and need GoPrevis 0.21.0 or newer.
+This version adds timeline navigation and reusable editable actions to the shared property-animation system, independent axes, and value/speed graphs. The UI is English. Projects still use schema 14 and existing animation remains compatible. Use GoPrevis 0.22.0 or newer for the navigation, user-action and object-opacity features described here.
 
 ## First animation
 
@@ -35,6 +35,82 @@ In both **Dope sheet** and **Graph**, each individual property row has an editab
 
 Editing an already keyed property writes a key at the playhead. With **Auto key** enabled, editing an unkeyed property also starts its animation. With Auto key disabled, an unkeyed property's field changes its base value. Editing stops playback, and the field keeps your typed value while you work in it.
 
+## Zooming and navigating time
+
+The slim time navigator is an overview of the complete shot. Its highlighted window is the portion currently shown in the editor. Drag the middle of that window to move to an earlier or later section; drag either edge to change its range. Dope sheet, Graph and Clips share this time window, including when you change the selected object. Zooming is a view operation: it does not move keys, change the shot length or change the export range. Shots can be up to 600 seconds long.
+
+1. Use **Fit shot** to see the full sequence. The time labels switch to minutes for long shots.
+2. Point at the moment you want to inspect and roll the wheel over the tracks or graph. Zoom stays anchored under the pointer. Alt+wheel also zooms time.
+3. Hold **Space** and drag to pan around the enlarged view. In Graph this moves both time and values. Middle-button dragging remains available. A tap of Space without dragging starts or pauses playback.
+4. To adjust a small ease or settle, point at the value of interest in Graph and use **Ctrl+wheel** to zoom the vertical scale independently. Your value range stays in place while you edit keys or change time.
+5. Select keys and use **Fit keys / Shift+F** to frame them. **Fit values** fits the graph height to the current time window. **F** fits the shot and graph values.
+
+| Control in the animation workspace | Action |
+| --- | --- |
+| Wheel, or Alt+wheel | Zoom time around the pointer. |
+| Ctrl+wheel over Graph | Zoom values around the pointer. |
+| Shift+wheel | Pan time. |
+| Space+drag, or middle drag | Pan the view. |
+| + / = and - | Zoom time in and out. |
+| ; | Toggle a single-frame time window. |
+| Shift+; | Toggle the full shot range. |
+| Home / End | Go to the first / last shot frame. |
+| F / Shift+F | Fit shot / fit selected keys. |
+
+The hierarchy still scrolls vertically to reach more properties. Numeric text fields keep normal text-entry shortcuts; panning and property shortcuts do not intercept typing.
+
+## Showing tracks with After Effects shortcuts
+
+Click inside the animation workspace first. These shortcuts change the visible properties of the selected object or camera; they do not delete hidden animation. Press a property shortcut again to collapse its tracks. Hold **Shift** while pressing another property shortcut to add or remove that group from the current view.
+
+| Shortcut | Revealed properties |
+| --- | --- |
+| P | Position XYZ. |
+| R | Rotation XYZ. |
+| S | Scale XYZ. |
+| T | Opacity; intensity on a light; reference opacity on a camera. |
+| U | Properties with keys. |
+| UU | Keyed properties and authored values changed from their defaults. |
+| SS | Selected properties and groups. |
+| A | Camera point-of-interest and Look at offset controls. Prepared objects do not have a separate editable anchor-point track. |
+| AA | Material color and opacity. |
+| RR | Motion source offset and playback-rate controls. |
+| Ctrl+` | Expand or collapse all properties of the selected target. |
+| Ctrl+F | Find properties. |
+| Alt+Shift+P / R / S / T | Add or remove the corresponding property keys at the playhead. |
+
+Object **Opacity** is an animatable value from 0 to 1; the Material inspector displays it as a percentage. Fades preserve the source materials and textures. Removing an opacity animation restores the authored base opacity. Zero opacity also omits the object from depth and pose guidance; partially transparent objects retain their geometry in those guidance passes. Visibility remains a separate held on/off property.
+
+Typing into search, or using **Expand**, clears a shortcut reveal mask so it does not conceal the properties you are trying to find. **Edit → Timeline shortcuts…** opens the in-app control guide.
+
+These choices follow Adobe's [property-shortcut reference](https://helpx.adobe.com/after-effects/desktop/get-started/keyboard-shortcuts/keyboard-shortcuts-reference.html) and [Graph Editor navigation](https://helpx.adobe.com/after-effects/desktop/animate-in-after-effects/animation-basics/animation-basics.html). GoPrevis uses unmodified wheel movement for time zoom as requested; Adobe's Alt+wheel alternative is also supported.
+
+## Saving your own editable animations
+
+**My animations** in the **Motions** library contains your own editable actions. Bundled mocap motions remain source recordings. A saved action retains its keys, interpolation, separate axes and animation controls. It can include transforms, opacity and other keyed properties, a path, source-motion clips, additive pose corrections, and a camera's movement, aim path and lens animation.
+
+### Save an action
+
+1. Animate an object, prepared character or camera.
+2. Select that target and choose **Edit → Save animation to library…**, or **Save animation…** at the bottom of Motions.
+3. Give the action a name. It appears under **My animations**, with an object or camera icon and its duration. Search, Favorites and collections work as they do for other library items.
+
+Saving records the complete target action, rather than only the visible or currently selected keys. It normalizes the action's time range for reuse. Human BVH sources are copied into the user library so the action does not depend on the original project's source folder.
+
+### Reuse and edit an action
+
+1. Select a compatible destination object or camera and move the playhead to the desired action start.
+2. Double-click the saved action or use **Apply and edit animation**. You can also drag it onto a compatible scene target. Applying replaces that target's existing animation in one Undo operation; unrelated objects stay unchanged.
+3. With **Relative placement** enabled, the action is placed at the destination. Use the right-click **Apply and edit (absolute)** command for the saved world coordinates. The action's duration is preserved; applying at a different project FPS uses the project's frame grid for its start, without changing its duration.
+4. The Dope sheet opens with the target's animated properties expanded. Edit values, curves, keys, source clips or paths normally.
+5. Click **Update saved** to replace that library entry with the edited action. **Save as…** creates another independent action instead. Existing scene copies are independent of library updates.
+
+Right-click a My animations card for Apply/Edit, Update, Save as, Rename and Delete. Rename keeps the same library identity and Favorites. Delete removes the library entry; it does not remove already applied animation from a scene. Source files shared with scene copies are retained.
+
+Generic object transform actions can be reused on other objects. Body corrections and native animal motions require compatible prepared skeletons; camera actions require a camera. Actions using Follow, Look at or linked-object references require their targets to be resolvable in the scene. An incompatible or missing-source apply explains the reason and leaves the document and history unchanged.
+
+User actions are stored separately from the bundled catalog in `user://library/animations`. Saved project files contain their applied keys and controls, so playback does not require the original library card.
+
 ## Sequencing motion clips
 
 Switch to **Clips**, then select a motion block on the character's motion track. Right-click it for **Duplicate**, **Copy**, **Paste** and **Delete**. These shortcuts work while the Clips timeline has focus:
@@ -64,7 +140,7 @@ Select one or more property rows, then choose Graph. XYZ curves are independent.
 - Drag the incoming/outgoing tangent handles to adjust influence and slope. In the speed graph, handles change the underlying key velocities.
 - Use the **Time**, **Value** and **Speed** fields for exact selected-key edits.
 - The interpolation menu and key context menu offer Linear, Bezier, Ease in/out, Stop, Hold, Auto and Flat. Tangents can be broken or unified.
-- Wheel zooms, middle-button drag pans, and **Fit / F** fits the curves.
+- Wheel zooms time; Ctrl+wheel zooms values. Space+drag or middle-button drag pans, and the navigator's Fit controls frame the required range.
 - Ctrl+C / Ctrl+V copies and pastes selected keys at the playhead. Ctrl+D duplicates selected animation when the animation editor has focus. The graph and dope sheet share the clipboard.
 
 Linear keeps a constant interval rate. Bezier allows independent weighted handles and overshoot within the property's valid range. Ease in/out accelerates and settles. Stop settles at the interval ends. Hold keeps a value until the next key. Auto computes smooth tangents; Flat zeroes the selected tangents. Rotation channels retain authored turns: 0 to 720 degrees is two turns.
