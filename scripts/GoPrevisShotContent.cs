@@ -37,12 +37,13 @@ public partial class GoPrevisApp
         }
     }
 
-    static int ShotKeyCount(TransformAnimationData? animation)=>animation==null?0:animation.Position.Count+animation.Rotation.Count+animation.Scale.Count;
+    static bool TransformAnimated(TransformAnimationData? animation)=>animation!=null&&(animation.Position.Count>1||animation.Rotation.Count>1||animation.Scale.Count>1);
+    static bool PropertyChannelsAnimated(PropertyAnimationData? animation)=>animation?.Channels!=null&&animation.Channels.Values.Any(c=>c.Keys.Count>0);
 
     /// <summary>An object whose place and shape do not change during the shot.</summary>
-    static bool ShotStill(Entry entry)=>entry.Node is not RiggedActor&&entry.NativeTrack==null&&entry.Data.Link==null&&entry.Data.MotionClips.Count==0
-        &&!entry.Data.PropertyAnimation.Channels.Values.Any(c=>c.Keys.Count>0)
-        &&!(entry.Data.Path.Enabled&&entry.Data.Path.Points.Count>1)&&ShotKeyCount(entry.Data.TransformAnimation)<=3;
+    static bool ShotStill(Entry entry)=>entry.Node is not RiggedActor&&entry.NativeTrack==null&&entry.Data.Link==null&&entry.Data.Parent==null&&entry.Data.MotionClips.Count==0
+        &&!PropertyChannelsAnimated(entry.Data.PropertyAnimation)
+        &&!(entry.Data.Path.Enabled&&entry.Data.Path.Points.Count>1)&&!TransformAnimated(entry.Data.TransformAnimation);
 
     /// <summary>World bounds for the frame test; a figure moved by its mocap's root is centred on its hips.</summary>
     Aabb ShotBounds(Entry entry)
@@ -119,8 +120,9 @@ public partial class GoPrevisApp
                     propertyAnimation=o.PropertyAnimation,
                     motions=o.MotionClips.Select(c=>new{name=c.Name,start=R(c.Start),end=R(c.Start+c.Duration),loop=c.Loop,speed=c.Speed,automatic=c.IsPlaceholder,propertyAnimation=c.PropertyAnimation}).ToArray(),
                     path=times.Length>1?new{start=R(o.Path.Start+times[0]),end=R(o.Path.Start+times[^1]),points=o.Path.Points.Count,orientToPath=o.Path.OrientToPath}:null,
-                    keyed=ShotKeyCount(o.TransformAnimation)>3||o.PropertyAnimation.Channels.Values.Any(c=>c.Keys.Count>0),
+                    keyed=TransformAnimated(o.TransformAnimation)||PropertyChannelsAnimated(o.PropertyAnimation),
                     link=o.Link==null?null:new{from=NameOf(o.Link.StartTargetId),to=NameOf(o.Link.EndTargetId)},
+                    parent=o.Parent==null?null:new{target=NameOf(o.Parent.TargetId),bone=string.IsNullOrEmpty(o.Parent.BoneName)?null:o.Parent.BoneName},
                     pose=o.StaticPose?.Name,
                     inFrame=tracker.For(o.Id,end),
                 };
@@ -132,7 +134,7 @@ public partial class GoPrevisApp
                 movement=c.Movement.Mode=="None"?null:new{mode=c.Movement.Mode,start=R(c.Movement.Start),end=R(c.Movement.Start+c.Movement.Duration),targetId=c.Movement.TargetId,target=NameOf(c.Movement.TargetId),orbitDegrees=c.Movement.OrbitDegrees,radius=c.Movement.Radius,startHeight=c.Movement.StartHeight,endHeight=c.Movement.EndHeight,easing=c.Movement.Easing,aimPath=c.Movement.AimPathEnabled},
                 follow=c.Tracking.FollowEnabled?NameOf(c.Tracking.FollowTargetId):null,
                 lookAt=c.Tracking.LookAtEnabled?NameOf(c.Tracking.LookAtTargetId):null,
-                keyed=ShotKeyCount(c.TransformAnimation)>3,
+                keyed=TransformAnimated(c.TransformAnimation)||c.LensKeys.Count>1||PropertyChannelsAnimated(c.PropertyAnimation),
             }).ToArray(),
         };
     }

@@ -24,16 +24,7 @@ public partial class GoPrevisApp
         _fileDialog.CurrentFile=ProjectDisplayName+".goprevis";_fileDialog.GetLineEdit().SelectAll();
     }
 
-    void RebindSavedProjectHistory(string previous,string saved)
-    {
-        bool SameProject(string path)=>path==""||previous==""?path==previous:Path.GetFullPath(path).Equals(Path.GetFullPath(previous),OperatingSystem.IsWindows()?StringComparison.OrdinalIgnoreCase:StringComparison.Ordinal);
-        void Rebind(Stack<(ProjectData Document,string Path)> history)
-        {
-            var states=history.ToArray();history.Clear();
-            foreach(var state in states.Reverse())history.Push((state.Document,SameProject(state.Path)?saved:state.Path));
-        }
-        Rebind(_undo);Rebind(_redo);
-    }
+    void RebindSavedProjectHistory(string previous,string saved)=>_documentStore.RebindPaths(previous,saved);
 
     // Dots in a shot name (e.g. "Scene 02.v3") are part of the name, not a file type.
     static string ProjectSavePath(string path)

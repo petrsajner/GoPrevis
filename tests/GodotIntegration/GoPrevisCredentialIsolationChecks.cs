@@ -34,7 +34,7 @@ public partial class GoPrevisApp
         Check(_aiKeyInput.Secret&&_aiKeyInput.Text=="","connection settings never prefill a stored key into the UI");
         AiSettings.UseVividia=true;RefreshAiConnection();string withVividia=_aiConnectionStatus.Text;AiSettings.UseVividia=previous;RefreshAiConnection();
         Check(!(AiCredentials.VividiaHas(AiSettings.Provider)&&AiCredentials.Read(AiSettings.Provider)==null)||withVividia.Contains("Vividia's key",StringComparison.Ordinal),"the status names Vividia's key when it is the one in use");
-        GetViewport().GetTexture().GetImage().SavePng(Path.Combine(folder,"own-api-key-connection.png"));_aiConnectionDialog!.Hide();_aiDialog!.Hide();
+        if(DisplayServer.GetName()!="headless")GetViewport().GetTexture().GetImage().SavePng(Path.Combine(folder,"own-api-key-connection.png"));_aiConnectionDialog!.Hide();_aiDialog!.Hide();
         File.WriteAllText(Path.Combine(folder,"report.json"),JsonSerializer.Serialize(new{status="passed",checks,noApiCalls=true},_json));GD.Print("CREDENTIAL_ISOLATION_OK checks="+checks+" output="+folder);
     }
 }

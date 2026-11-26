@@ -114,10 +114,12 @@ public partial class GoPrevisApp
     void RefreshObjectLabel(Entry entry,ObjectAppearanceState state)
     {
         if(!GodotObject.IsInstanceValid(state.Label))return;
+        bool visible=entry.Node.IsVisibleInTree()&&_sceneSettings.ObjectLabelsVisible&&(entry.Data.Appearance?.ShowLabel??true);
+        state.Label.Visible=visible;state.Label.Text=entry.Data.Name;
+        if(!visible)return;
         var local=entry.Node is RiggedActor actor?actor.GetPreparedPoseBounds():PropFactory.CalculateBounds(entry.Node);var minimum=Vector3.One*float.PositiveInfinity;var maximum=Vector3.One*float.NegativeInfinity;
         for(int i=0;i<8;i++){var point=entry.Node.GlobalTransform*local.GetEndpoint(i);minimum=minimum.Min(point);maximum=maximum.Max(point);}
-        state.Label.GlobalPosition=new Vector3((minimum.X+maximum.X)*.5f,maximum.Y+.12f,(minimum.Z+maximum.Z)*.5f);state.Label.Text=entry.Data.Name;
-        state.Label.Visible=entry.Node.IsVisibleInTree()&&_sceneSettings.ObjectLabelsVisible&&(entry.Data.Appearance?.ShowLabel??true);
+        state.Label.GlobalPosition=new Vector3((minimum.X+maximum.X)*.5f,maximum.Y+.12f,(minimum.Z+maximum.Z)*.5f);
     }
     void RefreshAllObjectLabels()
     {
@@ -167,7 +169,11 @@ public partial class GoPrevisApp
         bool materialObject=item&&!IsSceneLightKind(_selected!.Data.Kind);_objectMaterialHeader.Visible=materialObject;_objectMaterialControls.Visible=materialObject&&_objectMaterialExpanded;
         if(item)
         {
-            if(_objectOpacity!=null)_objectOpacity.Value=AnimationBindings(_selected!.Data.Id).FirstOrDefault(b=>b.Path=="Opacity")?.Read()*100??100;
+            if(_objectOpacity!=null)
+            {
+                double opacity=Math.Clamp(PropertyCurveRuntime.Evaluate(_selected!.Data.PropertyAnimation.Channels.GetValueOrDefault("Opacity"),_time,_selected.Data.Appearance?.Opacity??1),0,1);
+                _objectOpacity.Value=opacity*100;
+            }
             var color=AppearanceColor(_selected!.Data.Appearance??new());if(color==null){var mesh=Descendants(_selected.Node).OfType<MeshInstance3D>().FirstOrDefault(m=>m.Mesh!=null);color=mesh?.GetActiveMaterial(0) is BaseMaterial3D material?material.AlbedoColor:new Color("b8bcc8");}
             _objectColor.Color=color.Value;_objectColorHex.Text="#"+color.Value.ToHtml(false);_objectOriginalColor.Disabled=_selected.Data.Appearance?.ColorOverride==null;
         }

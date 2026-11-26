@@ -112,6 +112,7 @@ public sealed partial class AiDirectorClient:IDisposable
         decimal? cost=usage?["cost"]?.GetValue<decimal>();
         if(cost==null&&c.Provider=="gemini"&&c.Model=="gemini-3.8-flash")cost=(input*.75m+output*3.75m)*(DateTime.UtcNow.Year>=2027?2:1)/1_000_000;
         if(cost==null&&c.Model is "gpt-6-luna" or "openai/gpt-6-luna")cost=(input*.1m+output*.5m)/1_000_000;
+        if(cost==null&&c.Model is "gpt-6.1-sol" or "openai/gpt-6.1-sol")cost=(input*2m+output*10m)/1_000_000;
         return(input,output,cost);
     }
     static string SafeError(AiDirectorConnection c,string body,int status)

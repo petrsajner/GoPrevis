@@ -29,10 +29,10 @@ public partial class GoPrevisApp
         var fileMenu=new MenuButton{Text="File",FocusMode=FocusModeEnum.None};
         var filePopup=fileMenu.GetPopup();
         foreach(var (id,title) in new[]{(0,"New scene"),(1,"Open project…"),(2,"Save project"),(8,"Save project as…"),(3,"Import motion…"),(4,"Import 3D model…"),(5,"Export shot…"),(6,"Export frame…"),(7,"Open car chase demo")})filePopup.AddItem(title,id);
-        filePopup.IdPressed+=id=>{switch(id){case 0:NewScene();break;case 1:OpenProject();break;case 2:SaveProject();break;case 3:ImportMotion();break;case 4:ImportModel();break;case 5:OpenShotExport();break;case 6:ExportFrame();break;case 7:OpenCarChaseDemo();break;case 8:SaveProjectAs();break;}};
+        filePopup.IdPressed+=id=>{if(IsBusy)return;switch(id){case 0:NewScene();break;case 1:OpenProject();break;case 2:SaveProject();break;case 3:ImportMotion();break;case 4:ImportModel();break;case 5:OpenShotExport();break;case 6:ExportFrame();break;case 7:OpenCarChaseDemo();break;case 8:SaveProjectAs();break;}};
         var editMenu=new MenuButton{Text="Edit",FocusMode=FocusModeEnum.None};
         foreach(var item in new[]{"Undo","Redo","Duplicate selected","Delete selected"})editMenu.GetPopup().AddItem(item);
-        editMenu.GetPopup().IdPressed+=id=>{switch(id){case 0:Undo();break;case 1:Redo();break;case 2:DuplicateSelected();break;case 3:DeleteSelected();break;}};
+        editMenu.GetPopup().IdPressed+=id=>{if(IsBusy)return;switch(id){case 0:Undo();break;case 1:Redo();break;case 2:DuplicateSelected();break;case 3:DeleteSelected();break;}};
         ConfigureTimelineEditMenu(editMenu.GetPopup());
         var export=Button("Export shot",OpenShotExport);export.AddThemeStyleboxOverride("normal",Style(new Color("e5e2ec"),4));export.AddThemeColorOverride("font_color",new Color("202026"));
         _projectSetupButton=Button("Project · 16:9 · 24 fps",OpenProjectSetup);_projectSetupButton.TooltipText="Shot aspect ratio, resolution and frame rate";
@@ -83,7 +83,7 @@ public partial class GoPrevisApp
         _previewAspect=new AspectRatioContainer{Ratio=ProjectAspect,StretchMode=AspectRatioContainer.StretchModeEnum.Fit,CustomMinimumSize=new Vector2(0,144),MouseFilter=MouseFilterEnum.Ignore};
         _layoutCameraPreview=new SubViewportContainer{Stretch=true,MouseFilter=MouseFilterEnum.Ignore};
         _previewAspect.Resized+=FitCompactPreview;
-        _previewViewport=new SubViewport{Size=new Vector2I(480,270),RenderTargetUpdateMode=SubViewport.UpdateMode.Always,PositionalShadowAtlasSize=2048,Msaa3D=Viewport.Msaa.Msaa4X};_layoutCameraPreview.AddChild(_previewViewport);_previewAspect.AddChild(_layoutCameraPreview);right.AddChild(_previewAspect);
+        _previewViewport=new SubViewport{Size=new Vector2I(480,270),RenderTargetUpdateMode=SubViewport.UpdateMode.Always,PositionalShadowAtlasSize=2048,Msaa3D=Viewport.Msaa.Msaa4X};_layoutCameraPreview.AddChild(_previewViewport);_previewGuides=new PreviewGuideOverlay{App=this,MouseFilter=MouseFilterEnum.Ignore};_previewGuides.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);_layoutCameraPreview.AddChild(_previewGuides);_previewAspect.AddChild(_layoutCameraPreview);right.AddChild(_previewAspect);
         _cameraInfo=Text("Active camera",11,true);_cameraInfo.ClipText=true;right.AddChild(_cameraInfo);
         var cameraBackground=Button("Camera background…",OpenActiveCameraBackground);cameraBackground.TooltipText="Image or video reference for the active camera. Editor only; excluded from exports.";right.AddChild(cameraBackground);
         _cameraQuickControls=new VBoxContainer();_cameraQuickControls.AddThemeConstantOverride("separation",4);right.AddChild(_cameraQuickControls);
@@ -97,9 +97,9 @@ public partial class GoPrevisApp
         _layoutInspectorDock=CompactPanel(right,7,6);_layoutInspectorDock.CustomMinimumSize=new Vector2(286,0);_layoutInspectorDock.SizeFlagsHorizontal=SizeFlags.Fill;_layoutInspectorDock.SizeFlagsVertical=SizeFlags.ExpandFill;_layoutInspectorSplit.AddChild(_layoutInspectorDock);
 
         var timelinePane=new VBoxContainer{CustomMinimumSize=new Vector2(0,300),SizeFlagsHorizontal=SizeFlags.ExpandFill};timelinePane.AddThemeConstantOverride("separation",1);_layoutWorkSplit.AddChild(timelinePane);_layoutTimelinePane=timelinePane;
-        _play=Button("▶",()=>{_playing=!_playing;_play.Text=_playing?"Ⅱ":"▶";});_play.TooltipText="Play / pause (Space)";_play.CustomMinimumSize=new Vector2(28,0);
+        _play=Button("▶",()=>SetPlaying(!_playing));_play.TooltipText="Play / pause (Space)";_play.CustomMinimumSize=new Vector2(28,0);
         _timeLabel=Text("00:00:00",13);_scrub=new HSlider{MinValue=0,MaxValue=_duration,Step=1.0/_fps,SizeFlagsHorizontal=SizeFlags.ExpandFill};_scrub.ValueChanged+=v=>{if(!_refreshing)SetTime(v);};
-        _durationField=Spin(1,MaxSceneDuration,.1,_duration);_durationField.CustomMinimumSize=new Vector2(64,0);_durationField.SizeFlagsHorizontal=SizeFlags.ShrinkEnd;_durationField.TooltipText="Scene duration in seconds";_durationField.ValueChanged+=v=>{if(_refreshing)return;_duration=v;_scrub.MaxValue=v;SetTime(Math.Min(_time,v));};
+        _durationField=Spin(1,MaxSceneDuration,.1,_duration);_durationField.CustomMinimumSize=new Vector2(64,0);_durationField.SizeFlagsHorizontal=SizeFlags.ShrinkEnd;_durationField.TooltipText="Scene duration in seconds";_durationField.ValueChanged+=v=>{if(_refreshing||IsBusy)return;PushUndo();_duration=v;_scrub.MaxValue=v;_animationTimeRange.SetDocument(_duration,_fps);SetTime(Math.Min(_time,v));};
         _fpsChoice=new OptionButton();foreach(int f in ProjectFrameRates)_fpsChoice.AddItem(f.ToString(),f);_fpsChoice.Select(Array.IndexOf(ProjectFrameRates,_fps));_fpsChoice.TooltipText="Scene frame rate · more options in Project setup";_fpsChoice.ItemSelected+=i=>{if(!_refreshing)ChangeProjectFps(_fpsChoice.GetItemId((int)i));};
         var transport=Row(_play,Button("|◀",()=>SetTime(0)),_timeLabel,_scrub,Text("Length",11,true),_durationField,Text("fps",11,true),_fpsChoice);transport.AddThemeConstantOverride("separation",5);timelinePane.AddChild(CompactPanel(transport,6,2));
         _timeline=new TimelineView{App=this,CustomMinimumSize=new Vector2(0,150),SizeFlagsHorizontal=SizeFlags.ExpandFill};
@@ -131,31 +131,4 @@ public partial class GoPrevisApp
     }
     void FitCompactPreview(){if(_previewAspect==null||_previewAspect.Size.X<1)return;float height=Math.Min(280,Mathf.Round(_previewAspect.Size.X/ProjectAspect));if(Math.Abs(_previewAspect.CustomMinimumSize.Y-height)>.5f)_previewAspect.CustomMinimumSize=new Vector2(0,height);_previewAspect.Ratio=ProjectAspect;}
     void UpdateCompactChrome(){if(_finishPathButton!=null)_finishPathButton.Visible=_drawingPath;}
-
-    /// <summary>Geometry-level checks for automated desktop layout validation.</summary>
-    public async Task<int> RunResponsiveLayoutChecks()
-    {
-        var window=GetWindow();var originalSize=window.Size;var originalMode=window.Mode;bool originalLibraryExpanded=_libraryExpanded;int checks=0;
-        try
-        {
-            _libraryExpanded=false;_layoutBreakpoint=-1;window.Mode=Window.ModeEnum.Windowed;
-            foreach(var size in new[]{new Vector2I(1280,800),new Vector2I(1920,1080),new Vector2I(2560,1440)})
-            {
-                window.Size=new Vector2I((int)Math.Round(size.X*window.ContentScaleFactor),(int)Math.Round(size.Y*window.ContentScaleFactor));ApplyResponsiveLayout();for(int i=0;i<4;i++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);ApplyResponsiveLayout();
-                void Check(bool condition,string label){if(!condition)throw new InvalidOperationException($"Layout {size}: {label}");checks++;}
-                var actual=GetViewportRect().Size;var scene=_sceneContainer.GetGlobalRect();
-                Check(Math.Abs(actual.X-size.X)<2&&Math.Abs(actual.Y-size.Y)<2,"viewport tracks window pixels rather than a stretched fixed canvas");
-                Check(_layoutHeader.Size.Y<=46,"header stays compact instead of scaling with resolution");
-                Check(_play.Size.Y<=36,"play button stays desktop sized");
-                Check(scene.Size.X>=actual.X*(actual.X<1500?.43f:.60f),"3D view receives available horizontal space");
-                Check(scene.Size.Y>=actual.Y*.46f,"3D view retains useful height");
-                Check(_layoutInspectorDock.GetGlobalRect().End.X<=actual.X+2,"inspector remains in bounds");
-                Check(_layoutLibraryDock.Size.X<actual.X*.25f,"library is a compact side dock");
-                Check(scene.Position.X>=0&&scene.End.X<=actual.X+2,"viewport remains inside window");
-                GD.Print($"LAYOUT_METRICS window={size.X}x{size.Y} header={_layoutHeader.Size.Y:0} button={_play.Size.Y:0} scene={scene.Size.X:0}x{scene.Size.Y:0} library={_layoutLibraryDock.Size.X:0} inspector={_layoutInspectorDock.Size.X:0}");
-            }
-            GD.Print("RESPONSIVE_LAYOUT_OK checks="+checks);return checks;
-        }
-        finally{_libraryExpanded=originalLibraryExpanded;_layoutBreakpoint=-1;window.Size=originalSize;window.Mode=originalMode;ApplyResponsiveLayout();}
-    }
 }

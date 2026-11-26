@@ -3,7 +3,13 @@ $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 $env:DOTNET_ROOT = Join-Path $PSScriptRoot '.tools\dotnet'
 $env:PATH = $env:DOTNET_ROOT + ';' + $env:PATH
+$env:DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER = '1'
+$env:UseSharedCompilation = 'false'
 $previsGodot = Join-Path $PSScriptRoot '.tools\godot\Godot_v4.7.2-stable_mono_win64\Godot_v4.7.2-stable_mono_win64_console.exe'
+New-Item -ItemType Directory -Path (Join-Path $PSScriptRoot 'build') -Force | Out-Null
+New-Item -ItemType Directory -Path (Join-Path $PSScriptRoot 'output') -Force | Out-Null
+Set-Content -LiteralPath (Join-Path $PSScriptRoot 'build\.gdignore') -Value ''
+Set-Content -LiteralPath (Join-Path $PSScriptRoot 'output\.gdignore') -Value ''
 & (Join-Path $env:DOTNET_ROOT 'dotnet.exe') build GoPrevis.csproj
 if ($LASTEXITCODE -ne 0) { throw 'C# build failed.' }
 & $previsGodot --headless --editor --path $PSScriptRoot --import --quit

@@ -20,6 +20,7 @@ public sealed class ProjectData
     public SceneSettingsData SceneSettings { get; set; } = new();
     public PropertyAnimationData PropertyAnimation { get; set; } = new();
     public ProjectSetupData Setup { get; set; } = new();
+    public WorkAreaData WorkArea { get; set; } = new();
 }
 
 public sealed class ObjectData
@@ -27,6 +28,7 @@ public sealed class ObjectData
     public PropertyAnimationData PropertyAnimation { get; set; } = new();
     public bool Visible { get; set; } = true;
     public ObjectLinkData? Link {get;set;}
+    public ObjectParentData? Parent { get; set; }
     public SceneLightData? Light { get; set; }
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Kind { get; set; } = "box";

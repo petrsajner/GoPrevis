@@ -13,16 +13,10 @@ namespace GoPrevis;
 
 public partial class GoPrevisApp
 {
-    sealed class SavedProjectState
-    {
-        public string FileHash="";
-        public readonly HashSet<string> ContentHashes=new(StringComparer.Ordinal);
-    }
-    readonly Dictionary<string,SavedProjectState> _savedProjectStates=new(OperatingSystem.IsWindows()?StringComparer.OrdinalIgnoreCase:StringComparer.Ordinal);
-    readonly HashSet<string> _cleanUntitledStates=new(StringComparer.Ordinal);
     static readonly JsonSerializerOptions ChangeJson=CreateChangeJson();
-    bool _projectDirty,_dirtyTrackingReady,_projectTransitionActive;
-    int _dirtyTrackingSuspended;
+    bool _projectDirty=>_documentStore.IsDirty;
+    int _dirtyTrackingSuspended{get=>_documentStore.DirtyTrackingSuspended;set=>_documentStore.DirtyTrackingSuspended=value;}
+    bool _projectTransitionActive;
     double _dirtyPollTime;
     ConfirmationDialog? _unsavedDialog;
     Button? _unsavedDiscard;
@@ -38,43 +32,26 @@ public partial class GoPrevisApp
     string ProjectContentHash()
     {
         // Godot vectors are fields rather than properties. Arrays match persisted XYZ values.
-        var serializable=new{fps=_fps,duration=_duration,setup=_projectSetup,scene=_sceneSettings,directional=_lighting.DirectionalEnabled,
+        var serializable=new{fps=_fps,duration=_duration,setup=_projectSetup,workArea=_workArea,scene=_sceneSettings,sceneAnimation=_sceneAnimation,directional=StudioKeyBase,
             objects=_entries.Select(e=>new{data=e.Data,animation=e.Animation}),activeCamera=ActiveCameraId,
-            cameras=_cameras.Select(c=>new{c.Id,c.Name,c.ShowLabel,c.Reference,c.Tracking,c.Movement,position=Array3(c.BasePosition),rotation=Array3(c.BaseRotation),scale=Array3(c.BaseScale),c.BaseLens,c.Animation,c.LensKeys})};
-        return Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(serializable,ChangeJson)));
+            cameras=_cameras.Select(c=>new{c.Id,c.Name,c.ShowLabel,c.Reference,c.Tracking,c.Movement,c.PropertyAnimation,position=Array3(c.BasePosition),rotation=Array3(c.BaseRotation),scale=Array3(c.BaseScale),positionCorrection=Array3(c.PositionCorrection),rotationCorrection=Array3(c.RotationCorrection),c.BaseLens,c.Animation,c.LensKeys})};
+        return ProjectDocumentStore.ComputeSha256Hex(JsonSerializer.SerializeToUtf8Bytes(serializable,ChangeJson));
     }
-    void MarkProjectClean(string? fileText=null)
-    {
-        string hash=ProjectContentHash();
-        if(_projectPath=="")_cleanUntitledStates.Add(hash);
-        else
-        {
-            string path=Path.GetFullPath(_projectPath),fileHash=fileText==null?"":Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(fileText)));
-            if(!_savedProjectStates.TryGetValue(path,out var saved)||saved.FileHash!=fileHash)_savedProjectStates[path]=saved=new(){FileHash=fileHash};
-            // The same saved JSON may be loaded with bundled paths or still reference original sources.
-            saved.ContentHashes.Add(hash);
-        }
-        _dirtyTrackingReady=true;SetProjectDirty(false);
-    }
-    void SetProjectDirty(bool dirty)
-    {if(_projectDirty==dirty)return;_projectDirty=dirty;RefreshProjectIdentity();}
-    void RefreshProjectDirtyState()
-    {
-        if(!_dirtyTrackingReady||_dirtyTrackingSuspended>0)return;
-        string hash=ProjectContentHash();bool clean=_projectPath==""?_cleanUntitledStates.Contains(hash):_savedProjectStates.TryGetValue(Path.GetFullPath(_projectPath),out var saved)&&saved.ContentHashes.Contains(hash);
-        SetProjectDirty(!clean);
-    }
+    void MarkProjectClean(string? fileText=null){_documentStore.MarkClean(_projectPath,ProjectContentHash(),fileText);ClearRecoverySnapshot();}
+    void SetProjectDirty(bool dirty)=>_documentStore.SetDirty(dirty);
+    void RefreshProjectDirtyState()=>_documentStore.RefreshDirty(_projectPath,ProjectContentHash);
     void PollProjectDirtyState(double delta)
     {
-        if(_aiBusy||_exportBusy||_dirtyTrackingSuspended>0)return;
-        _dirtyPollTime+=delta;if(_dirtyPollTime<.25)return;_dirtyPollTime=0;RefreshProjectDirtyState();
+        if(_aiBusy||_exportBusy||_playing||_dirtyTrackingSuspended>0)return;
+        _dirtyPollTime+=delta;if(_dirtyPollTime<1.0)return;_dirtyPollTime=0;RefreshProjectDirtyState();
     }
     void InitializeProjectProtection()
     {
         GetTree().AutoAcceptQuit=false;GetWindow().CloseRequested+=RequestProjectClose;MarkProjectClean();
     }
     void RequestProjectClose()=>RequestProjectTransition(()=>GetTree().Quit(),"closing GoPrevis");
-    async void RequestProjectTransition(Action action,string description)
+    void RequestProjectTransition(Action action,string description)=>RunSafeAsync(()=>RequestProjectTransitionAsync(action,description),"Project transition");
+    async Task RequestProjectTransitionAsync(Action action,string description)
     {
         if(_projectTransitionActive)return;_projectTransitionActive=true;
         try

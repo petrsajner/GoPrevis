@@ -74,51 +74,128 @@ public sealed class ControlPassRenderer : IDisposable
     readonly Camera3D _camera;
     readonly float _near,_far;
     readonly ShaderMaterial _depthMaterial;
+    readonly ShaderMaterial _depth16Material;
+    readonly ShaderMaterial _normalMaterial;
+    readonly ShaderMaterial _blackMaskMaterial;
     readonly Shader _depthShader;
+    readonly Shader _depth16Shader;
+    readonly Shader _normalShader;
+    readonly Shader _segmentationShader;
     readonly Godot.Environment _depthEnvironment;
     readonly List<MaterialState> _materials=new();
+    readonly List<ShaderMaterial> _transientMaterials=new();
     Godot.Environment? _originalEnvironment;
-    bool _depthActive,_disposed;
+    bool _passActive,_disposed;
     sealed record MaterialState(MeshInstance3D Mesh,Material? Override,Material? Overlay);
     readonly record struct ProjectedJoint(Vector3 World,Vector3 View,Vector2 Pixel,bool InDepth,bool Inside,bool Visible,bool Derived,float Confidence);
 
     public float DepthNear => _near;
     public float DepthFar => _far;
-    public bool DepthPassActive => _depthActive;
+    public bool DepthPassActive => _passActive;
     public string DepthEncoding => "RGB8 equal channels; white=near, black=far/background; grayscale=(far-camera_z)/(far-near), clipped to [0,1]";
+    public string Depth16Encoding => "16-bit unsigned grayscale PNG (big-endian); 65535=near, 0=far/background; value=round(65535*(far-camera_z)/(far-near))";
+    public string NormalEncoding => "RGB8 camera view-space unit normals; rgb=normalize(view_normal)*0.5+0.5; black=background";
+
+    public static Color InstanceColor(int index)
+    {
+        float hue = ((index * 0.61803398875f) % 1f + 1f) % 1f;
+        float sat = 0.78f + ((index % 3) * 0.08f);
+        float val = 0.88f - (((index / 3) % 3) * 0.14f);
+        return Color.FromHsv(hue, Math.Clamp(sat, 0.6f, 0.96f), Math.Clamp(val, 0.5f, 0.96f));
+    }
 
     public ControlPassRenderer(Node sceneRoot,Camera3D captureCamera,float depthNear=.05f,float depthFar=30)
     {
         if(!float.IsFinite(depthNear)||!float.IsFinite(depthFar)||depthNear<0||depthFar<=depthNear)throw new ArgumentException("Invalid depth normalization range.");
         _scene=sceneRoot??throw new ArgumentNullException(nameof(sceneRoot));_camera=captureCamera??throw new ArgumentNullException(nameof(captureCamera));_near=depthNear;_far=depthFar;
         _depthShader=new Shader{Code=DepthShader};_depthMaterial=new ShaderMaterial{Shader=_depthShader};_depthMaterial.SetShaderParameter("depth_near",_near);_depthMaterial.SetShaderParameter("depth_far",_far);
+        _depth16Shader=new Shader{Code=Depth16Shader};_depth16Material=new ShaderMaterial{Shader=_depth16Shader};_depth16Material.SetShaderParameter("depth_near",_near);_depth16Material.SetShaderParameter("depth_far",_far);
+        _normalShader=new Shader{Code=NormalShader};_normalMaterial=new ShaderMaterial{Shader=_normalShader};
+        _segmentationShader=new Shader{Code=SegmentationShader};_blackMaskMaterial=new ShaderMaterial{Shader=_segmentationShader};_blackMaskMaterial.SetShaderParameter("mask_color",Colors.Black);
         _depthEnvironment=new Godot.Environment{BackgroundMode=Godot.Environment.BGMode.Color,BackgroundColor=Colors.Black,BackgroundEnergyMultiplier=0,AmbientLightSource=Godot.Environment.AmbientSource.Color,AmbientLightColor=Colors.Black,AmbientLightEnergy=0,ReflectedLightSource=Godot.Environment.ReflectionSource.Disabled,TonemapMode=Godot.Environment.ToneMapper.Linear,TonemapExposure=1,GlowEnabled=false,AdjustmentEnabled=false,FogEnabled=false};
     }
 
-    public void BeginDepthPass()
+    public void BeginDepthPass()=>BeginUniformMaterialPass(_depthMaterial);
+    public void BeginDepth16Pass()=>BeginUniformMaterialPass(_depth16Material);
+    public void BeginNormalPass()=>BeginUniformMaterialPass(_normalMaterial);
+    public void EndDepthPass()=>EndActivePass();
+    public void EndNormalPass()=>EndActivePass();
+    public void EndSegmentationPass()=>EndActivePass();
+
+    void BeginUniformMaterialPass(ShaderMaterial material)
     {
-        ObjectDisposedException.ThrowIf(_disposed,this);if(_depthActive)return;
-        _originalEnvironment=_camera.Environment;_materials.Clear();_depthActive=true;
+        ObjectDisposedException.ThrowIf(_disposed,this);if(_passActive)return;
+        _originalEnvironment=_camera.Environment;_materials.Clear();_passActive=true;
         try
         {
             _camera.Environment=_depthEnvironment;
             foreach(var mesh in Descendants(_scene).OfType<MeshInstance3D>().Where(mesh=>mesh.Mesh!=null&&(mesh.Layers&1u)!=0&&mesh.IsVisibleInTree()))
             {
-                _materials.Add(new MaterialState(mesh,mesh.MaterialOverride,mesh.MaterialOverlay));mesh.MaterialOverlay=null;mesh.MaterialOverride=_depthMaterial;
+                _materials.Add(new MaterialState(mesh,mesh.MaterialOverride,mesh.MaterialOverlay));mesh.MaterialOverlay=null;mesh.MaterialOverride=material;
             }
         }
-        catch{EndDepthPass();throw;}
+        catch{EndActivePass();throw;}
     }
-    public void EndDepthPass()
+
+    public void BeginSegmentationPass(IReadOnlyList<(Node Root,Color Color)> objects)
     {
-        if(!_depthActive)return;
+        ObjectDisposedException.ThrowIf(_disposed,this);if(_passActive)return;
+        _originalEnvironment=_camera.Environment;_materials.Clear();_transientMaterials.Clear();_passActive=true;
+        try
+        {
+            _camera.Environment=_depthEnvironment;
+            var meshToMaterial=new Dictionary<MeshInstance3D,ShaderMaterial>();
+            foreach(var item in objects)
+            {
+                if(item.Root==null||!GodotObject.IsInstanceValid(item.Root))continue;
+                var mat=new ShaderMaterial{Shader=_segmentationShader};
+                mat.SetShaderParameter("mask_color",item.Color);
+                _transientMaterials.Add(mat);
+                foreach(var mesh in Descendants(item.Root).OfType<MeshInstance3D>().Where(m=>m.Mesh!=null&&(m.Layers&1u)!=0&&m.IsVisibleInTree()))
+                    meshToMaterial[mesh]=mat;
+            }
+            foreach(var mesh in Descendants(_scene).OfType<MeshInstance3D>().Where(mesh=>mesh.Mesh!=null&&(mesh.Layers&1u)!=0&&mesh.IsVisibleInTree()))
+            {
+                _materials.Add(new MaterialState(mesh,mesh.MaterialOverride,mesh.MaterialOverlay));
+                mesh.MaterialOverlay=null;
+                mesh.MaterialOverride=meshToMaterial.TryGetValue(mesh,out var assigned)?assigned:_blackMaskMaterial;
+            }
+        }
+        catch{EndActivePass();throw;}
+    }
+
+    void EndActivePass()
+    {
+        if(!_passActive)return;
         foreach(var state in _materials)if(GodotObject.IsInstanceValid(state.Mesh)){state.Mesh.MaterialOverride=state.Override;state.Mesh.MaterialOverlay=state.Overlay;}
         if(GodotObject.IsInstanceValid(_camera))_camera.Environment=_originalEnvironment;
-        _materials.Clear();_originalEnvironment=null;_depthActive=false;
+        foreach(var mat in _transientMaterials)mat.Dispose();
+        _transientMaterials.Clear();_materials.Clear();_originalEnvironment=null;_passActive=false;
     }
+
+    public static void UnpackDepth16(Image encoded,out ushort[] pixels16,out Image preview8)
+    {
+        int width=encoded.GetWidth(),height=encoded.GetHeight();
+        using var copy=(Image)encoded.Duplicate();
+        copy.Convert(Image.Format.Rgb8);
+        byte[] src=copy.GetData();
+        pixels16=new ushort[checked(width*height)];
+        byte[] gray8=new byte[src.Length];
+        for(int i=0,p=0;i<pixels16.Length;i++,p+=3)
+        {
+            byte hi=src[p],lo=src[p+1];
+            pixels16[i]=(ushort)((hi<<8)|lo);
+            gray8[p]=gray8[p+1]=gray8[p+2]=hi;
+        }
+        preview8=Image.CreateFromData(width,height,false,Image.Format.Rgb8,gray8);
+    }
+
     public void Dispose()
     {
-        if(_disposed)return;EndDepthPass();_disposed=true;_depthMaterial.Dispose();_depthShader.Dispose();_depthEnvironment.Dispose();
+        if(_disposed)return;EndActivePass();_disposed=true;
+        _depthMaterial.Dispose();_depth16Material.Dispose();_normalMaterial.Dispose();_blackMaskMaterial.Dispose();
+        _depthShader.Dispose();_depth16Shader.Dispose();_normalShader.Dispose();_segmentationShader.Dispose();
+        _depthEnvironment.Dispose();
     }
 
     /// <summary>Decodes the linear camera-axis depth represented by an interior surface pixel.</summary>
@@ -258,6 +335,52 @@ public sealed class ControlPassRenderer : IDisposable
         void fragment() {
             float gray = clamp((depth_far + VERTEX.z) / max(0.00001, depth_far - depth_near), 0.0, 1.0);
             ALBEDO = OUTPUT_IS_SRGB ? vec3(gray) : gray_to_linear(vec3(gray));
+        }
+        """;
+
+    // Packs 16-bit normalized depth across R (high byte) and G (low byte) so even 8-bit
+    // Compatibility render targets export lossless 65,535-level 16-bit depth PNGs.
+    const string Depth16Shader="""
+        shader_type spatial;
+        render_mode unshaded, fog_disabled, shadows_disabled, ambient_light_disabled, cull_disabled;
+        uniform float depth_near = 0.05;
+        uniform float depth_far = 30.0;
+        vec3 srgb_to_linear(vec3 c) {
+            return mix(c / 12.92, pow((c + vec3(0.055)) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
+        }
+        void fragment() {
+            float d = clamp((depth_far + VERTEX.z) / max(0.00001, depth_far - depth_near), 0.0, 1.0);
+            float q = floor(d * 65535.0 + 0.5);
+            float hi = floor(q / 256.0) / 255.0;
+            float lo = mod(q, 256.0) / 255.0;
+            vec3 encoded = vec3(hi, lo, 0.0);
+            ALBEDO = OUTPUT_IS_SRGB ? encoded : srgb_to_linear(encoded);
+        }
+        """;
+
+    // Camera view-space normals mapped to RGB [0,1] (standard ControlNet / video normal convention).
+    const string NormalShader="""
+        shader_type spatial;
+        render_mode unshaded, fog_disabled, shadows_disabled, ambient_light_disabled, cull_disabled;
+        vec3 srgb_to_linear(vec3 c) {
+            return mix(c / 12.92, pow((c + vec3(0.055)) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
+        }
+        void fragment() {
+            vec3 n = normalize(NORMAL) * 0.5 + 0.5;
+            ALBEDO = OUTPUT_IS_SRGB ? n : srgb_to_linear(n);
+        }
+        """;
+
+    // Flat per-instance RGB segmentation mask.
+    const string SegmentationShader="""
+        shader_type spatial;
+        render_mode unshaded, fog_disabled, shadows_disabled, ambient_light_disabled, cull_disabled;
+        uniform vec3 mask_color = vec3(0.0, 0.0, 0.0);
+        vec3 srgb_to_linear(vec3 c) {
+            return mix(c / 12.92, pow((c + vec3(0.055)) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
+        }
+        void fragment() {
+            ALBEDO = OUTPUT_IS_SRGB ? mask_color : srgb_to_linear(mask_color);
         }
         """;
 }

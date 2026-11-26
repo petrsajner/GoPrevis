@@ -80,6 +80,27 @@ public partial class GoPrevisApp
             await Reset();Click(_timeline.MotionClipRect(Human().Data.Id,clip).GetCenter());_name.GrabFocus();_UnhandledInput(new InputEventKey{Pressed=true,Keycode=Key.Delete});Check(Human().Data.MotionClips.Count==2,"Delete while editing text cannot remove timeline animation");
             GetViewport().GuiReleaseFocus();_timeline.ClearKeySelection();_timeline.GrabFocus();Delete();Check(_entries.Count==5&&_cameras.Count==2,"Delete in an empty focused timeline cannot delete scene entities");
             await Reset();Click(_timeline.MotionClipRect(Human().Data.Id,clip).GetCenter());Click(At(_timeline.KeyRowRect("Path",Human().Data.Id),4));Delete();Check(Human().Data.MotionClips.Count==2&&Human().Data.Path.Points.Count==2,"selecting a key replaces the prior clip deletion target");
+            await Reset();
+            PropertyCurveRuntime.Upsert(Car().Data.PropertyAnimation.Channels["Transform.Position.X"]=new(),1,2);
+            PropertyCurveRuntime.Upsert(Car().Data.PropertyAnimation.Channels["Transform.Rotation.Y"]=new(),2,30);
+            PropertyCurveRuntime.Upsert(Human().Data.PropertyAnimation.Channels["Pose.Bones.Head.X"]=new(),1,12);
+            PropertyCurveRuntime.Upsert(Human().Data.PropertyAnimation.Channels["Path.Duration"]=new(),1,6);
+            PropertyCurveRuntime.Upsert(Wide().PropertyAnimation.Channels["Movement.Radius"]=new(),1,8);
+            PropertyCurveRuntime.Upsert(Wide().PropertyAnimation.Channels["Lens"]=new(),1,65);
+            Car().Data.TransformAnimation=new();Select(Car());SetTime(1);UpdateTransformFields();
+            Check(_parameterKeyButtons["Position"].Text=="◆"&&_parameterKeyButtons["Rotation"].Text=="◇","transform inspector key indicator detects schema-14 Position channel at key time");
+            SetTime(2);UpdateTransformFields();
+            Check(_parameterKeyButtons["Position"].Text=="◇"&&_parameterKeyButtons["Rotation"].Text=="◆","transform inspector key indicator detects schema-14 Rotation channel at key time");
+            _timeline.ExpandObject(Car().Data.Id);await Settle();Header("Transform",Car().Data.Id,"Position",true);_timeline.InvokeItemMenuDelete();
+            Check(!Car().Data.PropertyAnimation.Channels.ContainsKey("Transform.Position.X")&&Car().Data.PropertyAnimation.Channels.ContainsKey("Transform.Rotation.Y"),"deleting Position transform track clears matching schema-14 PropertyAnimation channels only");
+            Header("Pose",Human().Data.Id,right:true);_timeline.InvokeItemMenuDelete();
+            Check(!Human().Data.PropertyAnimation.Channels.ContainsKey("Pose.Bones.Head.X")&&Human().Data.PropertyAnimation.Channels.ContainsKey("Path.Duration"),"deleting Pose track clears schema-14 Pose.* channels while keeping Path.*");
+            Header("Path",Human().Data.Id,right:true);_timeline.InvokeItemMenuDelete();
+            Check(!Human().Data.PropertyAnimation.Channels.ContainsKey("Path.Duration"),"deleting Path track clears schema-14 Path.* channels");
+            Click(MovePoint());Delete();
+            Check(!Wide().PropertyAnimation.Channels.ContainsKey("Movement.Radius")&&Wide().PropertyAnimation.Channels.ContainsKey("Lens"),"deleting camera move clears schema-14 Movement.* channels while keeping Lens");
+            Header("Transform",Wide().Id,right:true);_timeline.InvokeItemMenuDelete();
+            Check(!Wide().PropertyAnimation.Channels.ContainsKey("Lens"),"deleting whole camera animation clears schema-14 Lens channel too");
             await Reset();Click(_timeline.MotionClipRect(Human().Data.Id,clip).GetCenter());await Screenshot("selected-motion-clip.png");passed=true;GD.Print("TIMELINE_DELETE_OK checks="+checks+" output="+folder);
         }
         catch(Exception error){failure=error.ToString();throw;}

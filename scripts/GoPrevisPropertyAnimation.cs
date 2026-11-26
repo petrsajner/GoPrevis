@@ -73,7 +73,7 @@ public partial class GoPrevisApp
             if(k.Interpolation=="Bezier")
             {
                 var next=keys.Where(n=>n.Time>key.Time).OrderBy(n=>n.Time).FirstOrDefault();
-                if(next!=null){double dt=next.Time-key.Time,dy=angle?Mathf.Wrap((float)(convert(Vector(next.Value))[axis]-value),-180,180):convert(Vector(next.Value))[axis]-value;var c1=key.Interpolation.Control1;var c2=key.Interpolation.Control2;k.OutWeight=c1[0];k.OutSlope=dy*c1[1]/Math.Max(1e-9,dt*c1[0]);var n=PropertyCurveRuntime.Upsert(curve,next.Time,convert(Vector(next.Value))[axis]);n.InWeight=1-c2[0];n.InSlope=dy*(1-c2[1])/Math.Max(1e-9,dt*(1-c2[0]));}
+                if(next!=null){double dt=next.Time-key.Time,dy=angle?Mathf.Wrap((float)(convert(Vector(next.Value))[axis]-value),-180,180):convert(Vector(next.Value))[axis]-value;var c1=key.Interpolation.Control1;var c2=key.Interpolation.Control2;double w1=Math.Clamp(c1[0],1e-3,1),w2=Math.Clamp(1-c2[0],1e-3,1);k.OutWeight=c1[0];k.OutSlope=dy*c1[1]/Math.Max(1e-6,dt*w1);var n=PropertyCurveRuntime.Upsert(curve,next.Time,convert(Vector(next.Value))[axis]);n.InWeight=1-c2[0];n.InSlope=dy*(1-c2[1])/Math.Max(1e-6,dt*w2);}
             }
             before=value;
         }
@@ -129,7 +129,7 @@ public partial class GoPrevisApp
             if(e.Data.Path.Points.Count>0)all.AddRange(PathPropertyBindings(id,name,"Path","Path",p,()=>e.Data.Path));
             foreach(var clip in e.Data.MotionClips)
             {
-                string clipId=clip.Id;MotionClipData CurrentClip()=>e.Data.MotionClips.First(c=>c.Id==clipId);
+                string clipId=clip.Id;var fallbackClip=clip;MotionClipData CurrentClip()=>e.Data.MotionClips.FirstOrDefault(c=>c.Id==clipId)??fallbackClip;
                 string group="Motion/"+(e.Data.MotionClips.IndexOf(clip)+1)+" "+clip.Name;var data=clip.PropertyAnimation;int first=all.Count;
                 all.Add(BindProperty(id,name,group,"Speed","Playback rate","×",data,()=>CurrentClip().Speed,v=>{if(v<=0){if(!data.Channels.TryGetValue("Speed",out var rate))data.Channels["Speed"]=rate=new();PropertyCurveRuntime.Upsert(rate,_time,0);}else CurrentClip().Speed=v;RebuildTrack(e);},0,100));
                 all.Add(BindProperty(id,name,group,"SourceOffset","Source offset","s",data,()=>CurrentClip().SourceOffset,v=>{CurrentClip().SourceOffset=v;RebuildTrack(e);},0,86400));

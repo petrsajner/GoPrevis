@@ -25,6 +25,7 @@ public partial class PropertyGraphEditor : Control
     public int Fps { get; set; } = 24;
     public bool SpeedMode { get; set; }
     public Action? BeginEdit;
+    public Action? CancelEdit;
     public Action? Changed;
     public Action<double>? Scrub;
     public Action? SelectionChanged;
@@ -36,13 +37,17 @@ public partial class PropertyGraphEditor : Control
         get=>_navigation;
         set{if(_navigation==value)return;if(_navigation!=null)_navigation.Changed-=SyncNavigation;_navigation=value;if(_navigation!=null)_navigation.Changed+=SyncNavigation;SyncNavigation();}
     }
-    void SyncNavigation(){if(_navigation!=null){_timeFrom=_navigation.Start;_timeTo=_navigation.End;}QueueRedraw();}
+    void SyncNavigation(){if(_navigation!=null){_timeFrom=_navigation.Start;_timeTo=_navigation.End;}InvalidateCurveCache();QueueRedraw();}
     public override void _ExitTree(){if(_navigation!=null)_navigation.Changed-=SyncNavigation;}
 
     readonly HashSet<string> _selected = new(StringComparer.Ordinal);
     readonly Dictionary<string, KeySnapshot> _original = new(StringComparer.Ordinal);
     readonly Dictionary<string, (double In, double Out, bool Last)> _originalSpeeds = new(StringComparer.Ordinal);
-    string _selectionSignature = "";
+    readonly List<string> _lastChannelIds = new();
+    readonly Dictionary<string, CachedCurveGeometry> _curveCache = new(StringComparer.Ordinal);
+    readonly record struct CurveCacheKey(bool SpeedMode, double From, double To, double Low, double High, float PlotX, float PlotY, float PlotW, float PlotH, int KeyCount, int CurveHash, int CurveHash2);
+    sealed record CachedCurveGeometry(CurveCacheKey Key, List<Vector2[]> Segments);
+    void InvalidateCurveCache() => _curveCache.Clear();
     double _timeFrom, _timeTo = 8, _low = -1, _high = 1;
     Vector2 _down, _last;
     bool _gesture;
@@ -94,12 +99,18 @@ public partial class PropertyGraphEditor : Control
 
     public override void _Process(double delta)
     {
-        string signature = string.Join("|", Channels.Select(c => c.Identity));
-        if (signature != _selectionSignature || _speedPreviously != SpeedMode)
+        bool channelsChanged = Channels.Count != _lastChannelIds.Count;
+        if (!channelsChanged)
+            for (int i = 0; i < Channels.Count; i++)
+                if (!string.Equals(Channels[i].Identity, _lastChannelIds[i], StringComparison.Ordinal))
+                { channelsChanged = true; break; }
+        if (channelsChanged || _speedPreviously != SpeedMode)
         {
-            _selectionSignature = signature;
+            _lastChannelIds.Clear();
+            for (int i = 0; i < Channels.Count; i++) _lastChannelIds.Add(Channels[i].Identity);
             _speedPreviously = SpeedMode;
             _selected.RemoveWhere(id => !AllKeys().Any(k => k.Identity == id));
+            InvalidateCurveCache();
             if(_navigation==null)FitCurves();else FitValues();
         }
         if (_lastTime != Time) { _lastTime = Time; QueueRedraw(); }
@@ -199,7 +210,72 @@ public partial class PropertyGraphEditor : Control
         if (span < .000001) span = Math.Max(1, Math.Abs(max) * .2);
         _low = min - span * .16;
         _high = max + span * .16;
+        InvalidateCurveCache();
         QueueRedraw();
+    }
+
+    CurveCacheKey BuildCurveCacheKey(AnimationChannelBinding channel, ScalarAnimationCurve? curve, Rect2 plot)
+    {
+        var h1 = new HashCode();
+        var h2 = new HashCode();
+        int count = curve?.Keys.Count ?? 0;
+        if (count == 0)
+        {
+            double constant = SpeedMode ? 0 : channel.Read();
+            h1.Add(constant);
+            h2.Add(BitConverter.DoubleToInt64Bits(constant));
+        }
+        else
+        {
+            h1.Add(curve!.Discrete);
+            h2.Add(count);
+            for (int i = 0; i < count; i++)
+            {
+                var k = curve.Keys[i];
+                h1.Add(k.Time); h1.Add(k.Value); h1.Add(k.Interpolation);
+                h1.Add(k.InSlope); h1.Add(k.OutSlope); h1.Add(k.InWeight); h1.Add(k.OutWeight); h1.Add(k.BrokenTangents);
+                h2.Add(i); h2.Add(BitConverter.DoubleToInt64Bits(k.Time)); h2.Add(BitConverter.DoubleToInt64Bits(k.Value));
+                h2.Add(BitConverter.DoubleToInt64Bits(k.InSlope)); h2.Add(BitConverter.DoubleToInt64Bits(k.OutSlope));
+            }
+        }
+        return new CurveCacheKey(SpeedMode, _timeFrom, _timeTo, _low, _high,
+            plot.Position.X, plot.Position.Y, plot.Size.X, plot.Size.Y, count, h1.ToHashCode(), h2.ToHashCode());
+    }
+
+    List<Vector2[]> SampleCurveSegments(AnimationChannelBinding channel, ScalarAnimationCurve? curve, Rect2 plot)
+    {
+        var segments = new List<Vector2[]>();
+        bool hasKeys = curve != null && curve.Keys.Count > 0;
+        if (!hasKeys)
+        {
+            double value = SpeedMode ? 0 : channel.Read();
+            if (double.IsFinite(value))
+            {
+                var a = Point(_timeFrom, value);
+                if (a.Y >= plot.Position.Y - 1 && a.Y <= plot.End.Y + 1)
+                    segments.Add(new[] { a, Point(_timeTo, value) });
+            }
+            return segments;
+        }
+        int samples = Math.Clamp((int)plot.Size.X, 96, 1400);
+        var current = new List<Vector2>(Math.Min(samples + 1, 256));
+        double fallback = channel.Read();
+        for (int i = 0; i <= samples; i++)
+        {
+            double t = _timeFrom + (_timeTo - _timeFrom) * i / samples;
+            double value = SpeedMode ? PropertyCurveRuntime.Velocity(curve, t)
+                : PropertyCurveRuntime.Evaluate(curve, t, fallback);
+            var at = Point(t, value);
+            if (double.IsFinite(value) && at.Y >= plot.Position.Y - 1 && at.Y <= plot.End.Y + 1)
+                current.Add(at);
+            else if (current.Count > 0)
+            {
+                if (current.Count >= 2) segments.Add(current.ToArray());
+                current.Clear();
+            }
+        }
+        if (current.Count >= 2) segments.Add(current.ToArray());
+        return segments;
     }
 
     public override void _Draw()
@@ -225,27 +301,18 @@ public partial class PropertyGraphEditor : Control
         int limit = Math.Max(10, (int)((Size.X - 220) / 6));
         if (legend.Length > limit) legend = legend[..Math.Max(0, limit - 1)] + "…";
         DrawString(font, new Vector2(205, 18), legend, fontSize: 10, modulate: _muted);
+        if (_curveCache.Count > Math.Max(32, Channels.Count * 2)) _curveCache.Clear();
         foreach (var channel in Channels)
         {
             var curve = channel.Curve();
             Color color = channel.Color;
             bool hasKeys = curve != null && curve.Keys.Count > 0;
             if (!hasKeys) color.A = .35f;
-            Vector2? previous = null;
-            int samples = Math.Clamp((int)plot.Size.X, 96, 1400);
-            for (int i = 0; i <= samples; i++)
-            {
-                double t = _timeFrom + (_timeTo - _timeFrom) * i / samples;
-                double value = SpeedMode ? PropertyCurveRuntime.Velocity(curve, t)
-                    : PropertyCurveRuntime.Evaluate(curve, t, channel.Read());
-                var at = Point(t, value);
-                if (double.IsFinite(value) && at.Y >= plot.Position.Y - 1 && at.Y <= plot.End.Y + 1)
-                {
-                    if (previous is { } from) DrawLine(from, at, color, 1.7f, true);
-                    previous = at;
-                }
-                else previous = null;
-            }
+            var cacheKey = BuildCurveCacheKey(channel, curve, plot);
+            if (!_curveCache.TryGetValue(channel.Identity, out var cached) || cached.Key != cacheKey)
+                _curveCache[channel.Identity] = cached = new CachedCurveGeometry(cacheKey, SampleCurveSegments(channel, curve, plot));
+            foreach (var segment in cached.Segments)
+                DrawPolyline(segment, color, 1.7f, true);
         }
         foreach (var key in AllKeys())
         {
@@ -342,7 +409,7 @@ public partial class PropertyGraphEditor : Control
             if (_selected.Any(id => id.StartsWith(channel.Identity + "/", StringComparison.Ordinal))) channel.EnsureCurve();
     }
     void NotifyChanged()
-    { Changed?.Invoke(); SelectionChanged?.Invoke(); QueueRedraw(); }
+    { InvalidateCurveCache(); Changed?.Invoke(); SelectionChanged?.Invoke(); QueueRedraw(); }
 
     public override void _GuiInput(InputEvent input)
     {
@@ -353,7 +420,27 @@ public partial class PropertyGraphEditor : Control
             else if (key.CtrlPressed && key.Keycode == Key.D) { DuplicateSelectedKeys(); AcceptEvent(); }
             else if (key.Keycode == Key.Delete) { DeleteSelectedKeys(); AcceptEvent(); }
             else if (key.Keycode == Key.F) { FitCurves(); AcceptEvent(); }
-            else if (key.Keycode == Key.Escape) { if (_gesture) MergeCollisions(); _drag = DragMode.None; _gesture = false; QueueRedraw(); AcceptEvent(); }
+            else if (key.Keycode == Key.Escape)
+            {
+                if (_drag is DragMode.Keys or DragMode.InHandle or DragMode.OutHandle && _original.Count > 0)
+                {
+                    bool hadGesture = _gesture;
+                    foreach (var item in AllKeys())
+                    {
+                        if (!_original.TryGetValue(item.Identity, out var saved)) continue;
+                        item.Key.Time = saved.Time; item.Key.Value = saved.Value; item.Key.Interpolation = saved.Interpolation;
+                        item.Key.InSlope = saved.InSlope; item.Key.OutSlope = saved.OutSlope;
+                        item.Key.InWeight = saved.InWeight; item.Key.OutWeight = saved.OutWeight; item.Key.BrokenTangents = saved.BrokenTangents;
+                    }
+                    foreach (var curve in Channels.Select(c => c.Curve()).Where(c => c != null).Distinct())
+                        curve!.Keys.Sort((a, b) => a.Time.CompareTo(b.Time));
+                    _drag = DragMode.None; _gesture = false;
+                    if (hadGesture) CancelEdit?.Invoke();
+                    NotifyChanged();
+                }
+                else { _drag = DragMode.None; _gesture = false; QueueRedraw(); }
+                AcceptEvent();
+            }
             return;
         }
         if (input is not InputEventMouseButton { Pressed: true } mouse) return;
@@ -606,24 +693,27 @@ public partial class PropertyGraphEditor : Control
         var selected = SelectedKeys().ToArray(); if (selected.Length == 0) return;
         double offset = 1.0 / Math.Max(1, Fps);
         if (selected.Max(k => k.Key.Time) + offset > Duration + .000001) return;
-        CopySelectedKeys(); PasteClipboard(selected.Min(k => k.Key.Time) + offset);
+        double first = selected.Min(k => k.Key.Time);
+        var items = selected.Select(key => new PropertyKeyClipboard.Key(key.Binding.Identity, key.Binding.Path, key.Key.Time - first, PropertyCurveRuntime.Copy(key.Key))).ToArray();
+        PasteItems(items, first + offset);
     }
-    void PasteClipboard(double atTime)
+    void PasteClipboard(double atTime) => PasteItems(Clipboard, atTime);
+    void PasteItems(IReadOnlyList<PropertyKeyClipboard.Key> items, double atTime)
     {
-        if (Clipboard.Count == 0 || Channels.Count == 0) return;
-        bool singleSource = Clipboard.Select(k => k.Channel).Distinct().Count() == 1;
-        var destinations = Clipboard.Select(item => (Item: item,
+        if (items.Count == 0 || Channels.Count == 0) return;
+        bool singleSource = items.Select(k => k.Channel).Distinct().Count() == 1;
+        var destinations = items.Select(item => (Item: item,
             Target: Channels.FirstOrDefault(c => c.Identity == item.Channel)
                 ?? (singleSource && Channels.Count == 1 ? Channels[0] : Channels.FirstOrDefault(c => c.Path == item.Path))))
             .Where(p => p.Target != null).ToArray();
         if (destinations.Length == 0) return;
-        double origin = destinations.Min(p => p.Item.Data.Time), span = destinations.Max(p => p.Item.Data.Time) - origin;
+        double minOffset = destinations.Min(p => p.Item.Offset), span = destinations.Max(p => p.Item.Offset) - minOffset;
         double start = Math.Clamp(Snap(atTime), 0, Math.Max(0, Duration - span));
         BeginEdit?.Invoke(); _selected.Clear();
         foreach (var pair in destinations)
         {
             var source = pair.Item.Data; var target = pair.Target!; var curve = target.EnsureCurve();
-            double time = Snap(start + source.Time - origin);
+            double time = Snap(start + pair.Item.Offset - minOffset);
             var pasted = PropertyCurveRuntime.Upsert(curve, time, ClampValue(target, source.Value));
             pasted.Interpolation = source.Interpolation; pasted.InSlope = source.InSlope; pasted.OutSlope = source.OutSlope;
             pasted.InWeight = source.InWeight; pasted.OutWeight = source.OutWeight; pasted.BrokenTangents = source.BrokenTangents;

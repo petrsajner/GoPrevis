@@ -67,7 +67,7 @@ public partial class GoPrevisApp
     {
         if(_selected?.NativeTrack!=null){StartAnimalPoseEditing();return;}
         if(_selected?.Node is not RiggedActor actor){Status("Select a human figure to edit pose corrections.");return;}
-        _playing=false;_play.Text="▶";SetTime(_time);
+        SetPlaying(false);SetTime(_time);
         if(!_poseEditing||_poseSelectionId!=_selected.Data.Id)
         {
             ReleasePoseViewportDrag();EndPoseGesture();_poseEditing=true;_poseSelectionId=_selected.Data.Id;_poseCorrectionBaseline=CopyPoseCorrections(_selected.Data.PoseCorrections);CapturePropertyPoseBaseline(_selected);
@@ -87,7 +87,7 @@ public partial class GoPrevisApp
     {
         if(_selected?.NativeTrack!=null){BeginAnimalPoseGesture();return;}
         if(_poseGestureActive)return;if(!_poseEditing)StartPoseEditing();if(!_poseEditing||_selected?.Node is not RiggedActor actor)return;
-        _playing=false;_play.Text="▶";PushUndo();SetTime(_time);_poseGestureActive=true;_poseGestureActor=actor;actor.BeginPoseCorrectionEdit();_poseGestureInitial=actor.GetPoseCorrectionEditSnapshot();_poseGestureBones.Clear();_poseGestureRoot=false;
+        SetPlaying(false);PushUndo();SetTime(_time);_poseGestureActive=true;_poseGestureActor=actor;actor.BeginPoseCorrectionEdit();_poseGestureInitial=actor.GetPoseCorrectionEditSnapshot();_poseGestureBones.Clear();_poseGestureRoot=false;
     }
     void EndPoseGesture()
     {
@@ -178,13 +178,5 @@ public partial class GoPrevisApp
         _poseHipHeight.Value=hip;_poseHipHeight.Editable=editable;_poseKeepFeet.Disabled=!editable;_poseKeepFeet.ButtonPressed=_posePinFeet;
         _poseJointChoice.Disabled=!human;_poseMoveButton.Disabled=!editable||!PoseCanMove(_poseBone);_poseRotateButton.Disabled=!editable;_poseMoveButton.ButtonPressed=EffectivePoseTool=="Move";_poseRotateButton.ButtonPressed=EffectivePoseTool=="Rotate";
         _poseKeyJoint.Disabled=!human;_poseKeyAll.Disabled=!human;_poseKeyJoint.Text=human&&PoseCorrectionTimes(_selected!,_poseBone).Any(t=>Math.Abs(t-_time)<.5/_fps)?"◆ Key joint":"◇ Key joint";_poseSaveButton.Disabled=!human;_poseResetButton.Disabled=!editable;_poseDoneButton.Disabled=!editable;_refreshing=old;
-    }
-    async Task RunManualPoseChecksAndQuit()
-    {
-        try{await RunManualPoseChecks();GetTree().Quit(0);}catch(Exception ex){GD.PushError("MANUAL_POSE_FAILED "+ex);GetTree().Quit(1);}
-    }
-    async Task RunPoseCorrectionChecksAndQuit()
-    {
-        try{await RunPoseCorrectionChecks();GetTree().Quit(0);}catch(Exception ex){GD.PushError("POSE_CORRECTION_FAILED "+ex);GetTree().Quit(1);}
     }
 }

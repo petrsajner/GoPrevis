@@ -101,6 +101,25 @@ public partial class GoPrevisApp
                 var result=await service.GenerateAsync(new(provider,model,"fixture-only-not-a-real-key"),"Build a test shot",AiSceneContext(true),AiReadTool,p=>{_=CompileAiPlan(p,true);},_=>{},CancellationToken.None);
                 Check(result.Requests==3&&result.Plan.Objects.Count==4&&result.InputTokens==300&&result.OutputTokens==(provider=="gemini"?375:300),provider+" completes the actual read-tool/plan loop and accounts for tokens");
             }
+            PropertyCurveRuntime.Upsert(_sceneAnimation.Channels["Scene.Brightness"]=new(),1,1.3);
+            PropertyCurveRuntime.Upsert(_entries.Single(e=>e.Data.Id=="ai-car").Data.PropertyAnimation.Channels["Transform.Position.X"]=new(),1,4);
+            PropertyCurveRuntime.Upsert(_cameras.Single(c=>c.Id=="ai-follow").PropertyAnimation.Channels["Lens"]=new(),1,70);
+            Check(AiSceneContext(false).Contains("\"propertyKeys\"",StringComparison.Ordinal),"AI scene context exposes schema-14 propertyKeys");
+            var replacedDoc=CompileAiPlan(plan,true);Check(replacedDoc.PropertyAnimation.Channels.Count==0,"AI replace=true clears previous schema-14 scene PropertyAnimation");
+            var clearKeysDoc=CompileAiPlan(new AiScenePlan{Objects=new(){new(){Id="ai-car",ReplaceKeys=true}},Cameras=new(){new(){Id="ai-follow",ReplaceKeys=true}}},false);
+            Check(!clearKeysDoc.Objects.Single(o=>o.Id=="ai-car").PropertyAnimation.Channels.ContainsKey("Transform.Position.X")&&!clearKeysDoc.Cameras.Single(c=>c.Id=="ai-follow").PropertyAnimation.Channels.ContainsKey("Lens"),"AI replaceKeys clears schema-14 Transform and Lens PropertyAnimation channels");
+            _sceneAnimation.Channels.Clear();_entries.Single(e=>e.Data.Id=="ai-car").Data.PropertyAnimation.Channels.Clear();_cameras.Single(c=>c.Id=="ai-follow").PropertyAnimation.Channels.Clear();
+            var badAim=AiClone(plan);badAim.Cameras[0].Movement=new(){Mode="Path",Duration=8,Path=new(){new(){Time=0,Position=new[]{0f,2f,8f}},new(){Time=8,Position=new[]{0f,2f,4f}}},AimPath=new(){new(){Time=0,Position=new[]{0f,1f,0f}}}};
+            rejected=false;try{CompileAiPlan(badAim,true);}catch(ArgumentException){rejected=true;}
+            Check(rejected,"AI camera Movement.AimPath with fewer than two points is rejected");
+            var stallHandler=new AiFixtureHandler{Reply=(request,body,round)=>new JsonObject{["choices"]=new JsonArray(new JsonObject{["message"]=new JsonObject{["role"]="assistant",["content"]="Thinking without calling tools"}}),["usage"]=round==1?new JsonObject{["prompt_tokens"]=100,["completion_tokens"]=50,["cost"]=.002}:new JsonObject{["prompt_tokens"]=100,["completion_tokens"]=50}}};
+            var stallSession=new AiGenerationSession();bool stalled=false;
+            using(var service=new AiDirectorClient(stallHandler))
+            {try{await service.GenerateAsync(new("openrouter","openai/gpt-6.1-sol","fixture-only-not-a-real-key"),"Stall check",AiSceneContext(true),AiReadTool,p=>{_=CompileAiPlan(p,true);},_=>{},CancellationToken.None,session:stallSession);}catch(InvalidOperationException){stalled=true;}}
+            Check(stalled&&stallHandler.Requests==4&&stallSession.EstimatedUsd>=.002m,"AI client stops after repeated no-tool turns and preserves accumulated cost when later turns omit usage.cost");
+            var solCostHandler=new AiFixtureHandler{Reply=(request,body,round)=>new JsonObject{["choices"]=new JsonArray(new JsonObject{["message"]=new JsonObject{["role"]="assistant",["tool_calls"]=new JsonArray(new JsonObject{["id"]="c"+round,["type"]="function",["function"]=new JsonObject{["name"]=round==1?"inspect_scene_plan":"apply_scene_plan",["arguments"]=round==1?JsonSerializer.Serialize(plan,AiDirectorClient.Json):"{\"planId\":\"review-1\"}"}})}}),["usage"]=new JsonObject{["prompt_tokens"]=1000,["completion_tokens"]=500}}};
+            using(var service=new AiDirectorClient(solCostHandler))
+            {var solResult=await service.GenerateAsync(new("openrouter","openai/gpt-6.1-sol","fixture-only-not-a-real-key"),"Sol cost check",AiSceneContext(true),AiReadTool,p=>{_=CompileAiPlan(p,true);},_=>{},CancellationToken.None);Check(solResult.EstimatedUsd is > 0,"fallback pricing estimates cost for openai/gpt-6.1-sol when provider omits usage.cost");}
             int visualContracts=await RunAiVisualContractChecks();Check(visualContracts==12,"all providers send visual input and require explicit preview assessment before commit");
             OpenAiDirector();await Settle();Check(_aiDialog!.Visible&&_aiModelChoice.ItemCount==5&&_aiPrompt.IsVisibleInTree(),"the real English AI Director exposes presets, custom OpenRouter models and the shot description");
             GD.Print("AI_LAYOUT size="+_aiDialog.Size+" buttons="+_aiBuild.GetGlobalRect());Check(_aiDialog.Size.Y<=700&&_aiBuild.GetGlobalRect().End.Y<=_aiDialog.GetVisibleRect().Size.Y+2,"the actual AI window stays desktop sized with its Build and View buttons inside the window");

@@ -31,21 +31,7 @@ public sealed class BvhMotion
     private readonly List<Joint> _joints = new();
     private float[] _samples = Array.Empty<float>();
 
-    public static BvhMotion FromFile(string path)
-    {
-        if (string.IsNullOrWhiteSpace(path)) throw new FormatException("Choose a BVH motion file.");
-        try
-        {
-            var file = new FileInfo(path);
-            if (file.Length > 256L * 1024 * 1024)
-                throw new FormatException("This BVH file exceeds the prototype's 256 MB import limit.");
-            return Parse(File.ReadAllText(path));
-        }
-        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
-        {
-            throw new FormatException($"Could not read BVH file: {ex.Message}", ex);
-        }
-    }
+    public static BvhMotion FromFile(string path) => AssetRuntimeCache.LoadBvh(path);
 
     public static BvhMotion Parse(string text)
     {

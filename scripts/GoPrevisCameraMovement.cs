@@ -43,6 +43,7 @@ public partial class GoPrevisApp
         var movement=new CameraMovementData{Mode="Orbit",Duration=_duration,TargetPosition=Array3(target),TargetOffset=new float[3],Radius=Math.Max(.2f,new Vector2(delta.X,delta.Z).Length()),StartAngleDegrees=Mathf.RadToDeg(Mathf.Atan2(delta.X,delta.Z)),OrbitDegrees=id=="orbit"?90:120,StartHeight=delta.Y,EndHeight=delta.Y+(id=="ascending-orbit"?distance*.5f:id=="descending-orbit"?-distance*.3f:0)};
         if(_selected is {} subject){movement.TargetId=subject.Data.Id;movement.TargetOffset=Array3(target-SampleTrackingTarget(subject,0).Position);}
         camera.Movement=movement;var aim=CameraBaseRotation(camera,0);movement.RotationOffset=Array3((aim.Inverse()*original).GetEuler()*180/Mathf.Pi);
+        AnimationChannelPolicy.ClearCameraOrbitConflicts(camera.PropertyAnimation);
         camera.Animation=new();camera.LensKeys.Clear();camera.Rig.ClearKeys();camera.AnimationInitialized=true;camera.BaseLens=camera.Rig.FocalLengthMm;return true;
     }
 }

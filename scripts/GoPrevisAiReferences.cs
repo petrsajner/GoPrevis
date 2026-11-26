@@ -15,7 +15,8 @@ public partial class GoPrevisApp
     OptionButton _aiSketchView=null!;
     LineEdit _aiSketchNotes=null!;
     string ReferenceCaption(string type,string notes)=>"USER SCENE REFERENCE · "+type+". "+(type=="Top view"?"This is a floor plan: X is horizontal and -Z points up; Y is height. ":type=="Side view"?"This is an elevation: X is horizontal and Y is vertical. ":"")+notes;
-    async void OpenAiReferences()
+    void OpenAiReferences()=>RunSafeAsync(OpenAiReferencesAsync,"Scene references");
+    async Task OpenAiReferencesAsync()
     {
         if(_aiBusy)return;
         if(_aiReferencesDialog==null)
@@ -30,7 +31,7 @@ public partial class GoPrevisApp
             _aiReferenceList=new ItemList{CustomMinimumSize=new Vector2(0,85),SizeFlagsHorizontal=SizeFlags.ExpandFill};panel.AddChild(_aiReferenceList);
             panel.AddChild(Row(Button("Add sketch",()=>{_=AddAiSketch();}),Button("Remove selected",()=>{var selected=_aiReferenceList.GetSelectedItems();foreach(int index in selected.OrderDescending())_aiReferences.RemoveAt(index);RefreshAiReferences();}),Space(),Button("Done",()=>_aiReferencesDialog.Hide())));
         }
-        RefreshAiReferences();_aiReferencesDialog.Size=new Vector2I(670,640);for(int i=0;i<3;i++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);_aiReferencesDialog.Size=new Vector2I(670,640);_aiReferencesDialog.PopupCentered(new Vector2I(670,640));FitAiDialogContent(_aiReferencesDialog);
+        RefreshAiReferences();_aiReferencesDialog.Size=new Vector2I(670,640);for(int i=0;i<3;i++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);if(_aiShuttingDown||!IsInsideTree())return;_aiReferencesDialog.Size=new Vector2I(670,640);_aiReferencesDialog.PopupCentered(new Vector2I(670,640));FitAiDialogContent(_aiReferencesDialog);
     }
     void RefreshAiReferences()
     {

@@ -19,7 +19,7 @@ public partial class GoPrevisApp
         _arrangeButton.TooltipText="Select and drag while keeping the current height. Hold Shift for unrestricted move, rotate and scale handles.";
         _poseToolbarButton=Button("Pose",()=>{if(_poseEditing){StopPoseEditing();ShowInspectorSection("Object");}else StartPoseEditing();},true);
         _poseToolbarButton.TooltipText="Adjust the figure at the playhead. Corrections are keyed above its existing motion.";
-        var bar=Row(_arrangeButton,_poseToolbarButton,_drawPathButton,_finishPathButton,Space(),Button("Frame",FrameSelected),Button("Perspective",()=>{if(_pilot)TogglePilot();else ResetEditorView();}));bar.AddThemeConstantOverride("separation",4);return bar;
+        var bar=Row(_arrangeButton,_poseToolbarButton,_drawPathButton,_finishPathButton,Space(),Button("Frame",FrameSelected),BuildViewportViewMenu(),Button("Perspective",()=>SetEditorAxisView("Perspective")));bar.AddThemeConstantOverride("separation",4);return bar;
     }
     void RefreshUnifiedWorkflow()
     {

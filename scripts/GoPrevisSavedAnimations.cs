@@ -198,7 +198,7 @@ public partial class GoPrevisApp
         {
             StopHistoryPlayback();StopPoseEditing();PushUndo();
             if(candidate.Object is {} source&&_selected is {} target)ApplySavedObject(source,target,preset,relative);
-            else if(candidate.Camera is {} sourceCamera&&_selectedCamera is {} camera)ApplySavedCamera(sourceCamera,camera,preset,relative);
+            else if(candidate.Camera is {} sourceCamera&&_selectedCamera is {} camera)ApplySavedCamera(sourceCamera,camera,preset,relative,start);
             _propertyEditBefore=null;EnsureDuration(start+preset.Duration);SetTime(start);RefreshObjects();RefreshTimelineSize();RefreshAnimatedProperties();RefreshSequenceInspector();
             _savedAnimationEditingId=preset.Id;_savedAnimationEditingTarget=cameraId??entryId!;
             Status("Applied editable animation: "+preset.Name+" · existing target animation replaced · Undo restores it.");return true;
@@ -229,18 +229,19 @@ public partial class GoPrevisApp
         else{data.Position=source.Position.ToArray();data.Rotation=source.Rotation.ToArray();data.Scale=source.Scale.ToArray();}
         data.PropertyAnimation=source.PropertyAnimation;data.TransformAnimation=source.TransformAnimation;data.Path=source.Path;data.PathOffset=source.PathOffset.ToArray();data.MotionClips=source.MotionClips;data.PoseCorrections=source.PoseCorrections;
         if(SavedPosePresent(source)){data.StaticPose=source.StaticPose==null?null:CloneAnimationState(source.StaticPose);if(target.Node is RiggedActor human)human.SetStaticPose(data.StaticPose);}
+        else if(source.MotionClips.Count>0){data.StaticPose=null;if(target.Node is RiggedActor human)human.SetStaticPose(null);}
         if(source.Link is {} link&&source.PropertyAnimation.Channels.Keys.Any(k=>k.StartsWith("Link.",StringComparison.Ordinal)))
         {var copy=link.ValidatedCopy();copy.StartTargetId=ResolveSavedTarget(original,link.StartTargetId);copy.EndTargetId=ResolveSavedTarget(original,link.EndTargetId);data.Link=copy;}
         target.Animation="";data.ModelAnimation="";if(target.Player!=null)target.Player.Stop();RebuildTrack(target);
         target.Node.Position=Vector(data.Position);target.Node.RotationDegrees=Vector(data.Rotation);target.Node.Scale=Vector(data.Scale,Vector3.One);
     }
-    void ApplySavedCamera(CameraTrackData source,CameraEntry camera,SavedAnimationPreset original,bool relative)
+    void ApplySavedCamera(CameraTrackData source,CameraEntry camera,SavedAnimationPreset original,bool relative,double start)
     {
         var references=ResolveSavedCameraTargets(original);Vector3 desired=camera.Rig.GlobalPosition;
         if(references.TryGetValue(source.Movement.TargetId,out string? movement))source.Movement.TargetId=movement;
         if(references.TryGetValue(source.Tracking.FollowTargetId,out string? follow))source.Tracking.FollowTargetId=follow;
         if(references.TryGetValue(source.Tracking.LookAtTargetId,out string? look))source.Tracking.LookAtTargetId=look;
-        var delta=relative?desired-SavedCameraPositionAt(source,camera,_time):Vector3.Zero;
+        var delta=relative?desired-SavedCameraPositionAt(source,camera,start):Vector3.Zero;
         if(relative)
         {
             ShiftSavedWorldProperties(source.PropertyAnimation,"Transform.Position.",delta);ShiftSavedWorldProperties(source.PropertyAnimation,"Movement.Path.Points.",delta);ShiftSavedWorldProperties(source.PropertyAnimation,"Movement.AimPath.Points.",delta);ShiftSavedWorldProperties(source.PropertyAnimation,"Movement.TargetPosition.",delta);
@@ -252,16 +253,20 @@ public partial class GoPrevisApp
             {source.Movement.PositionOffset=Array3(Vector(source.Movement.PositionOffset)+delta);ShiftSavedWorldProperties(source.PropertyAnimation,"Movement.PositionOffset.",delta);}
             if(SavedPotentialFlag(source.PropertyAnimation,"Tracking.FollowEnabled",source.Tracking.FollowEnabled))
             {
-                var target=_entries.First(e=>e.Data.Id==source.Tracking.FollowTargetId);var evaluated=SavedCameraEvaluation(source,camera,_time);
-                var filtered=CameraTrackingRuntime.Filter(t=>SampleTrackingTarget(target,t),_time,evaluated.Tracking.FollowSmoothness);
-                var basis=Math.Abs(filtered.Basis.Determinant())>.00001f?filtered.Basis:SampleTrackingTarget(target,_time).Basis;
-                var offset=evaluated.Tracking.TargetRelativeOffsets?basis.Inverse()*delta:delta;
-                source.Tracking.FollowOffset=Array3(Vector(source.Tracking.FollowOffset)+offset);ShiftSavedWorldProperties(source.PropertyAnimation,"Tracking.FollowOffset.",offset);
+                var target=_entries.FirstOrDefault(e=>e.Data.Id==source.Tracking.FollowTargetId);
+                if(target!=null)
+                {
+                    var evaluated=SavedCameraEvaluation(source,camera,start);
+                    var filtered=CameraTrackingRuntime.Filter(t=>SampleTrackingTarget(target,t),start,evaluated.Tracking.FollowSmoothness);
+                    var basis=Math.Abs(filtered.Basis.Determinant())>.00001f?filtered.Basis:SampleTrackingTarget(target,start).Basis;
+                    var offset=evaluated.Tracking.TargetRelativeOffsets?basis.Inverse()*delta:delta;
+                    source.Tracking.FollowOffset=Array3(Vector(source.Tracking.FollowOffset)+offset);ShiftSavedWorldProperties(source.PropertyAnimation,"Tracking.FollowOffset.",offset);
+                }
             }
             // A filtered target basis may be singular, or different controllers
             // may be keyed on/off. Keep the first displayed position exact using
             // the existing editable final-correction layer, without baking keys.
-            var residual=desired-SavedCameraPositionAt(source,camera,_time);
+            var residual=desired-SavedCameraPositionAt(source,camera,start);
             source.PositionCorrection=Array3(Vector(source.PositionCorrection)+residual);ShiftSavedWorldProperties(source.PropertyAnimation,"Correction.Position.",residual);
         }
         else{camera.BasePosition=Vector(source.Position);camera.BaseRotation=Vector(source.Rotation);camera.BaseScale=Vector(source.Scale,Vector3.One);}

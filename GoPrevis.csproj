@@ -7,8 +7,13 @@
     <Version>0.22.0</Version>
     <Authors>Petr Sajner</Authors>
     <Copyright>Copyright © Petr Sajner 2026</Copyright>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <IncludeIntegrationTests Condition="'$(IncludeIntegrationTests)' == '' and ('$(Configuration)' == 'Debug' or '$(Configuration)' == 'ExportDebug')">true</IncludeIntegrationTests>
+    <IncludeIntegrationTests Condition="'$(IncludeIntegrationTests)' == ''">false</IncludeIntegrationTests>
+    <DefineConstants Condition="'$(IncludeIntegrationTests)' == 'true'">$(DefineConstants);GOPREVIS_TESTS</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Remove=".tools/**;build/**;tests/**" />
+    <Compile Remove=".tools/**;build/**;tests/**;tools/**" />
+    <Compile Include="tests/GodotIntegration/**/*.cs;tools/content/**/*.cs" Condition="'$(IncludeIntegrationTests)' == 'true'" />
   </ItemGroup>
 </Project>

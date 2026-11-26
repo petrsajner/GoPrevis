@@ -238,19 +238,7 @@ public static class PropertyCurveRuntime
         double y1 = first.Value + slope1 * duration * x1;
         double y2 = last.Value - slope2 * duration * (1 - x2);
         // Time handles need not have equal lengths: invert x(u), then sample y(u).
-        double u;
-        if (time <= 0) u = 0;
-        else if (time >= 1) u = 1;
-        else
-        {
-            double low = 0, high = 1;
-            for (int i = 0; i < 52; i++)
-            {
-                double middle = (low + high) * .5;
-                if (Bezier(middle, 0, x1, x2, 1) < time) low = middle; else high = middle;
-            }
-            u = (low + high) * .5;
-        }
+        double u = BezierTime(time, x1, x2);
         if (!velocity) return FiniteResult(Bezier(u, first.Value, y1, y2, last.Value), first.Value);
         double dx = BezierDerivative(u, 0, x1, x2, 1) * duration;
         double dy = BezierDerivative(u, first.Value, y1, y2, last.Value);
@@ -282,7 +270,7 @@ public static class PropertyCurveRuntime
             double ua = BezierTime(a, x1, x2), ub = BezierTime(b, x1, x2);
             double Integrand(double u) => Math.Clamp(Bezier(u, first.Value, y1, y2, last.Value), minimum, maximum)
                 * BezierDerivative(u, 0, x1, x2, 1) * duration;
-            bool bounded = new[] { first.Value, y1, y2, last.Value }.All(v => v >= minimum && v <= maximum);
+            bool bounded = first.Value >= minimum && first.Value <= maximum && y1 >= minimum && y1 <= maximum && y2 >= minimum && y2 <= maximum && last.Value >= minimum && last.Value <= maximum;
             return bounded ? Gaussian3(Integrand, ua, ub) : AdaptiveIntegral(Integrand, ua, ub, 1e-9, 12);
         }
         bool inside = first.Value >= minimum && first.Value <= maximum && last.Value >= minimum && last.Value <= maximum;
@@ -300,8 +288,25 @@ public static class PropertyCurveRuntime
     {
         if (t <= 0) return 0;
         if (t >= 1) return 1;
-        double low = 0, high = 1;
-        for (int i = 0; i < 52; i++) { double mid = (low + high) * .5; if (Bezier(mid, 0, x1, x2, 1) < t) low = mid; else high = mid; }
+        double low = 0, high = 1, u = t;
+        for (int i = 0; i < 8; i++)
+        {
+            double x = Bezier(u, 0, x1, x2, 1) - t;
+            if (Math.Abs(x) <= 1e-13) return u;
+            if (x < 0) low = u; else high = u;
+            double dx = BezierDerivative(u, 0, x1, x2, 1);
+            if (dx > 1e-9)
+            {
+                double next = u - x / dx;
+                if (next > low && next < high) { u = next; continue; }
+            }
+            u = (low + high) * .5;
+        }
+        for (int i = 0; i < 44 && high - low > 1e-13; i++)
+        {
+            double mid = (low + high) * .5;
+            if (Bezier(mid, 0, x1, x2, 1) < t) low = mid; else high = mid;
+        }
         return (low + high) * .5;
     }
     static double Gaussian3(Func<double, double> function, double a, double b)

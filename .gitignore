@@ -7,3 +7,5 @@ output/
 .DS_Store
 __pycache__/
 tmp/
+tests/**/bin/
+tests/**/obj/

@@ -22,7 +22,7 @@ public partial class GoPrevisApp
     ContentCard[] _browserCatalog=Array.Empty<ContentCard>(),_browserResults=Array.Empty<ContentCard>();
     ContentCard? _browserSelected;
     readonly Dictionary<string,Texture2D?> _libraryIcons=new(StringComparer.Ordinal);
-    Timer? _librarySearchDelay;
+    Timer? _librarySearchDelay,_libraryScrollSaveDelay;
     string BrowserKey(ContentCard item)=>(item.Animation!=null?"animation:":item.Pose!=null?"pose:":item.Motion!=null?"motion:":"asset:")+item.Id;
     static string BrowserCategory(ContentCard item)=>item.Animation!=null?"My animations":item.Motion?.Category??item.Pose?.Category??item.Model?.Category??"Other";
     static string BrowserFamily(ContentCard item)=>item.Animation is {} animation?animation.TargetKind=="Camera"?"camera":animation.ActorFamily??"":item.Motion?.ActorFamily??(item.Pose!=null?(item.Pose.Pose.RigModelId==null?"human":ContentCatalog.Find(item.Pose.Pose.RigModelId)?.ActorFamily??""):item.Model?.ActorFamily??"");
@@ -58,7 +58,8 @@ public partial class GoPrevisApp
         _libraryGrid=new LibraryAssetList{App=this,CustomMinimumSize=new Vector2(0,180),SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ExpandFill,IconMode=ItemList.IconModeEnum.Top,MaxColumns=0,SameColumnWidth=true,MaxTextLines=2,SelectMode=ItemList.SelectModeEnum.Single};_library.AddChild(_libraryGrid);_libraryGrid.Resized+=UpdateLibraryGridSize;UpdateLibraryGridSize();
         _libraryGrid.ItemSelected+=index=>SelectBrowserItem((int)index,true);_libraryGrid.ItemActivated+=index=>UseBrowserItem((int)index);
         _libraryGrid.ItemClicked+=(index,position,button)=>{if(button==(long)MouseButton.Right){_libraryGrid.Select((int)index);SelectBrowserItem((int)index,true);if(_browserSelected?.Animation!=null)ShowAnimationLibraryContextMenu(position);else _libraryFavorite?.GrabFocus();}};
-        _libraryGrid.GetVScrollBar().ValueChanged+=value=>{if(_refreshingBrowser)return;state.Scroll=(int)value;SaveLibraryPreferences();};
+        _libraryScrollSaveDelay=new Timer{OneShot=true,WaitTime=.4};_library.AddChild(_libraryScrollSaveDelay);_libraryScrollSaveDelay.Timeout+=SaveLibraryPreferences;
+        _libraryGrid.GetVScrollBar().ValueChanged+=value=>{if(_refreshingBrowser)return;state.Scroll=(int)value;_libraryScrollSaveDelay.Start();};
         _libraryDetailRow=new HBoxContainer{CustomMinimumSize=new Vector2(0,126)};_libraryPreviewHost=new VBoxContainer{CustomMinimumSize=new Vector2(92,116)};_libraryDetailRow.AddChild(_libraryPreviewHost);
         _libraryDetails=Text("Select an item to preview it. Drag into the scene or double-click to use.",11,true);_libraryDetails.AutowrapMode=TextServer.AutowrapMode.WordSmart;_libraryDetails.SizeFlagsHorizontal=SizeFlags.ExpandFill;_libraryDetailRow.AddChild(_libraryDetails);_library.AddChild(_libraryDetailRow);
         _libraryFavorite=Button("☆ Favorite",()=>{if(_browserSelected==null)return;LibraryPrefs.ToggleFavorite(BrowserKey(_browserSelected));SaveLibraryPreferences();PopulateLibraryBrowser(false);});

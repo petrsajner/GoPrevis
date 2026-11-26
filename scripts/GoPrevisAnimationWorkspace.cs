@@ -93,7 +93,7 @@ public partial class GoPrevisApp
         _animationHierarchy=new AnimationTrackCanvas{App=this,HierarchyOnly=true,CustomMinimumSize=new Vector2(215,0),SizeFlagsHorizontal=SizeFlags.ExpandFill};
         var hierarchyScroll=new ScrollContainer{CustomMinimumSize=new Vector2(215,0),SizeFlagsHorizontal=SizeFlags.Fill,SizeFlagsVertical=SizeFlags.ExpandFill,HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled};hierarchyScroll.AddChild(_animationHierarchy);graphSplit.AddChild(hierarchyScroll);
         _animationGraph=new PropertyGraphEditor{Navigation=_animationTimeRange,SpaceHeld=()=>AnimationNavigationSpaceHeld,PanStarted=MarkAnimationNavigationPan,SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(280,100)};
-        _animationGraph.BeginEdit=()=>{StopHistoryPlayback();PushUndo();};_animationGraph.Changed=AnimationWorkspaceChanged;_animationGraph.Scrub=t=>{StopHistoryPlayback();SetTime(t);};graphSplit.AddChild(_animationGraph);
+        _animationGraph.BeginEdit=()=>{StopHistoryPlayback();PushUndo();};_animationGraph.CancelEdit=()=>_documentStore.DiscardLastUndo();_animationGraph.Changed=AnimationWorkspaceChanged;_animationGraph.Scrub=t=>{StopHistoryPlayback();SetTime(t);};graphSplit.AddChild(_animationGraph);
         _animationGraph.SelectionChanged+=RefreshAnimationKeyFields;
         _animationKeyControls=BuildAnimationKeyControls();workspace.AddChild(_animationKeyControls);workspace.MoveChild(_animationKeyControls,1);
         _animationGraphPanel=CompactPanel(graphSplit,2,2);_animationGraphPanel.SizeFlagsVertical=SizeFlags.ExpandFill;workspace.AddChild(_animationGraphPanel);
@@ -295,7 +295,12 @@ public partial class GoPrevisApp
         HashSet<(string Channel,string Key)> _marqueeBase=new();
         PopupMenu? _menu;double _menuTime;
         readonly Dictionary<string,PrecisionSpinBox> _valueEditors=new(StringComparer.Ordinal);
-        bool _refreshingValueEditors;
+        readonly HashSet<string> _wantedEditors=new(StringComparer.Ordinal);
+        readonly List<string> _staleEditors=new();
+        bool _refreshingValueEditors,_editorsDirty=true;
+        float _lastEditorScroll=float.NaN,_lastEditorViewportHeight=float.NaN;
+        Vector2 _lastEditorSize=new(float.NaN,float.NaN);
+        int _lastEditorStructure,_lastEditorRowCount=-1;
         readonly List<ClipboardKey> _clipboard=PropertyKeyClipboard.Items;
         double End=>App._animationTimeRange.End;
         double Time(float x)=>Math.Clamp(_viewStart+(x-Left)/TrackWidth*(End-_viewStart),0,App._duration);
@@ -306,7 +311,7 @@ public partial class GoPrevisApp
         {
             FocusMode=FocusModeEnum.All;MouseFilter=MouseFilterEnum.Pass;ClipContents=true;
             TooltipText="Expand objects and properties. Edit values or scrub their arrows. Wheel over tracks zooms time; Shift+wheel pans. Space+drag or middle-drag pans the visible time window. F fits the shot; Shift+F fits keys. Home moves to the first frame.";
-            Resized+=SyncValueEditors;VisibilityChanged+=SyncValueEditors;SyncValueEditors();
+            Resized+=()=>{_editorsDirty=true;SyncValueEditors();};VisibilityChanged+=()=>{_editorsDirty=true;SyncValueEditors();};SyncValueEditors();
         }
         public override string _GetTooltip(Vector2 at)
         {
@@ -314,7 +319,7 @@ public partial class GoPrevisApp
             var row=App._animationRows[index];var binding=!row.IsGroup?Channels(row).FirstOrDefault():null;
             return binding==null?row.Label+" · expand to see its animated properties. Double-click the track to capture a group key.":binding.TargetName+" · "+binding.Group+" / "+binding.Label+"\n"+binding.Read().ToString("0.###",CultureInfo.InvariantCulture)+" "+binding.Unit+"\nValue: type a number or scrub arrows · Diamond: key this property · Star: pin channel · Ctrl-click: add to selection";
         }
-        public void RefreshRows(){CustomMinimumSize=new Vector2(HierarchyOnly?215:0,Top+Math.Max(3,App._animationRows.Count)*RowHeight+10);SyncValueEditors();QueueRedraw();}
+        public void RefreshRows(){CustomMinimumSize=new Vector2(HierarchyOnly?215:0,Top+Math.Max(3,App._animationRows.Count)*RowHeight+10);_editorsDirty=true;SyncValueEditors();QueueRedraw();}
         public override void _Process(double delta)=>SyncValueEditors();
         internal SpinBox? ValueEditor(string identity)=>_valueEditors.GetValueOrDefault(identity);
         internal SpinBox? GetInlineValueEditor(string identity)=>ValueEditor(identity);
@@ -354,26 +359,85 @@ public partial class GoPrevisApp
         void SyncValueEditors()
         {
             if(App==null||!IsInsideTree())return;
-            float viewportHeight=GetParent() is ScrollContainer sc?sc.Size.Y:Size.Y;
-            int first=Math.Max(0,(int)Math.Floor((HeaderOffset-Top)/RowHeight)),last=Math.Min(App._animationRows.Count,(int)Math.Ceiling((HeaderOffset+viewportHeight)/RowHeight));
-            var wanted=new HashSet<string>(StringComparer.Ordinal);
-            if(IsVisibleInTree())for(int i=first;i<last;i++)
+            bool visible=IsVisibleInTree();
+            if(!visible)
             {
-                var row=App._animationRows[i];if(row.IsGroup)continue;
-                var binding=Channels(row).FirstOrDefault();if(binding==null)continue;wanted.Add(binding.Identity);
-                if(!_valueEditors.TryGetValue(binding.Identity,out var field))_valueEditors[binding.Identity]=field=CreateValueEditor(binding.Identity,binding);
-                var rect=ValueRect(binding.Identity);field.Position=rect.Position;field.Size=rect.Size;
-                field.Visible=rect.Position.Y>=HeaderOffset+Top-1;field.TooltipText=binding.TargetName+" · "+binding.Group+" / "+binding.Label+(binding.Unit==""?"":" ("+binding.Unit+")")+"\nType a value and press Enter. Escape cancels typing. Drag the arrow strip for a precise adjustment.";
+                if(_valueEditors.Count==0)return;
+                _staleEditors.Clear();
+                foreach(var pair in _valueEditors)_staleEditors.Add(pair.Key);
+                foreach(string key in _staleEditors)
+                {
+                    var editor=_valueEditors[key];
+                    RemoveChild(editor);editor.QueueFree();_valueEditors.Remove(key);
+                }
+                _editorsDirty=true;
+                return;
+            }
+            float headerOffset=HeaderOffset;
+            float viewportHeight=GetParent() is ScrollContainer sc?sc.Size.Y:Size.Y;
+            int rowCount=App._animationRows.Count;
+            int first=Math.Max(0,(int)Math.Floor((headerOffset-Top)/RowHeight)),last=Math.Min(rowCount,(int)Math.Ceiling((headerOffset+viewportHeight)/RowHeight));
+            bool layoutChanged=_editorsDirty||headerOffset!=_lastEditorScroll||viewportHeight!=_lastEditorViewportHeight||Size!=_lastEditorSize||App._animationStructureHash!=_lastEditorStructure||rowCount!=_lastEditorRowCount;
+            if(!layoutChanged)
+            {
+                for(int i=first;i<last;i++)
+                {
+                    var row=App._animationRows[i];if(row.IsGroup||row.Channels.Count==0)continue;
+                    string id=row.Channels[0];
+                    if(!App._animationChannelMap.TryGetValue(id,out var binding)||!_valueEditors.TryGetValue(id,out var field)||ValueEditorActive(field))continue;
+                    double current=binding.Read();
+                    if(double.IsFinite(current)&&Math.Abs(field.Value-current)>1e-9)
+                    {
+                        _refreshingValueEditors=true;
+                        try{field.Value=current;}
+                        finally{_refreshingValueEditors=false;}
+                    }
+                }
+                return;
+            }
+            _editorsDirty=false;_lastEditorScroll=headerOffset;_lastEditorViewportHeight=viewportHeight;_lastEditorSize=Size;_lastEditorStructure=App._animationStructureHash;_lastEditorRowCount=rowCount;
+            _wantedEditors.Clear();
+            float valueX=Left-116;
+            for(int i=first;i<last;i++)
+            {
+                var row=App._animationRows[i];if(row.IsGroup||row.Channels.Count==0)continue;
+                if(!App._animationChannelMap.TryGetValue(row.Channels[0],out var binding))continue;
+                _wantedEditors.Add(binding.Identity);
+                bool created=false;
+                if(!_valueEditors.TryGetValue(binding.Identity,out var field))
+                {
+                    _valueEditors[binding.Identity]=field=CreateValueEditor(binding.Identity,binding);
+                    created=true;
+                }
+                float y=Top+i*RowHeight+1;
+                field.Position=new Vector2(valueX,y);field.Size=new Vector2(76,RowHeight-2);
+                field.Visible=y>=headerOffset+Top-1;
+                if(created||string.IsNullOrEmpty(field.TooltipText))
+                    field.TooltipText=binding.TargetName+" · "+binding.Group+" / "+binding.Label+(binding.Unit==""?"":" ("+binding.Unit+")")+"\nType a value and press Enter. Escape cancels typing. Drag the arrow strip for a precise adjustment.";
                 if(ValueEditorActive(field))continue;
+                double step=binding.Discrete?1:binding.Unit=="°"?.1:.001;
+                double current=binding.Read();
                 _refreshingValueEditors=true;
-                try{field.MinValue=binding.Minimum;field.MaxValue=binding.Maximum;field.Step=binding.Discrete?1:binding.Unit=="°"?.1:.001;field.Value=binding.Read();}
+                try
+                {
+                    if(field.MinValue!=binding.Minimum)field.MinValue=binding.Minimum;
+                    if(field.MaxValue!=binding.Maximum)field.MaxValue=binding.Maximum;
+                    if(field.Step!=step)field.Step=step;
+                    if(Math.Abs(field.Value-current)>1e-9||created)field.Value=current;
+                }
                 finally{_refreshingValueEditors=false;}
             }
-            foreach(var pair in _valueEditors.ToArray())
+            _staleEditors.Clear();
+            foreach(var pair in _valueEditors)
             {
-                if(wanted.Contains(pair.Key))continue;
-                if(IsVisibleInTree()&&ValueEditorActive(pair.Value))continue;
-                RemoveChild(pair.Value);pair.Value.QueueFree();_valueEditors.Remove(pair.Key);
+                if(_wantedEditors.Contains(pair.Key))continue;
+                if(ValueEditorActive(pair.Value))continue;
+                _staleEditors.Add(pair.Key);
+            }
+            foreach(string key in _staleEditors)
+            {
+                var editor=_valueEditors[key];
+                RemoveChild(editor);editor.QueueFree();_valueEditors.Remove(key);
             }
         }
         public void FitTime(){App.FitAnimationShot();QueueRedraw();}
@@ -556,7 +620,21 @@ public partial class GoPrevisApp
             }
             App.AnimationWorkspaceChanged();QueueRedraw();
         }
-        public void DuplicateSelection(){if(SelectedKeys().Count==0)return;CopySelection();double old=App._time;App._time=Snap(SelectedKeys().Min(k=>k.Key.Time)+1.0/App._fps);PasteSelection();App.SetTime(old);}
+        public void DuplicateSelection()
+        {
+            var keys=SelectedKeys();if(keys.Count==0)return;
+            double offset=1.0/Math.Max(1,App._fps);
+            if(keys.Max(k=>k.Key.Time)+offset>App._duration+.000001)return;
+            var clones=keys.Select(item=>(item.Channel,Data:CloneKey(item.Key),Time:Snap(item.Key.Time+offset))).ToArray();
+            App.StopHistoryPlayback();App.PushUndo();_keys.Clear();
+            foreach(var item in clones)
+            {
+                var src=item.Data;var key=PropertyCurveRuntime.Upsert(item.Channel.EnsureCurve(),item.Time,src.Value);
+                key.Interpolation=src.Interpolation;key.InSlope=src.InSlope;key.OutSlope=src.OutSlope;key.InWeight=src.InWeight;key.OutWeight=src.OutWeight;key.BrokenTangents=src.BrokenTangents;
+                _keys.Add((item.Channel.Identity,key.Id));
+            }
+            App.AnimationWorkspaceChanged();QueueRedraw();
+        }
         void ShowMenu(Vector2 at)
         {
             _menuTime=HierarchyOnly?App._time:Snap(Time(at.X));

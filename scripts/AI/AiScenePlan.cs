@@ -13,8 +13,16 @@ public sealed class AiScenePlan
     public SceneSettingsData? SceneSettings {get;set;}
     public string ActiveCameraId {get;set;}="";
     public List<string> RemoveIds {get;set;}=new();
+    public List<AiPropertyKey> ScenePropertyKeys {get;set;}=new();
     public List<AiObject> Objects {get;set;}=new();
     public List<AiCamera> Cameras {get;set;}=new();
+}
+public sealed class AiPropertyKey
+{
+    public string Path {get;set;}="";
+    public double Time {get;set;}
+    public double Value {get;set;}
+    public string Easing {get;set;}="Linear";
 }
 public sealed class AiObject
 {
@@ -41,6 +49,8 @@ public sealed class AiObject
     public List<AiPoseKey> PoseKeys {get;set;}=new();
     public SceneLightData? Light {get;set;}
     public ObjectLinkData? Link {get;set;}
+    public ObjectParentData? Parent {get;set;}
+    public List<AiPropertyKey> PropertyKeys {get;set;}=new();
 }
 public sealed class AiPathPoint
 {
@@ -92,6 +102,7 @@ public sealed class AiCamera
     public double Smoothness {get;set;}
     public bool ReplaceKeys {get;set;}
     public List<AiKey> Keys {get;set;}=new();
+    public List<AiPropertyKey> PropertyKeys {get;set;}=new();
 }
 
 public sealed class AiCameraMovement

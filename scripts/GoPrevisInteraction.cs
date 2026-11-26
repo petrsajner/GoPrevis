@@ -9,9 +9,9 @@ public partial class GoPrevisApp
 {
     bool _viewportShift,_viewportCtrl,_middleZoom,_zoomUndo,_sceneTransformGesture,_numericGesture,_numericUndoPushed;
 
-    void BeginNumericGesture(){_numericGesture=true;_numericUndoPushed=false;_playing=false;_play.Text="▶";}
+    void BeginNumericGesture(){_numericGesture=true;_numericUndoPushed=false;SetPlaying(false);}
     void EndNumericGesture(){_numericGesture=false;_numericUndoPushed=false;}
-    void BeginSceneTransformGesture(){if(_sceneTransformGesture)return;PushUndo();_sceneTransformGesture=true;_playing=false;_play.Text="▶";}
+    void BeginSceneTransformGesture(){if(_sceneTransformGesture)return;PushUndo();_sceneTransformGesture=true;SetPlaying(false);}
     void EndSceneTransformGesture(){_sceneTransformGesture=false;UpdateTransformFields();UpdateSelection();RefreshTimelineSize();}
 
     void ApplySelectedManualTransform(string group,Vector3 value)
@@ -82,7 +82,7 @@ public partial class GoPrevisApp
             ReleasePoseViewportDrag();ReleaseObjectGizmoDrag();_middleZoom=true;_middleDown=false;_zoomUndo=false;return true;
         }
         if(!_middleZoom||input is not InputEventMouseMotion motion)return false;
-        if(_pilot&&!_zoomUndo){PushUndo();_zoomUndo=true;_playing=false;_play.Text="▶";}
+        if(_pilot&&!_zoomUndo){PushUndo();_zoomUndo=true;SetPlaying(false);}
         float previous=_distance;_distance=Math.Clamp(_distance*Mathf.Exp(motion.Relative.Y*.008f),.7f,100);
         if(_pilot){_editorCamera.Position+=_editorCamera.Basis.Z*(_distance-previous);_shot.GlobalTransform=_editorCamera.GlobalTransform;StorePilotedCameraPose();}
         else UpdateOrbit();
@@ -91,9 +91,5 @@ public partial class GoPrevisApp
     PhysicsRayQueryParameters3D ScenePickQuery(Vector3 from,Vector3 to)
     {
         var query=PhysicsRayQueryParameters3D.Create(from,to,1);query.Exclude=new Godot.Collections.Array<Rid>(_cameras.Where(c=>!c.Rig.IsVisibleInTree()).SelectMany(c=>Descendants(c.Rig).OfType<CollisionObject3D>()).Select(c=>c.GetRid()));return query;
-    }
-    async Task RunInteractionChecksAndQuit()
-    {
-        try{await RunInteractionChecks();GetTree().Quit(0);}catch(Exception ex){GD.PushError("INTERACTION_FAILED "+ex);GetTree().Quit(1);}
     }
 }

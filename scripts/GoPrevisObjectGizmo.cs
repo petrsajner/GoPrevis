@@ -125,7 +125,7 @@ public partial class GoPrevisApp
             if(!button.Pressed){bool active=ObjectGizmoDragging;ReleaseObjectGizmoDrag();return active;}
             if(!_viewportShift&&!shift)return false;var hit=HitObjectGizmo(button.Position);if(hit.Kind==ObjectGizmoOperation.None)return false;
             ReleaseObjectGizmoDrag();_objectGizmoDrag=hit.Kind;_objectGizmoAxis=hit.Axis;_objectGizmoMouse=button.Position;_objectGizmoNode=ObjectGizmoTarget;_objectGizmoFine=button.AltPressed ? .2f : 1;
-            _playing=false;_play.Text="▶";return true;
+            SetPlaying(false);return true;
         }
         if(input is InputEventMouseButton {ButtonIndex:MouseButton.Right or MouseButton.Middle,Pressed:true}){ReleaseObjectGizmoDrag();return false;}
         if(input is not InputEventMouseMotion motion)return false;
@@ -235,7 +235,7 @@ public partial class GoPrevisApp
     }
     IEnumerable<(Vector3 A,Vector3 B)> ObjectGizmoCameraSegments(CameraEntry camera)
     {
-        const float length=2.1f;float w=length*StudioCameraRig.SensorWidthMm/(2*camera.Rig.FocalLengthMm),h=w*9/16;var corners=new[]{new Vector3(-w,-h,-length),new Vector3(w,-h,-length),new Vector3(w,h,-length),new Vector3(-w,h,-length)};var transform=camera.Rig.GlobalTransform;
+        const float length=2.1f;float w=length*StudioCameraRig.SensorWidthMm/(2*camera.Rig.FocalLengthMm),h=w/Math.Max(.01f,camera.Rig.AspectRatio);var corners=new[]{new Vector3(-w,-h,-length),new Vector3(w,-h,-length),new Vector3(w,h,-length),new Vector3(-w,h,-length)};var transform=camera.Rig.GlobalTransform;
         for(int i=0;i<4;i++){yield return(transform.Origin,transform*corners[i]);yield return(transform*corners[i],transform*corners[(i+1)%4]);}
         yield return(transform*new Vector3(-w*.15f,h,-length),transform*new Vector3(0,h*1.22f,-length));yield return(transform*new Vector3(0,h*1.22f,-length),transform*new Vector3(w*.15f,h,-length));
     }

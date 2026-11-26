@@ -13,7 +13,7 @@ public partial class GoPrevisApp
     Label? _sceneBackgroundHex;
     HSlider? _sceneBrightnessSlider,_sceneGroundOpacitySlider;
     SpinBox? _sceneBrightnessNumber,_sceneGroundHeightNumber,_sceneGroundOpacityNumber;
-    CheckButton? _sceneGroundVisible,_sceneGlobalLabels,_sceneDirectional;
+    CheckButton? _sceneGroundVisible,_sceneGlobalLabels,_sceneDirectional,_sceneRuleOfThirds,_sceneSafeFrames;
     bool _refreshingSceneSettings;
 
     public float SceneGroundHeight=>_sceneSettings.GroundHeight;
@@ -44,7 +44,7 @@ public partial class GoPrevisApp
             var color=gridMaterial.AlbedoColor;color.A=next.GroundOpacity;gridMaterial.AlbedoColor=color;
             gridMaterial.Transparency=next.GroundOpacity<.9999f?BaseMaterial3D.TransparencyEnum.Alpha:BaseMaterial3D.TransparencyEnum.Disabled;
         }
-        RefreshAllObjectLabels();RefreshSceneSettingsControls();
+        RefreshAllObjectLabels();RefreshSceneSettingsControls();RefreshViewportViewMenu();_framing?.QueueRedraw();_previewGuides?.QueueRedraw();
     }
     void ChangeSceneSetting(Action<SceneSettingsData> edit)
     {
@@ -79,6 +79,8 @@ public partial class GoPrevisApp
 
         var display=SceneSettingsFoldout(content,"Display",true);
         _sceneGlobalLabels=new CheckButton{Text="Object labels"};_sceneGlobalLabels.Toggled+=value=>ChangeSceneSetting(data=>data.ObjectLabelsVisible=value);display.AddChild(Row(_sceneGlobalLabels,Space(),AnimatedParameterKey("Scene.ObjectLabelsVisible",scene:true)));
+        _sceneRuleOfThirds=new CheckButton{Text="Rule of thirds"};_sceneRuleOfThirds.Toggled+=value=>ChangeSceneSetting(data=>data.ShowRuleOfThirds=value);display.AddChild(_sceneRuleOfThirds);
+        _sceneSafeFrames=new CheckButton{Text="Safe frames (90% / 80%)"};_sceneSafeFrames.Toggled+=value=>ChangeSceneSetting(data=>data.ShowSafeFrames=value);display.AddChild(_sceneSafeFrames);
         _sceneGroundVisible=new CheckButton{Text="Ground"};_sceneGroundVisible.Toggled+=value=>ChangeSceneSetting(data=>data.GroundVisible=value);display.AddChild(Row(_sceneGroundVisible,Space(),AnimatedParameterKey("Scene.GroundVisible",scene:true)));
         _sceneGroundHeightNumber=Spin(-1000,1000,.001,0);_sceneGroundHeightNumber.ValueChanged+=value=>ChangeSceneSetting(data=>data.GroundHeight=(float)value);display.AddChild(Row(Text("Height",11,true),_sceneGroundHeightNumber,Text("m",11,true),AnimatedParameterKey("Scene.GroundHeight",scene:true)));
         _sceneGroundOpacitySlider=new HSlider{MinValue=0,MaxValue=100,Step=1,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(60,0)};_sceneGroundOpacityNumber=Spin(0,100,1,100);_sceneGroundOpacityNumber.CustomMinimumSize=new Vector2(66,0);
@@ -95,6 +97,7 @@ public partial class GoPrevisApp
         if(_sceneGroundHeightNumber!=null)_sceneGroundHeightNumber.Value=_sceneSettings.GroundHeight;
         if(_sceneGroundOpacitySlider!=null)_sceneGroundOpacitySlider.Value=_sceneSettings.GroundOpacity*100;if(_sceneGroundOpacityNumber!=null)_sceneGroundOpacityNumber.Value=_sceneSettings.GroundOpacity*100;
         if(_sceneGroundVisible!=null)_sceneGroundVisible.ButtonPressed=_sceneSettings.GroundVisible;if(_sceneGlobalLabels!=null)_sceneGlobalLabels.ButtonPressed=_sceneSettings.ObjectLabelsVisible;if(_sceneDirectional!=null)_sceneDirectional.ButtonPressed=_lighting.DirectionalEnabled;
+        if(_sceneRuleOfThirds!=null)_sceneRuleOfThirds.ButtonPressed=_sceneSettings.ShowRuleOfThirds;if(_sceneSafeFrames!=null)_sceneSafeFrames.ButtonPressed=_sceneSettings.ShowSafeFrames;
         _refreshingSceneSettings=before;
     }
 }

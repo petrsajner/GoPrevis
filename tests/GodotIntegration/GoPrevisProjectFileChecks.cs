@@ -58,6 +58,17 @@ public partial class GoPrevisApp
             Check(_projectNameLabel.Text=="Street shot.v1","Undo of New scene restores its saved project name");
             string longName="A very long shot name - "+new string('x',150);_projectPath=Path.Combine(folder,longName+".goprevis");int layout=await RunResponsiveLayoutChecks();await Settle();
             Check(layout==24&&ProjectDisplayName==longName&&_projectNameLabel!.GetGlobalRect().End.X<=_projectSetupButton!.GetGlobalRect().Position.X,"long project names retain the full value and fit the responsive header at all three tested resolutions");
+            var huskyModel=ContentCatalog.Find("animal-husky")!;
+            var huskyMotions=MotionCatalog.ForFamily(huskyModel.ActorFamily).Take(2).ToArray();
+            await ApplyAiPlan(new AiScenePlan{Summary="Dedup animal",Objects=new(){new(){Id="dedup-dog",AssetId=huskyModel.Id,Name="Dog",Motions=huskyMotions.Select((m,i)=>new AiMotion{MotionId=m.Id,Start=i*2.0,Duration=2,Loop=true,InPlace=true}).ToList()}}},true);
+            string dedupPath=Path.Combine(folder,"Dedup animal.goprevis");SaveTo(dedupPath);
+            string[] bundledGlbs=Directory.GetFiles(Path.Combine(folder,"Dedup animal.assets"),"*.glb");
+            Check(bundledGlbs.Length==1,"saving a multi-clip native animal deduplicates its GLB asset instead of duplicating it per clip");
+            LoadProjectFromPath(dedupPath);Check(_entries.Single().Data.MotionClips.Count==huskyMotions.Length,"reopening a deduplicated multi-clip animal restores every clip");
+            double durationBefore=_duration;int undoBeforeDuration=_undo.Count;_durationField.Value=durationBefore+2;
+            Check(Math.Abs(_duration-(durationBefore+2))<.001&&_undo.Count==undoBeforeDuration+1&&Math.Abs(_animationTimeRange.End-_duration)<.001,"changing shot duration records Undo and updates the animation time range");
+            Undo();Check(Math.Abs(_duration-durationBefore)<.001,"Undo restores the previous shot duration");
+            for(int i=0;i<MaxUndoSteps+10;i++)PushUndo();Check(_undo.Count==MaxUndoSteps,"Undo stack stays bounded at MaxUndoSteps");
             LoadProjectFromPath(second);await Screenshot("named-project-header.png");passed=true;GD.Print("PROJECT_FILES_OK checks="+checks+" layout="+layout+" output="+folder);
         }
         catch(Exception error){failure=error.ToString();throw;}

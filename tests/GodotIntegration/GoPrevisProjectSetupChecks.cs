@@ -48,6 +48,14 @@ public partial class GoPrevisApp
             Check(serialized.Setup.Width==512&&serialized.Fps==37&&!Path.IsPathRooted(serialized.Cameras.Single(camera=>camera.Id==serialized.ActiveCameraId).Reference.Path)&&File.Exists(Path.Combine(output,serialized.Cameras.Single(camera=>camera.Id==serialized.ActiveCameraId).Reference.Path)),"portable projects bundle the original reference and custom frame rate");
             LoadProjectFromPath(projectFile);await ReferenceReady();Check(ProjectResolution==new Vector2I(512,512)&&_fps==37&&_fpsChoice.GetSelectedId()==37,"custom frame rate, aspect and reference reopen correctly");
             BuildShotExportDialog();EnsureOptionId(_shotExportFps,_fps,_fps+" fps");Check(ShotExportDimensions(0)==ProjectResolution&&Math.Abs(ShotExportDimensions(1).X/(float)ShotExportDimensions(1).Y-ProjectAspect)<.00001,"export dimensions start from the project and keep its aspect when scaled");
+            ApplyProjectSetup(new ProjectSetupData{Width=2582,Height=1080});
+            Check(ShotExportDimensions(1)==new Vector2I(1292,540),"Half export on 2582x1080 scales cleanly to even 1292x540 instead of falling back to full size");
+            ApplyProjectSetup(new ProjectSetupData{Width=8192,Height=4608});var doubled=ShotExportDimensions(2);
+            Check(doubled.X<=8192&&doubled.Y<=8192&&doubled.X%2==0&&doubled.Y%2==0,"Double export clamps cleanly inside 8192 with even dimensions");
+            ApplyProjectSetup(new ProjectSetupData{Width=1080,Height=1920});var portraitSegs=ObjectGizmoCameraSegments(_cameras[0]).ToArray();
+            float frustumW=portraitSegs[1].A.DistanceTo(portraitSegs[1].B),frustumH=portraitSegs[3].A.DistanceTo(portraitSegs[3].B);
+            Check(Math.Abs(frustumW/frustumH-ProjectAspect)<.001f,"camera frustum picking segments follow the active portrait project aspect instead of hardcoded 16:9");
+            ApplyProjectSetup(setup);
 
             if(DisplayServer.GetName()!="headless")
             {

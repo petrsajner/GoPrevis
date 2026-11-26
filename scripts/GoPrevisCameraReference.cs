@@ -71,7 +71,7 @@ public partial class GoPrevisApp
                 while(generation==_referenceGeneration&&!_referenceDisposed)
                 {
                     cancellation.ThrowIfCancellationRequested();
-                    if(_exportBusy||!ActiveCameraReference.Enabled){stream.Pause();await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);continue;}
+                    if(_exportBusy||!ActiveCameraReference.Enabled){stream.Pause();_referenceDecoding=false;return;}
                     _referenceRequestedTime=ReferenceSampleTime();
                     var frame=stream.Request(stream.IndexAt(_referenceRequestedTime));
                     if(frame!=null){DisplayReferenceVideoFrame(frame);break;}

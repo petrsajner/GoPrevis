@@ -198,7 +198,7 @@ public sealed class ReferenceVideoStream : IDisposable
         }
         catch(OperationCanceledException){}
         catch(Exception ex){lock(_gate){_error=ex;_active=false;}PublishChange();}
-        finally{await CloseSessionAsync().ConfigureAwait(false);PublishChange();}
+        finally{await CloseSessionAsync().ConfigureAwait(false);PublishChange();_lifetime.Dispose();_changed.Dispose();}
     }
     byte[] RentBuffer()
     {
@@ -225,7 +225,7 @@ public sealed class ReferenceVideoStream : IDisposable
             try{process.Start();}catch{session.Dispose();process.Dispose();throw;}
             _session=session;_process=process;_anchor=index;_next=index;_error=null;
         }
-        _ = process.StandardError.ReadToEndAsync();session.Token.Register(()=>QueueKill(process));
+        _ = process.StandardError.ReadToEndAsync().ContinueWith(_=>{},TaskContinuationOptions.OnlyOnFaulted);session.Token.Register(()=>QueueKill(process));
         Interlocked.Increment(ref _launches);
     }
     async Task CloseSessionAsync()

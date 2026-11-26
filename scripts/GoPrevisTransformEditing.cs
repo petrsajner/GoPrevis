@@ -22,8 +22,8 @@ public partial class GoPrevisApp
     void SelectCamera(CameraEntry camera)
     {
         if(_selected!=null)_lastTrackingTargetId=_selected.Data.Id;
-        if(_drawingPath)CancelDrawingPath();CancelPlacement();_selected=null;SyncPoseEditorSelection();_selectedCamera=camera;SetActiveCamera(camera.Id);_refreshing=true;_name.Text=camera.Name;
-        _cameraQuickControls.Visible=true;ShowInspectorSection("Object");UpdateTransformFields();int i=_cameras.IndexOf(camera);if(i>=0)_objectList.Select(_entries.Count+i);_refreshing=false;UpdateSelection();RefreshAllObjectLabels();UpdateObjectAppearanceInspector();UpdatePlacementInspector();RefreshAnimatedProperties();
+        if(_drawingPath)CancelDrawingPath();CancelPlacement();_selected=null;SyncPoseEditorSelection();_selectedCamera=camera;_selectionState.SelectCamera(camera.Id);SetActiveCamera(camera.Id);_refreshing=true;_name.Text=camera.Name;
+        _cameraQuickControls.Visible=true;ShowInspectorSection("Object");UpdateTransformFields();int i=_cameras.IndexOf(camera);if(i>=0)_objectList.Select(_entries.Count+i);_refreshing=false;UpdateSelection();RefreshAllObjectLabels();UpdateObjectAppearanceInspector();UpdatePlacementInspector();UpdateParentingInspector();RefreshAnimatedProperties();
     }
     void EnsureCameraAnimation(CameraEntry camera)
     {
@@ -54,7 +54,7 @@ public partial class GoPrevisApp
     }
     void SyncCameraFromRig(CameraEntry camera)
     {
-        foreach(string path in camera.PropertyAnimation.Channels.Keys.Where(k=>k.StartsWith("Transform.")||k.StartsWith("Correction.")||k=="Lens").ToArray())camera.PropertyAnimation.Channels.Remove(path);
+        AnimationChannelPolicy.ClearCameraSync(camera.PropertyAnimation);
         camera.PositionCorrection=Vector3.Zero;camera.RotationCorrection=Vector3.Zero;camera.BasePosition=camera.Rig.GlobalPosition;camera.BaseRotation=camera.Rig.GlobalRotationDegrees;camera.BaseScale=camera.Rig.Scale;camera.BaseLens=camera.Rig.FocalLengthMm;
         camera.Animation=new();camera.LensKeys.Clear();camera.AnimationInitialized=false;EnsureCameraAnimation(camera);
     }
@@ -77,7 +77,9 @@ public partial class GoPrevisApp
         foreach(var pair in _parameterKeyButtons)
         {
             var animation=_selectedCamera?.Animation??_selected?.Data.TransformAnimation;
-            bool keyed=animation!=null&&TransformLayerRuntime.Channel(animation,pair.Key).Any(k=>Math.Abs(k.Time-_time)<.5/_fps);
+            var properties=_selectedCamera?.PropertyAnimation??_selected?.Data.PropertyAnimation;
+            bool keyed=animation!=null&&TransformLayerRuntime.Channel(animation,pair.Key).Any(k=>Math.Abs(k.Time-_time)<.5/_fps)
+                ||AnimationChannelPolicy.HasKeyNear(properties,pair.Key,_time,_fps);
             bool controlled=_selectedCamera is {} constrained&&(pair.Key=="Position"&&CameraPositionControlled(constrained)||pair.Key=="Rotation"&&CameraRotationControlled(constrained));
             pair.Value.Text=keyed?"◆":"◇";pair.Value.Disabled=animation==null;pair.Value.TooltipText=controlled?"This channel is controlled by camera movement / Follow / Look at. Adjust its offsets, or disable the constraint to edit the retained keys.":"Key all XYZ axes of "+pair.Key;
         }

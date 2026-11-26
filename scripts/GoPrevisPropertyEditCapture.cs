@@ -11,8 +11,14 @@ public partial class GoPrevisApp
     void CapturePropertyEditBaseline()
     {
         if(_world==null||_propertyEvaluating||_capturingPropertyEdit)return;
-        _propertyEditBefore=AnimationBindings().Where(b=>!b.Path.StartsWith("Transform.")&&!b.Path.StartsWith("Pose.")&&b.Path!="Lens")
-            .GroupBy(b=>b.Identity).ToDictionary(g=>g.Key,g=>g.First().BaseRead!());
+        var bindings=NonLegacyAnimationBindings();
+        var map=new Dictionary<string,double>(bindings.Count,StringComparer.Ordinal);
+        for(int i=0;i<bindings.Count;i++)
+        {
+            var b=bindings[i];
+            if(!map.ContainsKey(b.Identity)&&b.BaseRead!=null)map[b.Identity]=b.BaseRead();
+        }
+        _propertyEditBefore=map;
     }
     bool CommitPendingPropertyEdits()
     {
@@ -20,8 +26,10 @@ public partial class GoPrevisApp
         var before=_propertyEditBefore;_propertyEditBefore=null;bool changed=false;_capturingPropertyEdit=true;
         try
         {
-            foreach(var b in AnimationBindings())
+            var bindings=NonLegacyAnimationBindings();
+            for(int i=0;i<bindings.Count;i++)
             {
+                var b=bindings[i];
                 if(!before.TryGetValue(b.Identity,out double old)||b.BaseRead==null)continue;
                 double value=b.BaseRead();if(!double.IsFinite(value)||Math.Abs(value-old)<1e-8||(!_autoKey&&(b.Curve()?.Keys.Count??0)==0))continue;
                 b.Apply?.Invoke(old);PropertyCurveRuntime.Upsert(b.EnsureCurve(),_time,value);changed=true;

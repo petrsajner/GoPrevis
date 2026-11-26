@@ -123,7 +123,7 @@ public partial class GoPrevisApp
             {
                 // A clipped quintic cannot be represented by one cubic. Adaptive
                 // Hermite segments preserve its values, velocities and source-clock integral.
-                var end=curve.Keys.Single(k=>k.Id==after.Id);AppendStoppedCurvePrefix(curve,original,cut,after.Time,delta,boundary,end,0);continue;
+                var end=curve.Keys.FirstOrDefault(k=>k.Id==after.Id);if(end!=null)AppendStoppedCurvePrefix(curve,original,cut,after.Time,delta,boundary,end,0);continue;
             }
             if(before.Interpolation is not("Bezier" or "Curved" or "Auto" or "Flat" or "Ease in/out"))continue;
             SplitMotionBezierPrefix(curve,before,after,cut,delta,boundary);
@@ -142,7 +142,7 @@ public partial class GoPrevisApp
         double u=(lo+hi)*.5;var right2=p2.Mix(p3,u);var middle=p1.Mix(p2,u).Mix(right2,u);
         double remaining=p3.Time-cut;boundary.Interpolation="Bezier";boundary.OutWeight=(middle.Time-cut)/remaining;
         boundary.OutSlope=Math.Abs(middle.Time-cut)<1e-12?0:(middle.Value-boundary.Value)/(middle.Time-cut);
-        var end=curve.Keys.Single(k=>k.Id==b.Id);end.InWeight=(p3.Time-right2.Time)/remaining;
+        var end=curve.Keys.FirstOrDefault(k=>k.Id==b.Id);if(end==null)return;end.InWeight=(p3.Time-right2.Time)/remaining;
         end.InSlope=Math.Abs(p3.Time-right2.Time)<1e-12?0:(p3.Value-right2.Value)/(p3.Time-right2.Time);
     }
     static void AppendStoppedCurvePrefix(ScalarAnimationCurve curve,ScalarAnimationCurve original,double from,double to,double delta,ScalarKeyData first,ScalarKeyData last,int depth)

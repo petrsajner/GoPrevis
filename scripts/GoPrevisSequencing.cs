@@ -46,6 +46,7 @@ public partial class GoPrevisApp
     Entry? _pathEntry;
     ActorPathData? _pathBackup;
     MeshInstance3D? _pathLines;
+    ImmediateMesh? _pathLinesMesh;
     MotionClipData? SelectedClip=>_selected?.Data.MotionClips.FirstOrDefault(c=>c.Id==_selectedClipId);
 
     CameraEntry CreateCamera(string name,CameraTrackData? data,bool activate)
@@ -132,7 +133,7 @@ public partial class GoPrevisApp
         _inspectorSection=section;string current="Object";
         foreach(var node in _inspector.GetChildren().OfType<Control>()){if(node==_inspectorTabs){node.Visible=true;continue;}if(node==_motionHeader)current="Motion";if(node==_pathHeader)current="Path";if(node==_posePanel)current="Pose";node.Visible=current==section;}
         if(_animationChoice!=null)_animationChoice.Visible=section=="Motion"&&_selected?.Player!=null;
-        if(_clipChoice!=null)_clipChoice.Visible=section=="Motion"&&(_selected?.Node is RiggedActor||_selected?.NativeTrack!=null);UpdatePoseInspector();RefreshUnifiedWorkflow();UpdateObjectAppearanceInspector();UpdatePlacementInspector();RefreshKeyInterpolationInspector();RefreshCameraBackgroundControls();RefreshCameraTrackingInspector();RefreshLightInspector();RefreshCameraMovementInspector();
+        if(_clipChoice!=null)_clipChoice.Visible=section=="Motion"&&(_selected?.Node is RiggedActor||_selected?.NativeTrack!=null);UpdatePoseInspector();RefreshUnifiedWorkflow();UpdateObjectAppearanceInspector();UpdatePlacementInspector();UpdateParentingInspector();RefreshKeyInterpolationInspector();RefreshCameraBackgroundControls();RefreshCameraTrackingInspector();RefreshLightInspector();RefreshCameraMovementInspector();
     }
     void RefreshSequenceInspector()
     {
@@ -167,7 +168,7 @@ public partial class GoPrevisApp
         var clip=new MotionClipData{MotionPath=System.IO.Path.GetFullPath(path),Name=System.IO.Path.GetFileNameWithoutExtension(path),Duration=duration,Start=previous==null?Math.Max(0,_time):Math.Max(0,previous.Start+previous.Duration-blend),BlendIn=blend,SourceScale=scale};
         var candidate=new List<MotionClipData>(entry.Data.MotionClips){clip};((RiggedActor)entry.Node).SetMotionClips(candidate);entry.Data.MotionClips=candidate;entry.Data.MotionPath=clip.MotionPath;entry.Data.MotionName=clip.Name;entry.Data.SourceScale=scale;_selectedClipId=clip.Id;EnsureDuration(clip.Start+clip.Duration);RefreshTimelineSize();
     }
-    void EnsureDuration(double end){if(end<=_duration)return;_duration=Math.Min(MaxSceneDuration,Math.Ceiling(end));_scrub.MaxValue=_duration;bool old=_refreshing;_refreshing=true;_durationField.Value=_duration;_refreshing=old;}
+    void EnsureDuration(double end){if(end<=_duration)return;_duration=Math.Min(MaxSceneDuration,Math.Ceiling(end));_scrub.MaxValue=_duration;_animationTimeRange.SetDocument(_duration,_fps);bool old=_refreshing;_refreshing=true;_durationField.Value=_duration;_refreshing=old;}
     void SelectTimelineClip(Entry entry,MotionClipData clip){_selectedClipId=clip.Id;Select(entry);ShowInspectorSection("Motion");RefreshSequenceInspector();_timeline.MarkMotionSelected(entry,clip);}
     void RefreshTimelineSize(){if(_timeline!=null){_timeline.UpdateMinimumHeight();_timeline.QueueRedraw();}}
     void SelectPathKey(Entry entry,int index)
@@ -187,7 +188,7 @@ public partial class GoPrevisApp
         StopPoseEditing();
         if(_drawingPath){FinishDrawingPath();return;}
         if(_selected==null){_drawPathButton.ButtonPressed=false;Status("Select an object before drawing a path.");return;}
-        if(_pilot)TogglePilot();_playing=false;_play.Text="▶ Play";PushUndo();_pathEntry=_selected;_pathBackup=JsonSerializer.Deserialize<ActorPathData>(JsonSerializer.Serialize(_selected.Data.Path));_selected.Data.Path=new ActorPathData{Duration=_duration};_drawingPath=true;_drawPathButton.ButtonPressed=true;ShowInspectorSection("Path");DrawPaths();Status("Draw path · click ground points · Enter / Finish path to apply · Esc to cancel.");
+        if(_pilot)TogglePilot();SetPlaying(false);PushUndo();_pathEntry=_selected;_pathBackup=JsonSerializer.Deserialize<ActorPathData>(JsonSerializer.Serialize(_selected.Data.Path));_selected.Data.Path=new ActorPathData{Duration=_duration};_drawingPath=true;_drawPathButton.ButtonPressed=true;ShowInspectorSection("Path");DrawPaths();Status("Draw path · click ground points · Enter / Finish path to apply · Esc to cancel.");
     }
     void FinishDrawingPath()
     {
@@ -209,14 +210,20 @@ public partial class GoPrevisApp
     }
     void DrawPaths()
     {
-        if(_world==null)return;if(_pathLines==null){_pathLines=new MeshInstance3D{Layers=2,CastShadow=GeometryInstance3D.ShadowCastingSetting.Off,MaterialOverride=new StandardMaterial3D{AlbedoColor=new Color("b4a1f1"),ShadingMode=BaseMaterial3D.ShadingModeEnum.Unshaded,CullMode=BaseMaterial3D.CullModeEnum.Disabled}};_world.AddChild(_pathLines);}
-        var mesh=new ImmediateMesh();bool any=false;
+        if(_world==null)return;
+        if(_pathLines==null)
+        {
+            _pathLinesMesh=new ImmediateMesh();
+            _pathLines=new MeshInstance3D{Mesh=_pathLinesMesh,Layers=2,CastShadow=GeometryInstance3D.ShadowCastingSetting.Off,MaterialOverride=new StandardMaterial3D{AlbedoColor=new Color("b4a1f1"),ShadingMode=BaseMaterial3D.ShadingModeEnum.Unshaded,CullMode=BaseMaterial3D.CullModeEnum.Disabled}};
+            _world.AddChild(_pathLines);
+        }
+        var mesh=_pathLinesMesh!;mesh.ClearSurfaces();bool any=false;
         foreach(var entry in _entries.Where(e=>e.Data.Path.Points.Count>0&&(e==_selected||e==_pathEntry)))
         {
             var points=ActorPathRuntime.SamplePolyline(entry.Data.Path,100);if(!any){mesh.SurfaceBegin(Mesh.PrimitiveType.Triangles);any=true;}for(int i=1;i<points.Length;i++){var a=points[i-1]+Vector3.Up*.035f;var b=points[i]+Vector3.Up*.035f;var side=(b-a).Cross(Vector3.Up).Normalized()*.027f;foreach(var p in new[]{a-side,a+side,b+side,a-side,b+side,b-side})mesh.SurfaceAddVertex(p);}
             foreach(var raw in entry.Data.Path.Points){var p=Vector(raw)+Vector3.Up*.04f;float s=.1f;foreach(var v in new[]{p+new Vector3(-s,0,-s),p+new Vector3(s,0,-s),p+new Vector3(s,0,s),p+new Vector3(-s,0,-s),p+new Vector3(s,0,s),p+new Vector3(-s,0,s)})mesh.SurfaceAddVertex(v);}
         }
-        DrawCameraTrajectory(mesh,ref any);if(any)mesh.SurfaceEnd();_pathLines.Mesh=mesh;
+        DrawCameraTrajectory(mesh,ref any);if(any)mesh.SurfaceEnd();
     }
     void ApplyEntryPath(Entry entry)
     {

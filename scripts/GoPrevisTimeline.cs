@@ -256,6 +256,15 @@ public partial class GoPrevisApp
                 .Distinct().OrderBy(t => t).ToArray();
         }
 
+        private double[] Schema14KeyTimes(TrackRow row)
+        {
+            var props=row.Camera?.PropertyAnimation??row.Object?.Data.PropertyAnimation;
+            if(props?.Channels==null||props.Channels.Count==0)return Array.Empty<double>();
+            IEnumerable<ScalarAnimationCurve> curves=row.Kind=="Pose"
+                ?props.Channels.Where(c=>AnimationChannelPolicy.IsPosePath(c.Key,row.Channel)).Select(c=>c.Value)
+                :props.Channels.Where(c=>row.Channel=="All"?AnimationChannelPolicy.IsTransformPath(c.Key,"All")||AnimationChannelPolicy.IsGeneralPropertyPath(c.Key):AnimationChannelPolicy.IsTransformPath(c.Key,row.Channel)).Select(c=>c.Value);
+            return curves.SelectMany(c=>c.Keys).Select(k=>k.Time).Where(t=>double.IsFinite(t)&&t>=0&&t<=App._duration).Distinct().OrderBy(t=>t).ToArray();
+        }
         private bool Selected(TrackRow row) => row.Object != null
             ? App._selected == row.Object
             : row.Camera?.Rig == App._shot && App._selected == null;
@@ -284,6 +293,15 @@ public partial class GoPrevisApp
                 DrawString(font, new Vector2(Math.Min(x, Size.X - 34), 15), label, fontSize: 11, modulate: App._muted);
             }
             if(ViewEnd>App._duration+.01){float endX=X(App._duration);DrawLine(new(endX,Top),new(endX,end),new Color("b89b6d"));DrawString(font,new(endX+4,Top+13),"Shot end",fontSize:9,modulate:new Color("b89b6d"));}
+            if(App._workArea.Enabled)
+            {
+                float inX=Math.Clamp(X(App._workArea.Start),Left,Left+TrackWidth);
+                float outX=Math.Clamp(X(App._workArea.End),Left,Left+TrackWidth);
+                if(inX>Left)DrawRect(new Rect2(Left,Top,inX-Left,Math.Max(0,end-Top)),new Color(0,0,0,.22f));
+                if(outX<Left+TrackWidth)DrawRect(new Rect2(outX,Top,Left+TrackWidth-outX,Math.Max(0,end-Top)),new Color(0,0,0,.22f));
+                if(X(App._workArea.Start)>=Left&&X(App._workArea.Start)<=Left+TrackWidth)DrawLine(new Vector2(inX,Top-4),new Vector2(inX,end),new Color("e3b963"),1.2f);
+                if(X(App._workArea.End)>=Left&&X(App._workArea.End)<=Left+TrackWidth)DrawLine(new Vector2(outX,Top-4),new Vector2(outX,end),new Color("e3b963"),1.2f);
+            }
             for (int index = 0; index < rows.Count; index++)
             {
                 TrackRow row = rows[index]; float y = Top + index * RowHeight;
@@ -328,7 +346,10 @@ public partial class GoPrevisApp
                 bool chosen = IsTimelineKeySelected(row,time);
                 Diamond(X(time), y + 11, chosen ? new Color("f0e6ff") : selected ? App._accent : new Color("897c9b"));
             }
-            if (times.Length == 0 && row.Child)
+            double[] propTimes = Schema14KeyTimes(row);
+            foreach (double time in propTimes.Where(t=>t>=ViewStart&&t<=ViewEnd&&!times.Any(l=>Math.Abs(l-t)<.0001)))
+                Diamond(X(time), y + 11, selected ? new Color("8ed0a3") : new Color("5f9273"), 3.6f);
+            if (times.Length == 0 && propTimes.Length == 0 && row.Child)
                 DrawString(ThemeDB.FallbackFont, new Vector2(Left + 7, y + 16), "Double-click to add key", fontSize: 11, modulate: new Color("77727e"));
         }
 
@@ -450,7 +471,7 @@ public partial class GoPrevisApp
                     .FirstOrDefault(c => button.Position.X >= X(c.Start) && button.Position.X <= X(c.Start + c.Duration));
                 if (clip != null)
                 {
-                    App._playing = false; App._play.Text = "▶ Play";SelectMotionClip(actor,clip);
+                    App.SetPlaying(false);SelectMotionClip(actor,clip);
                     if(button.ButtonIndex==MouseButton.Right){ShowItemMenu(button.Position);AcceptEvent();return;}
                     _hasDragged = false; _dragEntry = actor; _dragClip = clip; _dragX = button.Position.X;
                     _start = clip.Start; _length = clip.Duration; _offset=clip.SourceOffset;_clipPropertySnapshot=CloneAnimationState(clip.PropertyAnimation);
@@ -484,7 +505,7 @@ public partial class GoPrevisApp
             if(double.IsFinite(nearest))
             {
                 if(button.ButtonIndex==MouseButton.Right){SelectTimelineKey(row,nearest,false);DeleteSelectedKeys();AcceptEvent();return;}
-                App._playing=false;App._play.Text="▶";App.SelectPoseCorrectionTimeline(row.Object!,row.Channel,nearest);App.SelectKeyInterpolation("Pose",row.Object,null,row.Channel,nearest);
+                App.SetPlaying(false);App.SelectPoseCorrectionTimeline(row.Object!,row.Channel,nearest);App.SelectKeyInterpolation("Pose",row.Object,null,row.Channel,nearest);
                 SelectTimelineKey(row,nearest,button.CtrlPressed||button.ShiftPressed);
                 if(!BeginSelectedKeyDrag(row,nearest,button.Position.X)){AcceptEvent();return;}
                 _selectedKeyTarget=row.Target;_selectedKeyChannel=row.Channel;_selectedKeyTime=nearest;
@@ -518,7 +539,7 @@ public partial class GoPrevisApp
             {
                 if (button.ButtonIndex == MouseButton.Right)
                 { SelectTimelineKey(row,nearest,false);DeleteSelectedKeys();AcceptEvent(); return; }
-                App._playing = false; App._play.Text = "▶ Play";
+                App.SetPlaying(false);
                 App.SelectTransformTimeline(row.Object, row.Camera, row.Channel, nearest);
                 SelectTimelineKey(row,nearest,button.CtrlPressed||button.ShiftPressed);
                 if(!BeginSelectedKeyDrag(row,nearest,button.Position.X)){AcceptEvent();return;}

@@ -34,6 +34,8 @@ public partial class PrecisionSpinBox : SpinBox
     partial class ArrowSurface:Control
     {
         public PrecisionSpinBox Spin=null!;
+        bool _lastEditable=true;
+        public override void _Ready(){_lastEditable=Spin?.Editable??true;Resized+=QueueRedraw;VisibilityChanged+=QueueRedraw;}
         public override void _Draw()
         {
             DrawRect(new Rect2(Vector2.Zero,Size),new Color("25252b"));
@@ -42,7 +44,10 @@ public partial class PrecisionSpinBox : SpinBox
             DrawPolyline(new[]{new Vector2(x-3,y+1),new Vector2(x,y-2),new Vector2(x+3,y+1)},color,1.3f,true);
             y=Size.Y*.75f;DrawPolyline(new[]{new Vector2(x-3,y-1),new Vector2(x,y+2),new Vector2(x+3,y-1)},color,1.3f,true);
         }
-        public override void _Process(double delta)=>QueueRedraw();
+        public override void _Process(double delta)
+        {
+            if(Spin!=null&&_lastEditable!=Spin.Editable){_lastEditable=Spin.Editable;QueueRedraw();}
+        }
     }
     void ArrowInput(InputEvent input)
     {

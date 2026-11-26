@@ -35,6 +35,10 @@ public partial class GoPrevisApp
             SaveProject();Check(!_projectDirty&&_projectNameLabel!.Text=="Unsaved shot","successful Save removes the star");
             var camera=_cameras[0];float lens=camera.BaseLens;camera.BaseLens+=1;RefreshProjectDirtyState();Check(_projectDirty,"camera lens changes are included in the saved-content comparison");camera.BaseLens=lens;RefreshProjectDirtyState();Check(!_projectDirty,"restoring the original value clears the star without relying on history counts");
             _entries[0].Data.PoseCorrections.Bones["Head"]=new(){new(){Time=1,Rotation=new[]{0f,.1f,0f,.9949874f}}};RefreshProjectDirtyState();Check(_projectDirty,"additive pose keys participate in dirty tracking");LoadProjectFromPath(first);
+            PropertyCurveRuntime.Upsert(_cameras[0].PropertyAnimation.Channels["Lens"]=new(),1,42);RefreshProjectDirtyState();Check(_projectDirty,"schema-14 camera property curves participate in dirty tracking");_cameras[0].PropertyAnimation.Channels.Clear();RefreshProjectDirtyState();Check(!_projectDirty,"clearing camera property curves restores clean state");
+            PropertyCurveRuntime.Upsert(_sceneAnimation.Channels["Scene.Brightness"]=new(),1,1.4);RefreshProjectDirtyState();Check(_projectDirty,"schema-14 scene property curves participate in dirty tracking");_sceneAnimation.Channels.Clear();RefreshProjectDirtyState();Check(!_projectDirty,"clearing scene property curves restores clean state");
+            var savedCorr=_cameras[0].PositionCorrection;_cameras[0].PositionCorrection=new Vector3(.5f,0,0);RefreshProjectDirtyState();Check(_projectDirty,"camera position corrections participate in dirty tracking");_cameras[0].PositionCorrection=savedCorr;RefreshProjectDirtyState();Check(!_projectDirty,"restoring camera position correction clears dirty state");
+            string animatedLight=Path.Combine(folder,"Animated light.goprevis");var keyCurve=new ScalarAnimationCurve{Discrete=true};PropertyCurveRuntime.Upsert(keyCurve,0,1);PropertyCurveRuntime.Upsert(keyCurve,2,0);_sceneAnimation.Channels["Scene.StudioKeyEnabled"]=keyCurve;SaveTo(animatedLight);SetTime(0);SetTime(2.5);RefreshProjectDirtyState();Check(!_projectDirty,"scrubbing an animated studio key-light channel does not cause false dirty state");LoadProjectFromPath(first);
             double duration=_duration;_duration+=1;RefreshProjectDirtyState();Check(_projectDirty,"project duration edits are detected even without an Undo push");_duration=duration;RefreshProjectDirtyState();
             int transitions=0;RequestProjectTransition(()=>transitions++,"opening another project");Check(transitions==1&&!_projectTransitionActive,"a clean project continues without an unnecessary prompt");
             Edit();RequestProjectTransition(()=>transitions++,"closing GoPrevis");await Settle();
@@ -61,7 +65,14 @@ public partial class GoPrevisApp
             Check(File.Exists(untitled)&&JsonSerializer.Deserialize<ProjectData>(File.ReadAllText(untitled))!.Objects.Single().Name=="Untitled edit"&&_entries.Count==0&&!_projectDirty,"untitled Save completes before the pending New scene clears the editor");
             LoadProjectFromPath(first);Edit();RequestProjectTransition(()=>transitions++,"opening another project");RequestProjectTransition(()=>transitions+=100,"closing GoPrevis");Discard();Check(transitions==4,"repeated close/open requests cannot execute duplicate pending actions");
             if(!OS.HasFeature("editor"))Check(!DirAccess.GetDirectoriesAt("res://").Any(d=>d.EndsWith(".assets",StringComparison.OrdinalIgnoreCase))&&!DirAccess.GetFilesAt("res://").Any(f=>f.EndsWith(".goprevis",StringComparison.OrdinalIgnoreCase)),"portable resources exclude user-saved projects and adjacent asset folders");
-            LoadProjectFromPath(first);string clean=ProjectContentHash();await PreviewAiPlan(AiFixturePlan(),true,System.Threading.CancellationToken.None);
+            LoadProjectFromPath(first);string clean=ProjectContentHash();
+            if(DisplayServer.GetName()!="headless")await PreviewAiPlan(AiFixturePlan(),true,System.Threading.CancellationToken.None);
+            else
+            {
+                var beforeRehearsal=Snapshot();string savedPath=_projectPath;double savedTime=_time;var savedUndo=_undo.ToArray();var savedRedo=_redo.ToArray();_dirtyTrackingSuspended++;
+                try{await ApplyAiPlan(AiFixturePlan(),true,System.Threading.CancellationToken.None);}
+                finally{Restore(beforeRehearsal,"");_projectPath=savedPath;SetTime(savedTime);_undo.Clear();_redo.Clear();foreach(var item in savedUndo.Reverse())_undo.Push(item);foreach(var item in savedRedo.Reverse())_redo.Push(item);_dirtyTrackingSuspended--;RefreshProjectDirtyState();}
+            }
             Check(!_projectDirty&&ProjectContentHash()==clean,"temporary AI rehearsal restores the clean project without a false unsaved star");
             Edit();OpenAiDirector();await Settle();RequestProjectTransition(()=>transitions++,"closing GoPrevis");await Settle();
             Check(_unsavedDialog!.Visible&&!_aiDialog!.Visible,"the save prompt can open even when AI Director was an exclusive child window");Cancel();await Settle();

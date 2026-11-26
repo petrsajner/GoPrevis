@@ -18,7 +18,12 @@ public sealed class ShotExportSettings
     public bool IncludeColor { get; set; } = true;
     public bool IncludeDepth { get; set; } = true;
     public bool IncludePose { get; set; } = true;
+    public bool IncludeNormal { get; set; }
+    public bool IncludeSegmentation { get; set; }
+    public bool Depth16Bit { get; set; }
     public bool IncludeNativeRigs { get; set; }
+    public string CameraId { get; set; } = "";
+    public bool ExportAllCameras { get; set; }
     public float DepthNear { get; set; } = .05f;
     public float DepthFar { get; set; } = 30;
     public float PoseOcclusionTolerance { get; set; } = .18f;
@@ -43,7 +48,7 @@ public sealed class ShotExportSettings
         if(Fps<1||Fps>120)throw new ArgumentOutOfRangeException(nameof(Fps),"Export frame rate must be between 1 and 120 fps.");
         if(!double.IsFinite(StartSeconds)||!double.IsFinite(EndSeconds)||StartSeconds<0||EndSeconds<=StartSeconds||EndSeconds>sceneDuration+1e-7)throw new ArgumentException("Choose a positive shot range within the scene duration.");
         if(!ExportMp4&&!ExportPngSequence)throw new ArgumentException("Choose MP4, PNG sequence, or both.");
-        if(!IncludeColor&&!IncludeDepth&&!IncludePose)throw new ArgumentException("Choose at least one render pass.");
+        if(!IncludeColor&&!IncludeDepth&&!IncludePose&&!IncludeNormal&&!IncludeSegmentation)throw new ArgumentException("Choose at least one render pass.");
         if(!float.IsFinite(DepthNear)||!float.IsFinite(DepthFar)||DepthNear<0||DepthFar<=DepthNear)throw new ArgumentException("Depth far distance must be greater than its nonnegative near distance.");
         if(!float.IsFinite(PoseOcclusionTolerance)||PoseOcclusionTolerance<0||PoseOcclusionTolerance>10)throw new ArgumentException("Pose occlusion tolerance must be between 0 and 10 metres.");
         if(FrameCount<1||FrameCount>72000)throw new ArgumentException("Export must contain between 1 and 72000 frames.");

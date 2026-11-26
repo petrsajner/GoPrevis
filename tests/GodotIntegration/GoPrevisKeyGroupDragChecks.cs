@@ -52,10 +52,26 @@ public partial class GoPrevisApp
             var offGrid=new[]{new KeyGroupPoint("a","a",.03),new KeyGroupPoint("b","b",.89)};
             var bounded=GroupKeyRetiming.ResolveDelta(offGrid,offGrid,.5,1,24);
             Check(bounded<=.11+1e-9&&Math.Abs(bounded*24-Math.Round(bounded*24))<1e-9,"frame snapping never exceeds a group boundary or independently clamps its members");
+            bindA.Maximum=100;bindB.Maximum=100;int cancels=0;graph.CancelEdit=()=>cancels++;
+            double timeBeforeEsc=a.Time,valBeforeEsc=a.Value;var escStart=graph.KeyScreenPoint(bindA.Identity,a.Id);
+            Press(escStart);graph._Input(new InputEventMouseMotion{Position=graph.GetGlobalTransformWithCanvas()*(escStart+new Vector2(-40,-24))});
+            graph._GuiInput(new InputEventKey{Pressed=true,Keycode=Key.Escape});
+            Check(Math.Abs(a.Time-timeBeforeEsc)<1e-9&&Math.Abs(a.Value-valBeforeEsc)<1e-9&&cancels==1,"pressing Escape during a graph drag restores original key values and cancels the Undo gesture");
+            PropertyKeyClipboard.Items.Clear();PropertyKeyClipboard.Items.Add(new("sentinel","Path",0,new ScalarKeyData{Time=0,Value=99}));
+            Press(graph.KeyScreenPoint(bindA.Identity,a.Id));Release(graph.KeyScreenPoint(bindA.Identity,a.Id));
+            int keysBeforeDup=curveA.Keys.Count;a.Time=1.0;graph.DuplicateSelectedKeys();
+            Check(curveA.Keys.Count==keysBeforeDup+1&&PropertyKeyClipboard.Items.Count==1&&PropertyKeyClipboard.Items[0].Channel=="sentinel","duplicating selected graph keys preserves the user clipboard");
+            PropertyKeyClipboard.Items.Clear();
 
             ClearObjects();_timeline.FitMotionSourceRange();_duration=6;_fps=24;_scrub.MaxValue=6;SetAnimationWorkspaceMode("Clips");
             var first=AddObject("box",Vector3.Zero,"Group object A");var second=AddObject("box",Vector3.Right,"Group object B");
             var keyA=TransformLayerRuntime.Upsert(first.Data.TransformAnimation.Position,1,Vector3.Zero);TransformLayerRuntime.Upsert(first.Data.TransformAnimation.Position,4,Vector3.Right);
+            Check(!ShotStill(first),"an object with 2 legacy Position keys is not treated as still");
+            string shotJson=System.Text.Json.JsonSerializer.Serialize(ShotContent(Snapshot(),_cameras[0].Id,new ShotFrameTracker(),_duration));
+            Check(shotJson.Contains("\"name\":\"Group object A\"")&&shotJson.Contains("\"keyed\":true"),"ShotContent marks objects with 2 legacy Position keys as keyed");
+            PropertyCurveRuntime.Upsert(second.Data.PropertyAnimation.Channels["Opacity"]=new(),1,.5);
+            Check(!ShotStill(second),"an object with a schema-14 PropertyAnimation channel is not treated as still");
+            second.Data.PropertyAnimation.Channels.Clear();
             var sibling=TransformLayerRuntime.Upsert(first.Data.TransformAnimation.Rotation,1,new Vector3(0,45,0));
             var keyB=TransformLayerRuntime.Upsert(second.Data.TransformAnimation.Rotation,2,Vector3.Zero);TransformLayerRuntime.Upsert(second.Data.TransformAnimation.Rotation,5,new Vector3(0,90,0));
             var camera=_cameras.First();camera.Movement=new();camera.Tracking=new();camera.Animation=new();camera.LensKeys.Clear();camera.Rig.ClearKeys();camera.AnimationInitialized=true;

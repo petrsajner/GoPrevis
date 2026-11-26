@@ -15,7 +15,8 @@ public sealed partial class AiDirectorClient
     public async Task<AiDirectorResult> GenerateAsync(AiDirectorConnection connection,string prompt,string scene,
         Func<string,JsonObject,Task<string>> readTool,Action<AiScenePlan> validate,Action<string> progress,CancellationToken cancellation,
         Func<AiScenePlan,CancellationToken,Task<AiVisualReview>>? preview=null,AiGenerationSession? session=null,
-        Action<AiGenerationSession>? checkpoint=null,IReadOnlyList<AiPreviewImage>? references=null)
+        Action<AiGenerationSession>? checkpoint=null,IReadOnlyList<AiPreviewImage>? references=null,
+        decimal maxEstimatedUsd=0,int maxRequests=0)
     {
         if(string.IsNullOrWhiteSpace(connection.Key))throw new InvalidOperationException("Connect an API key first.");
         if(string.IsNullOrWhiteSpace(prompt))throw new ArgumentException("Describe the shot first.");
@@ -37,19 +38,31 @@ public sealed partial class AiDirectorClient
         }
         // Provider limits remain intrinsic. There is deliberately no application-wide token or turn ceiling.
         int? completionMaximum=await CompletionMaximum(connection,cancellation);
+        int emptyTurns=0,repeatedErrors=0;string lastToolError="";
         while(true)
         {
             cancellation.ThrowIfCancellationRequested();
             if(session.PendingResponse==null)
             {
+                if(maxEstimatedUsd>0&&session.EstimatedUsd is {} spent&&spent>=maxEstimatedUsd)
+                {
+                    session.LastIssue=$"Paused at soft budget limit (${spent:0.0000} / ${maxEstimatedUsd:0.00}).";Save();
+                    throw new InvalidOperationException($"AI Director paused at the soft budget limit (${spent:0.0000} / ${maxEstimatedUsd:0.00}). Raise the limit in Connection settings or click Resume to continue.");
+                }
+                if(maxRequests>0&&session.Requests>=maxRequests)
+                {
+                    session.LastIssue=$"Paused at request limit ({session.Requests} / {maxRequests}).";Save();
+                    throw new InvalidOperationException($"AI Director paused after {session.Requests} provider requests (limit: {maxRequests}). Raise the limit in Connection settings or click Resume to continue.");
+                }
                 progress("Planning · request "+(session.Requests+1)+" · "+session.InputTokens+" input / "+session.OutputTokens+" output tokens");
                 using var request=BuildRequest(connection,session.Chat,session.Responses,session.Gemini,completionMaximum);
                 using var response=await _http.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,cancellation);
                 string text=await response.Content.ReadAsStringAsync(cancellation);
                 if(!response.IsSuccessStatusCode)throw new InvalidOperationException(SafeError(connection,text,(int)response.StatusCode));
                 var root=JsonNode.Parse(text)?.AsObject()??throw new InvalidOperationException("The provider returned an empty response. The saved session can be resumed.");
-                var usage=Usage(connection,root);session.Requests++;session.InputTokens+=usage.Input;session.OutputTokens+=usage.Output;
-                session.EstimatedUsd=session.EstimatedUsd.HasValue&&usage.Cost.HasValue?session.EstimatedUsd.Value+usage.Cost.Value:null;
+                var usage=Usage(connection,root);bool firstRequest=session.Requests==0;session.Requests++;session.InputTokens+=usage.Input;session.OutputTokens+=usage.Output;
+                if(usage.Cost.HasValue)session.EstimatedUsd=(session.EstimatedUsd??0m)+usage.Cost.Value;
+                else if(firstRequest)session.EstimatedUsd=null;
                 session.PendingResponse=root;session.ResponseAdded=false;session.NextTool=0;Save();
             }
             var pending=session.PendingResponse!;
@@ -66,9 +79,14 @@ public sealed partial class AiDirectorClient
                 cancellation.ThrowIfCancellationRequested();var call=calls[i];session.Actions.Add(call.Name);
                 progress(call.Name switch{"search_library"=>"Searching library…","inspect_scene_plan" or "inspect_staged_scene"=>"Rehearsing and reviewing proposed scene…","stage_scene_changes"=>"Saving draft scene section…","apply_scene_plan"=>"Applying the reviewed shot…",_=>"Using "+call.Name+"…"});
                 string result;
-                try{result=await ExecuteTool(connection,session,call,readTool,validate,preview,cancellation);}
+                try{result=await ExecuteTool(connection,session,call,readTool,validate,preview,cancellation);repeatedErrors=0;lastToolError="";}
                 catch(Exception error)when(error is ArgumentException or FormatException or InvalidOperationException)
-                {session.LastIssue=error.Message;progress("Correcting plan: "+error.Message);result=JsonSerializer.Serialize(new{error=error.Message,instruction="Continue from the staged draft. Correct the issue and inspect the revised proposal."});}
+                {
+                    if(error.Message==lastToolError)repeatedErrors++;else{lastToolError=error.Message;repeatedErrors=1;}
+                    session.LastIssue=error.Message;progress("Correcting plan: "+error.Message);
+                    if(repeatedErrors>=6){session.PendingResponse=null;session.ResponseAdded=false;session.NextTool=0;Save();throw new InvalidOperationException("AI Director repeated the same validation error six times: "+error.Message);}
+                    result=JsonSerializer.Serialize(new{error=error.Message,instruction="Continue from the staged draft. Correct the issue and inspect the revised proposal."});
+                }
                 session.NextTool=i+1;
                 if(session.ReadyPlan!=null){session.Status="Ready";Save();return session.Result();}
                 if(connection.Provider=="openai")session.Responses.Add(new JsonObject{["type"]="function_call_output",["call_id"]=call.Id,["output"]=result});
@@ -79,7 +97,12 @@ public sealed partial class AiDirectorClient
             }
             if(session.RenderedImages.Count>0)AppendImages(session,session.RenderedImages,session.GeminiResults,true);
             else if(session.GeminiResults.Count>0)session.Gemini.Add(new JsonObject{["role"]="user",["parts"]=session.GeminiResults.DeepClone()});
-            if(calls.Count==0)AddText(session,"Continue the requested scene using the tools. Save sections with stage_scene_changes, inspect the complete draft, assess the actual previews and apply the accepted planId. Prose alone does not build the shot.");
+            if(calls.Count==0)
+            {
+                if(++emptyTurns>=4){session.PendingResponse=null;session.ResponseAdded=false;session.NextTool=0;Save();throw new InvalidOperationException("The model returned four consecutive responses without calling any scene tools. The session is saved; adjust the prompt or model and Resume.");}
+                AddText(session,"Continue the requested scene using the tools. Save sections with stage_scene_changes, inspect the complete draft, assess the actual previews and apply the accepted planId. Prose alone does not build the shot.");
+            }
+            else emptyTurns=0;
             session.PendingResponse=null;session.ResponseAdded=false;session.NextTool=0;session.GeminiResults=new();session.RenderedImages.Clear();Save();
         }
     }

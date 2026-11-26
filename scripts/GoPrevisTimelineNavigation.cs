@@ -24,13 +24,14 @@ public partial class GoPrevisApp
     {
         _animationTimeRange.SetDocument(_duration,_fps);
         _animationViewRangeLabel=Text("",10,true);_animationViewRangeLabel.CustomMinimumSize=new Vector2(126,0);
-        _animationNavigator=new TimelineNavigator{Range=_animationTimeRange,Playhead=()=>_time,SizeFlagsHorizontal=SizeFlags.ExpandFill};
+        _animationNavigator=new TimelineNavigator{Range=_animationTimeRange,Playhead=()=>_time,WorkArea=()=>(_workArea.Enabled,_workArea.Start,_workArea.End),WorkAreaBeginEdit=()=>{StopHistoryPlayback();PushUndo();},WorkAreaChanged=UpdateWorkAreaFromNavigator,SizeFlagsHorizontal=SizeFlags.ExpandFill};
+        _workAreaToggle=Button("In/Out",ToggleWorkArea,true);_workAreaToggle.AddThemeFontSizeOverride("font_size",11);ApplyWorkArea(_workArea,false);
         var outButton=Button("−",()=>ZoomAnimationTime(1.4));outButton.TooltipText="Zoom time out (-). Wheel over tracks also zooms time.";
         var inButton=Button("+",()=>ZoomAnimationTime(1/1.4));inButton.TooltipText="Zoom time in (=). The playhead stays anchored when it is visible.";
         var full=Button("Fit shot",FitAnimationShot);full.TooltipText="Show the entire shot in every animation view (F). Home moves to the first frame.";
         var selected=Button("Fit keys",FitAnimationSelectedKeys);selected.TooltipText="Frame selected keys in time (Shift+F). With no selected keys, frame keys of the selected properties.";
         _animationFitValues=Button("Fit values",()=>_animationGraph?.FitValues());_animationFitValues.TooltipText="Fit the graph's vertical scale to values inside the visible time window.";
-        var row=Row(_animationViewRangeLabel,_animationNavigator,outButton,inButton,full,selected,_animationFitValues);row.AddThemeConstantOverride("separation",4);row.SizeFlagsHorizontal=SizeFlags.ExpandFill;_animationNavigationControls=row;
+        var row=Row(_animationViewRangeLabel,_animationNavigator,_workAreaToggle,outButton,inButton,full,selected,_animationFitValues);row.AddThemeConstantOverride("separation",4);row.SizeFlagsHorizontal=SizeFlags.ExpandFill;_animationNavigationControls=row;
         // The transport already reserves a horizontal full-shot scrub strip.
         // Reuse it for the overview instead of taking another row from the graph.
         // Keep the old slider's bindings as the programmatic transport model;
@@ -85,7 +86,7 @@ public partial class GoPrevisApp
             }
             if(!_animationSpaceHeld)return false;
             _animationSpaceHeld=false;AnimationHandCursor(false);
-            if(!_animationSpacePanned&&AnimationNavigationContext()){_playing=!_playing;_play.Text=_playing?"Ⅱ Pause":"▶ Play";}
+            if(!_animationSpacePanned&&AnimationNavigationContext())SetPlaying(!_playing);
             _animationSpacePanned=false;return true;
         }
         if(!key.Pressed||key.AltPressed||!AnimationNavigationContext())return false;
@@ -96,6 +97,8 @@ public partial class GoPrevisApp
         if(key.Keycode is Key.Minus or Key.KpSubtract){ZoomAnimationTime(1.4);return true;}
         if(key.Keycode==Key.F&&key.ShiftPressed){FitAnimationSelectedKeys();return true;}
         if(key.Keycode==Key.F){FitAnimationShot();if(_animationWorkspaceMode=="Graph")_animationGraph?.FitValues();return true;}
+        if(key.Keycode==Key.B){if(key.ShiftPressed)ToggleWorkArea();else SetWorkAreaIn(_time);return true;}
+        if(key.Keycode==Key.N){if(key.ShiftPressed)ToggleWorkArea();else SetWorkAreaOut(_time);return true;}
         if(key.Keycode==Key.Semicolon)
         {
             if(key.ShiftPressed)

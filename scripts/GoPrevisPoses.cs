@@ -72,9 +72,4 @@ public partial class GoPrevisApp
         catch(Exception ex){GD.PushWarning("Saved pose thumbnail: "+ex.Message);}
         finally{view.QueueFree();}
     }
-    async Task RunPoseChecksAndQuit()
-    {
-        try{await RunPoseLibraryChecks();GetTree().Quit(0);}
-        catch(Exception ex){GD.PushError("POSE_LIBRARY_FAILED "+ex);GetTree().Quit(1);}
-    }
 }

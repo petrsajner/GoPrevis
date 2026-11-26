@@ -27,10 +27,10 @@ public partial class GoPrevisApp
             objects=(replace?Enumerable.Empty<Entry>():_entries).Select(e=>new{id=e.Data.Id,name=e.Data.Name,assetId=e.Data.LibraryModelId??e.Data.Kind,family=e.Data.ActorFamily,
                 position=e.Data.Position,rotation=e.Data.Rotation,scale=e.Data.Scale,
                 worldBounds=new{min=Array3(PlacementWorldBounds(e).Position),size=Array3(PlacementWorldBounds(e).Size)},
-                path=e.Data.Path,pathOffset=e.Data.PathOffset,keys=e.Data.TransformAnimation,poseKeys=e.Data.PoseCorrections,
+                path=e.Data.Path,pathOffset=e.Data.PathOffset,keys=e.Data.TransformAnimation,poseKeys=e.Data.PoseCorrections,propertyKeys=e.Data.PropertyAnimation.Channels.Where(c=>c.Value.Keys.Count>0).Select(c=>c.Key).ToArray(),
                 motions=e.Data.MotionClips.Select(c=>new{name=c.Name,start=c.Start,duration=c.Duration,speed=c.Speed,loop=c.Loop,blendIn=c.BlendIn}),
                 bones=e.NativeTrack?.PoseBoneNames??(e.Node is RiggedActor?AiHumanBones:Array.Empty<string>())}),
-            cameras=(replace?Enumerable.Empty<CameraEntry>():_cameras).Select(c=>new{id=c.Id,name=c.Name,position=Array3(c.BasePosition),rotation=Array3(c.BaseRotation),focalLength=c.BaseLens,tracking=c.Tracking,movement=c.Movement,keys=c.Animation}),
+            cameras=(replace?Enumerable.Empty<CameraEntry>():_cameras).Select(c=>new{id=c.Id,name=c.Name,position=Array3(c.BasePosition),rotation=Array3(c.BaseRotation),focalLength=c.BaseLens,tracking=c.Tracking,movement=c.Movement,keys=c.Animation,propertyKeys=c.PropertyAnimation.Channels.Where(ch=>ch.Value.Keys.Count>0).Select(ch=>ch.Key).ToArray()}),
             capabilities=new{travel="paths with tangent orientation; transform keys are correction layers",camera="exact parametric Orbit, smooth Path, live Follow/Look at",workflow="get_program_guide, get_asset_details, inspect_scene_plan, then apply_scene_plan by reviewed planId"}};
         string json=JsonSerializer.Serialize(context,AiDirectorClient.Json);return json;
     }
@@ -90,6 +90,21 @@ public partial class GoPrevisApp
         double start=path.PointTimes[0],duration=path.PointTimes[^1]-start;var fractions=ActorPathRuntime.WaypointFractions(path);
         path.PointTimes=fractions.Select(f=>start+duration*f).ToList();path.PointInterpolation=fractions.Select(_=>new KeyInterpolationData()).ToList();
     }
+    static void AiApplyPropertyKeys(PropertyAnimationData target,List<AiPropertyKey>? keys,double duration)
+    {
+        if(keys==null||keys.Count==0)return;
+        if(keys.Count>500)throw new ArgumentException("Property key limit exceeded.");
+        foreach(var key in keys)
+        {
+            if(string.IsNullOrWhiteSpace(key.Path)||key.Path.Length>120)throw new ArgumentException("Property key path is invalid.");
+            AiTime(key.Time,duration,"Property key time");
+            if(!double.IsFinite(key.Value))throw new ArgumentException("Property key value must be finite.");
+            if(!target.Channels.TryGetValue(key.Path,out var curve))target.Channels[key.Path]=curve=new ScalarAnimationCurve();
+            var created=PropertyCurveRuntime.Upsert(curve,key.Time,key.Value);
+            string easing=string.IsNullOrWhiteSpace(key.Easing)?"Linear":key.Easing;
+            PropertyCurveRuntime.ApplyPreset(curve,created.Id,easing=="Curved"?"Bezier":easing);
+        }
+    }
     static void AiKeys(TransformAnimationData target,IEnumerable<AiKey> keys,double duration,bool camera,List<LensKeyData>? lenses=null)
     {
         foreach(var key in keys)
@@ -107,10 +122,10 @@ public partial class GoPrevisApp
     ProjectData CompileAiPlan(AiScenePlan plan,bool replace)
     {
         if(plan.Objects==null||plan.Cameras==null||plan.RemoveIds==null||plan.Objects.Count>500||plan.Cameras.Count>100||plan.RemoveIds.Count>500)throw new ArgumentException("A plan supports up to 500 object changes, 100 cameras and 500 removals.");
-        if(plan.Objects.Count+plan.Cameras.Count+plan.RemoveIds.Count==0)throw new ArgumentException("The plan must modify at least one scene item.");
+        if(plan.Objects.Count+plan.Cameras.Count+plan.RemoveIds.Count+(plan.ScenePropertyKeys?.Count??0)==0)throw new ArgumentException("The plan must modify at least one scene item.");
         if(plan.Summary==null||plan.Summary.Length>3000)throw new ArgumentException("Keep the scene summary within 3000 characters.");
         var document=AiClone(Snapshot());
-        if(replace){document.Objects.Clear();document.Cameras.Clear();document.CameraKeys.Clear();document.DirectionalLightEnabled=false;document.SceneSettings=new();}
+        if(replace){document.Objects.Clear();document.Cameras.Clear();document.CameraKeys.Clear();document.DirectionalLightEnabled=false;document.SceneSettings=new();document.PropertyAnimation=new();}
         if(plan.Duration!=0){if(!double.IsFinite(plan.Duration)||plan.Duration<1||plan.Duration>MaxSceneDuration)throw new ArgumentException("Shot duration must be 1–600 seconds, or zero to keep it.");document.Duration=plan.Duration;}
         if(plan.Fps!=0){if(plan.Fps<1||plan.Fps>120)throw new ArgumentException("FPS must be 1–120, or zero to keep it.");document.Fps=plan.Fps;}
         if(plan.Width!=0||plan.Height!=0){document.Setup.Width=plan.Width;document.Setup.Height=plan.Height;document.Setup=document.Setup.ValidatedCopy();}
@@ -137,15 +152,17 @@ public partial class GoPrevisApp
             AiVector(item.Position,"Object position");AiVector(item.Rotation,"Object rotation");AiVector(item.Scale,"Object scale",scale:true);
             if(item.Position.Length==3)data.Position=item.Position.ToArray();if(item.Rotation.Length==3)data.Rotation=item.Rotation.ToArray();if(item.Scale.Length==3)data.Scale=item.Scale.ToArray();
             AiVector(item.PathOffset,"Path correction");if(item.PathOffset.Length==3)data.PathOffset=item.PathOffset.ToArray();
-            if(item.ReplaceKeys)data.TransformAnimation=new();if(item.ReplacePoseKeys)data.PoseCorrections=new();
+            if(item.ReplaceKeys){data.TransformAnimation=new();AnimationChannelPolicy.ClearTransform(data.PropertyAnimation);}
+            if(item.ReplacePoseKeys){data.PoseCorrections=new();AnimationChannelPolicy.ClearPose(data.PropertyAnimation);}
             if(item.Color is{Length:4})item.Color=item.Color.Take(3).ToArray();if(item.Color is not{Length:0}){AiVector(item.Color,"Object color",false);if(item.Color.Any(x=>x<0||x>1))throw new ArgumentException("Object RGB colors are zero to one.");data.Appearance.ColorOverride=item.Color.ToArray();}
             if(item.Link!=null){if(data.Kind!="cylinder")throw new ArgumentException("Linked lines use the cylinder asset.");data.Link=item.Link.ValidatedCopy();}
+            if(item.Parent!=null)data.Parent=item.Parent.ValidatedCopy();
             if(item.Light!=null){if(!IsSceneLightKind(data.Kind))throw new ArgumentException("Only light assets accept Light properties.");data.Light=item.Light.ValidatedCopy();}
             if(item.PoseId!="")
             {
                 var pose=FindLibraryPose(item.PoseId)??throw new ArgumentException("Unknown pose ID: "+item.PoseId);
                 if(pose.Pose.RigModelId!=null?pose.Pose.RigModelId!=data.LibraryModelId:data.Kind!="actor")throw new ArgumentException("The pose does not match the object's rig.");
-                data.StaticPose=AiClone(pose.Pose);data.MotionClips.Clear();data.PoseCorrections=new();
+                data.StaticPose=AiClone(pose.Pose);data.MotionClips.Clear();data.PoseCorrections=new();AnimationChannelPolicy.ClearPose(data.PropertyAnimation);
             }
             if(item.Motions==null||item.Keys==null||item.Path==null||item.PoseKeys==null||item.Motions.Count>100||item.Keys.Count>1000||item.Path.Count>128||item.PoseKeys.Count>500)throw new ArgumentException("The object's animation exceeds plan limits.");
             if(item.ReplaceMotions)data.MotionClips.Clear();
@@ -170,6 +187,7 @@ public partial class GoPrevisApp
                 AiPathTiming(data.Path,item.PathTiming);
             }
             AiKeys(data.TransformAnimation,item.Keys,document.Duration,false);
+            AiApplyPropertyKeys(data.PropertyAnimation,item.PropertyKeys,document.Duration);
             foreach(var key in item.PoseKeys)
             {
                 if(data.Kind!="actor"&&data.ActorFamily=="")throw new ArgumentException("Pose keys require a rigged actor.");
@@ -182,6 +200,13 @@ public partial class GoPrevisApp
         }
         foreach(var item in plan.Objects.Where(o=>o.PlaceOnId!=""&&o.PlaceOnId!="ground"))
             if(item.PlaceOnId==item.Id||!document.Objects.Any(o=>o.Id==item.PlaceOnId&&!IsSceneLightKind(o.Kind)))throw new ArgumentException("Unknown or invalid supporting object: "+item.PlaceOnId);
+        foreach(var obj in document.Objects.Where(o=>o.Parent!=null))
+        {
+            if(obj.Parent!.TargetId==obj.Id||!document.Objects.Any(o=>o.Id==obj.Parent.TargetId))throw new ArgumentException("Unknown or self-referencing parent object: "+obj.Parent.TargetId);
+            var seen=new HashSet<string>(StringComparer.Ordinal){obj.Id};string? cur=obj.Parent.TargetId;
+            while(!string.IsNullOrEmpty(cur)){if(!seen.Add(cur))throw new ArgumentException("Parent hierarchy contains a cycle involving: "+cur);cur=document.Objects.FirstOrDefault(o=>o.Id==cur)?.Parent?.TargetId;}
+        }
+        AiApplyPropertyKeys(document.PropertyAnimation,plan.ScenePropertyKeys,document.Duration);
         foreach(var item in plan.Cameras)
         {
             AiId(item.Id);if(!changedIds.Add(item.Id)||document.Objects.Any(o=>o.Id==item.Id))throw new ArgumentException("Duplicate object/camera ID: "+item.Id);
@@ -199,8 +224,9 @@ public partial class GoPrevisApp
             if((item.Follow||item.LookAt)&&!document.Objects.Any(o=>o.Id==item.TargetId))throw new ArgumentException("Camera tracking target is missing: "+item.TargetId);
             camera.Tracking=new CameraTrackingData{FollowEnabled=item.Follow,LookAtEnabled=item.LookAt,FollowTargetId=item.Follow?item.TargetId:"",LookAtTargetId=item.LookAt?item.TargetId:"",FollowOffset=item.FollowOffset,LookAtOffset=item.LookAtOffset,FollowSmoothness=item.Smoothness,LookAtSmoothness=item.Smoothness,TargetRelativeOffsets=item.RelativeOffsets}.ValidatedCopy();
             if(item.Keys==null||item.Keys.Count>1000)throw new ArgumentException("Camera key limit exceeded.");
-            if(item.ReplaceKeys){camera.TransformAnimation=new();camera.LensKeys.Clear();camera.Keys.Clear();}
+            if(item.ReplaceKeys){camera.TransformAnimation=new();camera.LensKeys.Clear();camera.Keys.Clear();AnimationChannelPolicy.ClearCameraSync(camera.PropertyAnimation);}
             AiKeys(camera.TransformAnimation,item.Keys,document.Duration,true,camera.LensKeys);
+            AiApplyPropertyKeys(camera.PropertyAnimation,item.PropertyKeys,document.Duration);
             if(item.Movement is {} movement)
             {
                 var curve=new ActorPathData{Enabled=movement.Mode=="Path",Start=movement.Start,Duration=movement.Duration};
@@ -210,7 +236,11 @@ public partial class GoPrevisApp
                 if(movement.TargetId!=""&&!document.Objects.Any(o=>o.Id==movement.TargetId))throw new ArgumentException("Camera movement target is missing: "+movement.TargetId);
                 AiTime(movement.Start,document.Duration,"Camera movement start");AiTime(movement.Start+movement.Duration,document.Duration,"Camera movement end");
                 camera.Movement=new CameraMovementData{Mode=movement.Mode,TargetId=movement.TargetId,TargetPosition=movement.TargetPosition,TargetOffset=movement.TargetOffset,AimAtTarget=movement.AimAtTarget,Start=movement.Start,Duration=movement.Duration,Radius=movement.Radius,StartAngleDegrees=movement.StartAngleDegrees,OrbitDegrees=movement.OrbitDegrees,StartHeight=movement.StartHeight,EndHeight=movement.EndHeight,Easing=movement.Easing,Path=curve}.ValidatedCopy();
-                if(movement.AimPath.Count>0){var aim=new ActorPathData{Enabled=true,Start=movement.Start,Duration=movement.Duration};foreach(var point in movement.AimPath){AiVector(point.Position,"Aim path point",false);AiTime(point.Time,document.Duration,"Aim path arrival");aim.Points.Add(point.Position.ToArray());aim.PointTimes.Add(point.Time-movement.Start);aim.PointInterpolation.Add(AiEasing(point.Easing));}AiPathTiming(aim,movement.AimPathTiming);camera.Movement.AimPathEnabled=true;camera.Movement.AimPath=aim;camera.Movement=camera.Movement.ValidatedCopy();}
+                if(movement.AimPath!=null&&movement.AimPath.Count>0)
+                {
+                    if(movement.AimPath.Count<2||movement.AimPath.Count>256)throw new ArgumentException("A camera aim path needs between 2 and 256 points.");
+                    var aim=new ActorPathData{Enabled=true,Start=movement.Start,Duration=movement.Duration};foreach(var point in movement.AimPath){AiVector(point.Position,"Aim path point",false);AiTime(point.Time,document.Duration,"Aim path arrival");aim.Points.Add(point.Position.ToArray());aim.PointTimes.Add(point.Time-movement.Start);aim.PointInterpolation.Add(AiEasing(point.Easing));}AiPathTiming(aim,movement.AimPathTiming);camera.Movement.AimPathEnabled=true;camera.Movement.AimPath=aim;camera.Movement=camera.Movement.ValidatedCopy();
+                }
                 if(movement.Mode!="None"&&item.Follow)throw new ArgumentException("Camera movement and Follow cannot both control position. Use Orbit/Path plus aim-at-target, or disable movement for Follow.");
             }
         }

@@ -11,6 +11,10 @@ public sealed class AiConnectionSettings
     public string CustomModel {get;set;}="openai/gpt-6-luna";
     /// <summary>Read the OpenRouter / Gemini key Vividia keeps on this computer (nothing is copied).</summary>
     public bool UseVividia {get;set;}
+    /// <summary>Optional soft spend cap in USD (0 = disabled). Pauses with Resume available when reached.</summary>
+    public decimal MaxEstimatedUsd {get;set;}
+    /// <summary>Optional soft provider-request cap per session (0 = disabled). Pauses with Resume available when reached.</summary>
+    public int MaxRequests {get;set;}
     public static AiConnectionSettings Load(string path)
     {
         try

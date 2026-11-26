@@ -130,7 +130,7 @@ public static class ShotVideoEncoder
         using var cancel=token.Register(()=>Kill(process));
         var stdout=ReadBoundedAsync(process.StandardOutput,outputLine);var stderr=ReadBoundedAsync(process.StandardError,null);
         try{await process.WaitForExitAsync(token).ConfigureAwait(false);string output=await stdout.ConfigureAwait(false),error=await stderr.ConfigureAwait(false);token.ThrowIfCancellationRequested();return new ProcessResult(process.ExitCode,output,error);}
-        catch(OperationCanceledException){Kill(process);try{await process.WaitForExitAsync().ConfigureAwait(false);}catch(InvalidOperationException){}await Task.WhenAll(stdout,stderr).ConfigureAwait(false);throw;}
+        catch(OperationCanceledException){Kill(process);try{await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);}catch(InvalidOperationException){}await Task.WhenAll(stdout,stderr).ConfigureAwait(false);throw;}
     }
     static async Task<string> ReadBoundedAsync(StreamReader reader,Action<string>? lineAction)
     {

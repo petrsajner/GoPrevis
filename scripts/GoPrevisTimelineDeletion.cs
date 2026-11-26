@@ -6,6 +6,10 @@ namespace GoPrevis;
 
 public partial class GoPrevisApp
 {
+    static void RemovePropertyChannels(PropertyAnimationData? data,Func<string,bool> predicate)=>AnimationChannelPolicy.RemoveChannels(data,predicate);
+    static bool HasPropertyChannels(PropertyAnimationData? data,Func<string,bool> predicate)=>AnimationChannelPolicy.HasChannels(data,predicate);
+    static bool TransformPropertyMatch(string key,string channel)=>AnimationChannelPolicy.IsTransformPath(key,channel)||(channel=="All"?key.StartsWith("Correction.",StringComparison.Ordinal):key.StartsWith("Correction."+channel+".",StringComparison.Ordinal));
+    static bool PosePropertyMatch(string key,string channel)=>AnimationChannelPolicy.IsPosePath(key,channel);
     void RemoveMotionData(Entry entry,string? clipId)
     {
         if(clipId==null)entry.Data.MotionClips.Clear();else entry.Data.MotionClips.RemoveAll(c=>c.Id==clipId);
@@ -69,11 +73,11 @@ public partial class GoPrevisApp
             var row=new TrackRow("Transform","",entry,camera,item.Channel);
             bool exists=item.Kind switch{
                 "MotionClip"=>entry?.Data.MotionClips.Any(c=>c.Id==item.Id)==true,
-                "CameraMove"=>camera!=null&&App.CameraMovementActive(camera),
+                "CameraMove"=>camera!=null&&(App.CameraMovementActive(camera)||HasPropertyChannels(camera.PropertyAnimation,k=>k.StartsWith("Movement.",StringComparison.Ordinal))),
                 "TrackMotion"=>entry!=null&&(entry.Data.MotionClips.Count>0||entry.Player!=null&&entry.Animation!=""),
-                "TrackPath"=>entry?.Data.Path.Points.Count>0,
-                "TrackPose"=>entry!=null&&App.PoseCorrectionTimes(entry,item.Channel).Any(),
-                "TrackTransform"=> (entry!=null||camera!=null)&&(new[]{"Position","Rotation","Scale"}.Where(c=>item.Channel=="All"||item.Channel==c).Any(c=>TransformLayerRuntime.Channel(Animation(row),c).Count>0)||camera!=null&&((item.Channel is "All" or "Lens")&&camera.LensKeys.Count>0||item.Channel=="All"&&App.CameraMovementActive(camera))),_=>false};
+                "TrackPath"=>entry!=null&&(entry.Data.Path.Points.Count>0||HasPropertyChannels(entry.Data.PropertyAnimation,k=>k.StartsWith("Path.",StringComparison.Ordinal))),
+                "TrackPose"=>entry!=null&&(App.PoseCorrectionTimes(entry,item.Channel).Any()||HasPropertyChannels(entry.Data.PropertyAnimation,k=>PosePropertyMatch(k,item.Channel))),
+                "TrackTransform"=> (entry!=null||camera!=null)&&(new[]{"Position","Rotation","Scale"}.Where(c=>item.Channel=="All"||item.Channel==c).Any(c=>TransformLayerRuntime.Channel(Animation(row),c).Count>0)||HasPropertyChannels(camera?.PropertyAnimation??entry?.Data.PropertyAnimation,k=>TransformPropertyMatch(k,item.Channel))||camera!=null&&((item.Channel is "All" or "Lens")&&camera.LensKeys.Count>0||item.Channel=="All"&&(App.CameraMovementActive(camera)||HasPropertyChannels(camera.PropertyAnimation,k=>k.StartsWith("Movement.",StringComparison.Ordinal))))),_=>false};
             if(!exists){ClearKeySelection();return true;}
             EndDrag();App.StopHistoryPlayback();App.PushUndo();
             switch(item.Kind)
@@ -82,13 +86,16 @@ public partial class GoPrevisApp
                 case "TrackMotion":App.RemoveMotionData(entry!,null);break;
                 case "CameraMove":
                     var position=camera!.Rig.GlobalPosition;var rotation=camera.Rig.GlobalRotationDegrees;camera.Movement=new();
+                    RemovePropertyChannels(camera.PropertyAnimation,k=>k.StartsWith("Movement.",StringComparison.Ordinal));
                     if(camera.Animation.Position.Count==0)camera.BasePosition=position;if(camera.Animation.Rotation.Count==0)camera.BaseRotation=rotation;break;
-                case "TrackPath":entry!.Data.Path=new(){Duration=App._duration};App._selectedPathPoint=0;break;
+                case "TrackPath":entry!.Data.Path=new(){Duration=App._duration};RemovePropertyChannels(entry.Data.PropertyAnimation,k=>k.StartsWith("Path.",StringComparison.Ordinal));App._selectedPathPoint=0;break;
                 case "TrackPose":
-                    if(item.Channel=="All")entry!.Data.PoseCorrections=new();else if(item.Channel=="Root")entry!.Data.PoseCorrections.Root.Clear();else entry!.Data.PoseCorrections.Bones.Remove(item.Channel);break;
+                    if(item.Channel=="All")entry!.Data.PoseCorrections=new();else if(item.Channel=="Root")entry!.Data.PoseCorrections.Root.Clear();else entry!.Data.PoseCorrections.Bones.Remove(item.Channel);
+                    RemovePropertyChannels(entry!.Data.PropertyAnimation,k=>PosePropertyMatch(k,item.Channel));break;
                 case "TrackTransform":
-                    if(camera!=null&&item.Channel=="All"){camera.BasePosition=camera.Rig.GlobalPosition;camera.BaseRotation=camera.Rig.GlobalRotationDegrees;camera.BaseScale=camera.Rig.Scale;camera.BaseLens=camera.Rig.FocalLengthMm;camera.Movement=new();}
+                    if(camera!=null&&item.Channel=="All"){camera.BasePosition=camera.Rig.GlobalPosition;camera.BaseRotation=camera.Rig.GlobalRotationDegrees;camera.BaseScale=camera.Rig.Scale;camera.BaseLens=camera.Rig.FocalLengthMm;camera.Movement=new();RemovePropertyChannels(camera.PropertyAnimation,k=>k.StartsWith("Movement.",StringComparison.Ordinal));}
                     foreach(string channel in new[]{"Position","Rotation","Scale"}.Where(c=>item.Channel=="All"||item.Channel==c))TransformLayerRuntime.Channel(Animation(row),channel).Clear();
+                    RemovePropertyChannels(camera?.PropertyAnimation??entry?.Data.PropertyAnimation,k=>TransformPropertyMatch(k,item.Channel));
                     if(camera!=null&&item.Channel is "All" or "Lens")camera.LensKeys.Clear();if(camera!=null&&item.Channel=="All"){camera.Rig.ClearKeys();camera.AnimationInitialized=true;}break;
             }
             ClearKeySelection();App.SetTime(App._time);App.RefreshSequenceInspector();App.RefreshCameraMovementInspector();App.RefreshCameraTrackingInspector();App.RefreshProjectDirtyState();UpdateMinimumHeight();
