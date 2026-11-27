@@ -1,6 +1,6 @@
 # GoPrevis 0.19.1 Alpha - Fast 3D previs for AI video
 
-Development build **0.22.0** adds a shared timeline time window and navigator, independent time/value zoom, Space-drag panning, After Effects property shortcuts and editable user animation actions for objects, characters and cameras. Independent XYZ curves, grouped key dragging and motion clip Duplicate / Copy / Paste remain available. See the [animation editor guide](docs/ANIMATION-EDITOR.md). The download links below refer to the published release.
+Development build **0.22.0** adds a shared timeline time window and navigator, **Work Area (In/Out)** looping and partial export, independent time/value zoom, Space-drag panning, After Effects property shortcuts, editable user animation actions, **Object & Bone Parenting**, **Auto-save & crash recovery**, **Rule of thirds / Safe frames** guides, quick orthographic views (`Numpad 7/1/3/5/0`), **Normal / Mask / 16-bit Depth / Auto-fit Depth / All-cameras** export, and optional **AI Director soft budget limits**. Independent XYZ curves, grouped key dragging and motion clip Duplicate / Copy / Paste remain available. See the [animation editor guide](docs/ANIMATION-EDITOR.md) and the updated [English PDF manual](docs/GoPrevis-User-Guide-EN.pdf). The download links below refer to the published release.
 
 **Alpha release - under active development.** Features and workflows are still evolving. Feedback is welcome and will help shape the next versions.
 
@@ -31,7 +31,7 @@ Work with multiple cameras, framing presets and illustrated camera moves. Create
 
 Each camera can have an image or video reference for viewport framing. Choose your aspect ratio, resolution and frame rate, including 12, 15, 24, 25 and 30 fps. Set the scene background, ground, object colors and lighting; add lights and shadows when needed.
 
-Export the active camera's complete shot as **MP4, PNG sequences, or both**, with synchronized **color, depth and pose passes** for your external AI video workflow. Camera reference media and editing overlays stay out of the exported frames.
+Export any camera (or batch-export **All cameras**) over the full shot or active **Work Area** as **MP4, PNG sequences, or both**, with synchronized **color, 8/16-bit depth (with Auto-fit), normal, instance mask and pose passes** for your external AI video workflow. Camera reference media and editing overlays stay out of the exported frames.
 
 ## Optional AI Director
 
@@ -51,7 +51,7 @@ GoPrevis is built with **Godot and C#**, using [Godot's support for Windows, mac
 
 The Windows package is portable: extract the complete archive, keep its files together and launch **GoPrevis.exe**. You do not need to install the Godot editor or a .NET SDK. The interface is entirely English.
 
-A **41-page English PDF manual** and editable example projects are included, including the street flyover shown above. Opening, playing and manually editing an example makes no AI request.
+A **44-page English PDF manual** and editable example projects are included, including the street flyover shown above. Opening, playing and manually editing an example makes no AI request.
 
 Follow development and support my tools on [Patreon](https://www.patreon.com/c/PetrSajner). If you would use a macOS or Linux version, let me know.
 

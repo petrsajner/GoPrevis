@@ -17,7 +17,13 @@ Select an animated object or camera and use **Edit → Save animation to library
 ## Included animation tools
 
 - Independent XYZ transform and joint-correction channels.
-- Shared time zoom and navigator across Dope sheet, Graph and Clips; independent value zoom and temporary hand panning.
+- Shared time zoom, overview navigator and **Work Area (In/Out)** looping and export range (`B` / `N`, `Shift+B` / `Shift+N`, draggable `[` / `]` handles).
+- Unified display of schema-14 property keys alongside legacy keys on the Clips timeline.
+- **Object & Bone Parenting** (`ATTACH / PARENT`): attach props to other objects or specific human/animal rig bones with world-pose preservation and cycle protection.
+- **Auto-save & crash recovery**: atomic background recovery snapshots every 90 s while unsaved changes exist, offered on launch after an unexpected exit.
+- **Composition guides & quick orthographic views**: editor-only Rule of thirds and Safe frames overlays, plus `View` menu and `Numpad 7/1/3/5/0` views.
+- Expanded synchronized AI video exports: **Color**, **8-bit or 16-bit Depth PNG** (with **Auto-fit** Near/Far), **Normal**, **Instance Mask** (with `segmentationLegend` in `manifest.json`), **Pose**, **Work area** range and **All cameras** batch export.
+- Optional AI Director soft budget limits (`Max estimated USD` / `Max requests` in Connection) plus AI support for scalar `PropertyKeys` and object/bone `Parent` attachments.
 - After Effects property-reveal shortcuts and keyable object opacity.
 - Named editable user actions for objects, character actions and camera flights, with owned human mocap sources.
 - Expandable property hierarchy; animated/selected/search/pinned filters.
@@ -26,7 +32,7 @@ Select an animated object or camera and use **Edit → Save animation to library
 - Multi-key selection and group retiming across layers, Delete and Undo/Redo.
 - Motion Duplicate / Copy / Paste, plus grey source handles showing unused recorded data and Fit source.
 - Keyable lights, colors, visibility, camera and environment settings, paths and motion playback controls.
-- Integrated mocap source time, additive body corrections and synchronized color/depth/pose exports.
+- Integrated mocap source time and additive body corrections.
 
 Projects saved by this build use schema 14. Earlier projects load; application versions before 0.21 cannot open schema-14 projects. Use 0.22 or newer for editable library actions and object opacity, and Save project as to keep a separate copy when needed.
 

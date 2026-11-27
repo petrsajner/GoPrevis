@@ -1,6 +1,15 @@
-# Animation system in GoPrevis 0.22.0
+# GoPrevis 0.22.0 — Animation, workflow and control passes
 
-See [Animation editor](docs/ANIMATION-EDITOR.md) for the property hierarchy, independent XYZ axes, value/speed graphs, interpolation handles and playback-rate workflow. New projects save as schema14; existing grouped animation is preserved on load. The older technical details below document compatible source-motion/path behavior.
+See [Animation editor](docs/ANIMATION-EDITOR.md) for the property hierarchy, independent XYZ axes, value/speed graphs, interpolation handles, Work Area and playback-rate workflow, and [GoPrevis-User-Guide-EN.pdf](docs/GoPrevis-User-Guide-EN.pdf) for the complete 44-page English user guide. New projects save as schema 14; existing grouped animation is preserved on load.
+
+### Additions in 0.22.0 workflow update
+- **Work Area (`WorkAreaData`):** `B`/`N`/`Shift+B`/`Shift+N`, draggable navigator handles, seamless looped playback inside `[Start, End]`, Clips timeline shading, persistence/Undo, and automatic export-range selection.
+- **Control passes & batch export (`ControlPassRenderer`, `Png16BitWriter`):** synchronized **Color**, **Depth** (8-bit RGB8 or true lossless **16-bit grayscale PNG** with **Auto-fit** Near/Far scene measurement), **Normal** (view-space RGB normals), **Mask** (deterministic instance segmentation with `segmentationLegend` in `manifest.json`), **Pose**, plus per-camera selection and **All cameras** batch export.
+- **Object & Bone Parenting (`ObjectParentData`):** `ATTACH / PARENT` inspector for object-to-object and object-to-rig-bone attachments (`InheritRotation`, world-pose preservation, cycle-safe topological evaluation, clean child detach on parent delete, serialized in project and `ShotContent`).
+- **Auto-Save & Crash Recovery (`RecoveryService`):** atomic `.tmp` + move recovery snapshots every 90 s when dirty, cleared on clean save/exit, recovery prompt on launch after unexpected shutdown.
+- **Composition Guides & Orthographic Views:** editor-only `ShowRuleOfThirds` and `ShowSafeFrames` inside the camera aspect gate; `View` menu and `Numpad 7/1/3/5/0` quick axis views.
+- **AI Director extensions:** optional soft limits (`MaxEstimatedUsd`, `MaxRequests`, default `0` = off) in Connection; AI scene plans support `ScenePropertyKeys`, `PropertyKeys` on objects/cameras, and cycle-checked `Parent` attachments.
+- **Architecture & tests:** core services extracted under `scripts/Services/` (`ProjectDocumentStore` with bounded 120-step Undo/Redo, `AssetRuntimeCache` with LRU BVH/PackedScene caching, `AnimationChannelPolicy`, `AnimationBindingCache`, `EditorSelectionState`, `RecoveryService`); Godot integration tests moved to `tests/GodotIntegration/` and excluded from `ExportRelease`; fast pure-.NET unit tests in `tests/GoPrevis.Tests/`.
 
 <img src="assets/goprevis.png" width="120" alt="GoPrevis icon">
 

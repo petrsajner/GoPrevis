@@ -16,7 +16,8 @@ On a path-driven object, the transform channels remain the manual correction lay
 
 - **Dope sheet** shows the parameter hierarchy and its key diamonds.
 - **Graph** shares that hierarchy and displays the selected property curves.
-- **Clips** keeps source-motion sequencing, IN/OUT trimming, overlaps, paths and camera movement spans available.
+- **Clips** keeps source-motion sequencing, IN/OUT trimming, overlaps, paths and camera movement spans available, and also renders schema-14 property keys as compact green diamonds alongside legacy keys.
+- **Work Area (In/Out)** sets an optional sub-range (`B` = In, `N` = Out, `Shift+B`/`Shift+N` or **In/Out** button to toggle, draggable amber `[` / `]` handles on the navigator) for seamless looped playback and partial-shot exports.
 - **Animated only** shows keyed properties; **Selected only** follows the selected scene object. A property's star pins it, and **Pinned** filters to those channels.
 - Search narrows the property list. **Expand** offers all properties, animated properties, or collapse all. Individual object and group arrows work independently.
 - Drag the horizontal divider to give the animation workspace more room. Its toolbar adapts to the window width.
@@ -56,6 +57,8 @@ The slim time navigator is an overview of the complete shot. Its highlighted win
 | Shift+; | Toggle the full shot range. |
 | Home / End | Go to the first / last shot frame. |
 | F / Shift+F | Fit shot / fit selected keys. |
+| B / N | Set Work Area In / Out at the playhead. |
+| Shift+B / Shift+N | Toggle Work Area on or off. |
 
 The hierarchy still scrolls vertically to reach more properties. Numeric text fields keep normal text-entry shortcuts; panning and property shortcuts do not intercept typing.
 
