@@ -1,18 +1,22 @@
-# GoPrevis 0.19.1 Alpha - Fast 3D previs for AI video
+# GoPrevis 0.22.0 Alpha - Fast 3D previs for AI video
 
-Development build **0.22.0** adds a shared timeline time window and navigator, **Work Area (In/Out)** looping and partial export, independent time/value zoom, Space-drag panning, After Effects property shortcuts, editable user animation actions, **Object & Bone Parenting**, **Auto-save & crash recovery**, **Rule of thirds / Safe frames** guides, quick orthographic views (`Numpad 7/1/3/5/0`), **Normal / Mask / 16-bit Depth / Auto-fit Depth / All-cameras** export, and optional **AI Director soft budget limits**. Independent XYZ curves, grouped key dragging and motion clip Duplicate / Copy / Paste remain available. See the [animation editor guide](docs/ANIMATION-EDITOR.md) and the updated [English PDF manual](docs/GoPrevis-User-Guide-EN.pdf). The download links below refer to the published release.
+**GoPrevis 0.22.0 Alpha** introduces a full property-curve animation editor (**Dope sheet + Value & Speed Graph + Clips**), shared timeline time window & navigator, **Work Area (In/Out)** looping and partial export, After Effects property shortcuts, reusable editable actions (**My animations**), **Object & Bone Parenting**, **Auto-save & crash recovery**, **Rule of thirds / Safe frames** guides, quick orthographic views (`Numpad 7/1/3/5/0`), **Normal / Instance Mask / 16-bit Depth / Auto-fit Depth / All-cameras** export, and optional **AI Director soft budget limits**. See the [release notes](docs/releases/0.22.0.md), [animation editor guide](docs/ANIMATION-EDITOR.md) and the updated [44-page English PDF manual](docs/GoPrevis-User-Guide-EN.pdf).
 
 **Alpha release - under active development.** Features and workflows are still evolving. Feedback is welcome and will help shape the next versions.
 
-**[Download Windows x64](https://github.com/petrsajner/GoPrevis/releases/download/v0.19.1-alpha/GoPrevis-0.19.1-Windows.zip)** · [English PDF manual](docs/GoPrevis-User-Guide-EN.pdf) · [Watch the street flyover](https://github.com/petrsajner/GoPrevis/releases/download/v0.19.1-alpha/GoPrevis-Street-Flyover.mp4) · [All releases](https://github.com/petrsajner/GoPrevis/releases)
+**[Download Windows x64 (`0.22.0`)](https://github.com/petrsajner/GoPrevis/releases/download/v0.22.0-alpha/GoPrevis-0.22.0-Windows.zip)** · [English PDF manual](docs/GoPrevis-User-Guide-EN.pdf) · [Release notes](docs/releases/0.22.0.md) · [All releases](https://github.com/petrsajner/GoPrevis/releases)
 
 **Build the scene, direct the action and frame the shot.** GoPrevis is a simple, straightforward tool for quickly turning a shot idea into an editable 3D scene and a moving camera view.
 
-Its main purpose is to create **3D guide videos for AI video generation tools**. Plan the composition, spatial relationships, character movement and camera timing, then export guidance that communicates the shot you want to generate.
+Its main purpose is to create **3D guide videos for AI video generation tools**. Plan the composition, spatial relationships, character movement and camera timing, then export synchronized control passes that communicate the shot you want to generate.
 
-![GoPrevis scene editor showing a street scene and the camera flight path](docs/images/goprevis-scene.png)
+![GoPrevis 0.22.0 — 5 Synchronized AI Video Control Passes](docs/images/goprevis-022-passes.png)
 
-*The supplied 15-second street example: traffic, pedestrians, dogs, shops and a camera flight across the road. Objects, animation and camera paths remain editable.*
+*Five synchronized passes rendered from the same frame of `city-street-15s.goprevis`: Color, lossless 16-bit Depth (Auto-fit), view-space Normal, deterministic Instance Mask (with JSON legend) and Pose.*
+
+![GoPrevis 0.22.0 Value Graph, Overview Time Navigator, Work Area and Composition Guides](docs/images/goprevis-022-animation-graph.png)
+
+*Independent property curves in Value/Speed Graph, shared time navigator with amber Work Area In/Out loop handles, and editor-only Rule of thirds / Safe frames guides.*
 
 ## Build and animate your scene
 

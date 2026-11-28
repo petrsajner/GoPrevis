@@ -17,6 +17,7 @@ public partial class GoPrevisApp
         else if (args.Contains("--property-animation-test")) _ = RunPropertyAnimationChecksAndQuit();
         else if (args.Contains("--credential-isolation-test")) _ = RunCredentialIsolationChecksAndQuit();
         else if (args.Contains("--vividia-link-test")) _ = RunVividiaLinkChecksAndQuit();
+        else if (args.Contains("--release-022-media")) _ = RunRelease022MediaAndQuit();
         else if (args.Contains("--release-media-test")) _ = RunReleaseMediaAndQuit();
         else if (args.Contains("--library-ui-test")) OpenLibraryQa();
         else if (args.Contains("--prepare-library-content-test")) _ = RunContentExpansionChecksAndQuit(true);
