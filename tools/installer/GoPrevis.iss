@@ -46,6 +46,7 @@ Source: "{#ExportDir}\GoPrevis.pck"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#ExportDir}\data_GoPrevis_windows_x86_64\*"; DestDir: "{app}\data_GoPrevis_windows_x86_64"; Excludes: "*.pdb"; Flags: ignoreversion recursesubdirs
 Source: "{#ExportDir}\tools\ffmpeg\*"; DestDir: "{app}\tools\ffmpeg"; Flags: ignoreversion recursesubdirs
 Source: "{#ExportDir}\tools\blender\goprevis_to_blend.py"; DestDir: "{app}\tools\blender"; Flags: ignoreversion
+Source: "{#ExportDir}\tools\runtime-setup\GoPrevis-Python-Setup.exe"; DestDir: "{app}\tools\runtime-setup"; Flags: ignoreversion nocompression
 Source: "{#ExportDir}\assets\goprevis.ico"; DestDir: "{app}\assets"; Flags: ignoreversion
 Source: "{#ExportDir}\assets\goprevis.png"; DestDir: "{app}\assets"; Flags: ignoreversion
 Source: "{#ExportDir}\catalog\*.json"; DestDir: "{app}\catalog"; Flags: ignoreversion
@@ -84,6 +85,8 @@ Filename: "{app}\GoPrevis.exe"; WorkingDir: "{app}"; Description: "Launch GoPrev
 
 [Code]
 #include "McpCommand.iss"
+#include "PythonEnvironment.iss"
+#include "PythonPage.iss"
 
 procedure OfferDefault(const Extension, ProgId: String);
 var
@@ -109,12 +112,14 @@ begin
     RegisterMcpDirectory;
     OfferDefault('.goprevis', 'GoPrevis.Project');
     OfferDefault('.goprevispack', 'GoPrevis.Archive');
+    RunSelectedPythonSetup;
   end;
   if CurStep = ssDone then FinishMcpCommands;
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
+  CheckPythonChoice;
   Result := PrepareMcpCommands;
 end;
 
@@ -126,6 +131,7 @@ end;
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usUninstall then begin
+    RemoveManagedPython;
     RetireInstalledMcpCommands;
     RemoveOwnedMcpDirectory;
     ReleaseDefault('.goprevis', 'GoPrevis.Project');

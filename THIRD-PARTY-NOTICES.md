@@ -1,5 +1,7 @@
 # Third-party notices
 
+The optional Windows Python environment uses CPython from the Python Software Foundation, NumPy and Pillow. The private distribution includes original notices in `tools/python/licenses` and the dependency notices shipped in the wheels. The source checkout pins the artifacts in `tools/python-runtime/runtime.json`. [CPython](https://www.python.org/) · [NumPy](https://numpy.org/) · [Pillow](https://python-pillow.org/)
+
 GoPrevis uses Godot Engine 4.7.2 under the MIT licence. Engine and bundled third-party notices are included in `LICENSES/GODOT-LICENSE.txt` and `LICENSES/GODOT-COPYRIGHT.txt`.
 
 Official source: https://github.com/godotengine/godot/tree/4.7.2-stable

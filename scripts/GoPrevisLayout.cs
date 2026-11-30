@@ -19,6 +19,7 @@ public partial class GoPrevisApp
     SubViewportContainer _layoutCameraPreview=null!;
     Button _finishPathButton=null!;
     Control _layoutHeader=null!,_layoutTimelinePane=null!;
+    PythonEnvironmentDialog? _pythonEnvironmentDialog;
     int _layoutBreakpoint=-1;
 
     void BuildResponsiveUi()
@@ -35,6 +36,17 @@ public partial class GoPrevisApp
         editMenu.GetPopup().IdPressed+=id=>{if(IsBusy)return;switch(id){case 0:Undo();break;case 1:Redo();break;case 2:DuplicateSelected();break;case 3:DeleteSelected();break;}};
         ConfigureTimelineEditMenu(editMenu.GetPopup());
         ConfigureMcpMenu(editMenu.GetPopup());
+        editMenu.GetPopup().AddItem("Python environment…",952);
+        editMenu.GetPopup().IdPressed+=id=>
+        {
+            if(id!=952 || IsBusy)return;
+            if(_pythonEnvironmentDialog==null)
+            {
+                _pythonEnvironmentDialog=new PythonEnvironmentDialog();
+                AddChild(_pythonEnvironmentDialog);
+            }
+            _pythonEnvironmentDialog.Open();
+        };
         filePopup.AddSeparator();
         filePopup.AddItem("Export scene archive…", 12);
         filePopup.IdPressed += id => { if (id == 12 && !IsBusy) ExportSceneArchive(); };

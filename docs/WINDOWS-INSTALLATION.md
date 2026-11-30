@@ -1,10 +1,26 @@
 # Installing GoPrevis on Windows
 
-1. Open **GoPrevis-0.27.0-Windows-x64-Setup.exe** on 64-bit Windows.
-2. Use the suggested installation folder, or choose a different folder in the installer. Select **Create a desktop shortcut** if you want one.
+1. Open **GoPrevis-0.28.0-Windows-x64-Setup.exe** on 64-bit Windows.
+2. Use the suggested installation folder, or choose a different folder in the installer. Review the **Python environment** page. On a new workstation, keep the environment selected to install Python, NumPy and Pillow. Select **Create a desktop shortcut** if you want one.
 3. Select **Install**, then **Launch GoPrevis**. Next time, open **GoPrevis** from the Windows Start menu.
 
 Setup installs GoPrevis for your Windows account. It includes the Godot and .NET runtimes, FFmpeg, the MCP helper, the English PDF guide and example scenes. The default executable is `%LOCALAPPDATA%\Programs\GoPrevis\GoPrevis.exe`.
+
+## Python environment
+
+GoPrevis includes its own base Python and the wheels for NumPy and Pillow in an offline maintenance installer. During installation it creates a standard Python virtual environment (`venv`) at the chosen destination. Setup checks that the environment can perform a NumPy calculation and process a PNG with Pillow.
+
+If you skipped this component or it needs repair, open **Edit → Python environment…** in GoPrevis. Check the status and use the install or repair button. The same maintenance installer is available under `tools\runtime-setup` in the program folder. Use the environment dialog again after moving a portable copy to a different folder.
+
+To run a script for modeling or texture preparation, copy the interpreter path from this dialog. For example, in PowerShell with the default installation:
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\GoPrevis\tools\python\venv\Scripts\python.exe" -E -s "C:\Projects\Scene\make_assets.py"
+```
+
+The flags ignore inherited Python environment variables and user-wide packages while allowing imports beside your script. No separate Python install, environment activation or package download is needed on the workstation. Keep your scripts, models, textures and outputs in your project directories. GoPrevis can recreate its managed environment during repair. An external agent can request the interpreter path with the local MCP tool `get_python_environment`. Blender is a separate installation for native `.blend` export.
+
+For unattended workstation setup, pass `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /PYTHONRUNTIME=yes` to the Windows installer. Use `/PYTHONRUNTIME=no` to defer the environment. The offline component installer is included in either case.
 
 ## Open a scene
 
@@ -49,4 +65,4 @@ To remove the application, open **Settings → Apps → Installed apps**, find *
 
 ## Build the installer from source
 
-Run `.\build.ps1 -Test` to export the application. With Inno Setup 6.3 or newer installed on the build machine, run `.\build-installer.ps1` from the source checkout. The installer and its SHA-256 checksum appear in **build**. If ISCC is installed in a custom folder, pass its full path using `-Compiler`.
+Run `.\build.ps1 -Test` to export the application. On the build machine, run `.\build-installer.ps1` with Inno Setup and Python available. The packaging step fetches the locked CPython distribution and wheels, checks their hashes and builds the offline component installer. Subsequent builds can use the local download cache. The Windows installer and its SHA-256 checksum appear in **build**. If ISCC is installed in a custom folder, pass its full path using `-Compiler`.

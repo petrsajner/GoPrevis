@@ -12,7 +12,7 @@ internal static class ProgramKnowledge
     internal const string Instructions =
         "Use get_program_guide for GoPrevis capabilities, editing workflows, and the topic index. " +
         "Search or read the English manual with search_program_help and read_program_help. " +
-        "Knowledge and tool discovery work before the editor starts. " +
+        "Knowledge and tool discovery work before the editor starts. For local Python asset scripts, call get_python_environment for GoPrevis's checked virtual environment and interpreter path. " +
         "Before editing, read get_scene for object IDs and the current revision. Inspect get_properties for exact channels. " +
         "For scene extensions scout top and reverse views with inspect_view. Read inspect_object for mesh paths, dimensions and source materials. Use copy_geometry to repeat details, extrude_profile for a planar outline or create_mesh for a custom 3D surface. " +
         "Prefer native travel paths for characters and native orbit/follow/path controls for cameras. " +
@@ -44,6 +44,7 @@ internal static class ProgramKnowledge
                 ["annotations"] = new JsonObject { ["readOnlyHint"] = true, ["openWorldHint"] = false }
             });
         Add("get_program_guide", "Read the offline GoPrevis guide index, machine-readable tool and editing capabilities, and recommended workflows.", new());
+        Add("get_python_environment", "Check the private Python virtual environment belonging to this GoPrevis MCP installation. Returns the verified interpreter path and NumPy/Pillow versions. Works with the editor closed.", new());
         Add("search_program_help", "Search manual chapters, animation workflows, agent recipes, archives and connection help. Returns ranked excerpts and topic IDs; does not start GoPrevis.",
             new() { ["query"] = new JsonObject { ["type"] = "string", ["minLength"] = 1, ["maxLength"] = 256 },
                 ["limit"] = Integer(1, 25, 8) }, "query");
@@ -55,6 +56,15 @@ internal static class ProgramKnowledge
 
     static JsonObject Integer(int min, int max, int initial) =>
         new() { ["type"] = "integer", ["minimum"] = min, ["maximum"] = max, ["default"] = initial };
+
+    internal static async Task<JsonNode> PythonEnvironmentAsync(JsonElement parameters, CancellationToken cancel)
+    {
+        if (parameters.TryGetProperty("arguments", out var args) && args.EnumerateObject().Any())
+            return ToolResult("get_python_environment takes no arguments.", true);
+        string appDirectory = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", ".."));
+        var environment = await GoPrevisPython.CheckAsync(appDirectory, cancel).ConfigureAwait(false);
+        return ToolResult(JsonSerializer.Serialize(environment, WireJson), false);
+    }
 
     internal static bool TryCall(JsonElement parameters, out JsonNode result)
     {
@@ -116,7 +126,7 @@ internal static class ProgramKnowledge
                 fields = form["properties"]!.AsObject().Select(field => field.Key)
             }),
             exampleBatches = ExampleBatches(Topics.Value["agent/recipes"].Body),
-            offlineTools = new[] { "get_program_guide", "search_program_help", "read_program_help" },
+            offlineTools = new[] { "get_program_guide", "search_program_help", "read_program_help", "get_python_environment" },
             editorWorkflows = new[] {
                 new { topic = "manual/poses", workflow = "Interactive IK, move and rotate joints, save named static poses" },
                 new { topic = "current/animation-editor", workflow = "Edit value/speed graphs, trim source clips, reuse named editable actions" },

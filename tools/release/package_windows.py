@@ -3,14 +3,15 @@ from pathlib import Path
 import argparse
 import hashlib
 import json
+import os
 import subprocess
 import zipfile
 
 REPO = Path(__file__).resolve().parents[2]
-SOURCE = REPO / 'build/GoPrevis-0.27.0-Windows'
+SOURCE = REPO / 'build/GoPrevis-0.28.0-Windows'
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--public', action='store_true', help='Ship user documentation and runtime files without development reports or debug symbols.')
-parser.add_argument('--output', type=Path, default=REPO / 'build/GoPrevis-0.27.0-Windows.zip')
+parser.add_argument('--output', type=Path, default=REPO / 'build/GoPrevis-0.28.0-Windows.zip')
 args = parser.parse_args()
 TARGET = args.output.resolve()
 TARGET.parent.mkdir(parents=True, exist_ok=True)
@@ -18,7 +19,11 @@ TARGET.parent.mkdir(parents=True, exist_ok=True)
 
 def include(path):
     rel = path.relative_to(SOURCE)
+    # A venv records its absolute base path. Distribute the offline installer
+    # and let it build the environment in the recipient's chosen folder.
     if rel.parts[0] == 'output' or '__pycache__' in rel.parts:
+        return False
+    if rel.parts[:2] in {('tools', 'python'), ('tools', '~goprevis-python.previous')}:
         return False
     if len(rel.parts) > 1 and rel.parts[:2] == ('docs', 'manual'):
         return False
@@ -42,7 +47,13 @@ required = ['GoPrevis.exe', 'GoPrevis.pck', 'GoPrevis-User-Guide-EN.pdf',
             'docs/GoPrevis-User-Guide-EN.pdf', 'examples/city-street-15s.goprevis',
             'examples/car-chase.goprevis', 'examples/lights.goprevis', 'tools/ffmpeg/ffmpeg.exe',
             'tools/mcp/GoPrevis.Mcp.exe', 'tools/blender/goprevis_to_blend.py', 'docs/ANIMATED-3D-EXPORT.md',
-            'docs/MCP.md', 'docs/SCENE-ARCHIVE.md', 'docs/WINDOWS-INSTALLATION.md']
+            'docs/MCP.md', 'docs/SCENE-ARCHIVE.md', 'docs/WINDOWS-INSTALLATION.md',
+            'tools/runtime-setup/GoPrevis-Python-Setup.exe']
+maintenance = SOURCE / 'tools/runtime-setup/GoPrevis-Python-Setup.exe'
+if not maintenance.is_file() and (SOURCE / 'GoPrevis.exe').is_file() and os.name == 'nt':
+    subprocess.run(['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+                    str(REPO / 'build-installer.ps1'), '-RuntimeOnly', '-ExportDir', str(SOURCE)],
+                   cwd=REPO, check=True)
 for name in required:
     assert (SOURCE / name).is_file(), name
 files = sorted(p for p in SOURCE.rglob('*') if p.is_file() and include(p))
@@ -51,9 +62,9 @@ with zipfile.ZipFile(TARGET, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as arch
         archive.write(path, SOURCE.name + '/' + path.relative_to(SOURCE).as_posix())
     if args.public:
         identity = {
-            'product': 'GoPrevis', 'version': '0.27.0', 'platform': 'Windows x64',
+            'product': 'GoPrevis', 'version': '0.28.0', 'platform': 'Windows x64',
             'releaseChannel': 'alpha', 'developmentStatus': 'under active development',
-            'releaseTag': 'v0.27.0-alpha',
+            'releaseTag': 'v0.28.0-alpha',
             'repository': 'https://github.com/petrsajner/GoPrevis',
             'sourceRevision': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=REPO, text=True).strip(),
             'applicationCodeRevision': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=REPO, text=True).strip(),
@@ -67,7 +78,7 @@ with zipfile.ZipFile(TARGET) as archive:
     for name in required:
         assert SOURCE.name + '/' + name in names
     assert not any('/output/' in name or 'kocka a mys' in name for name in names)
-report = {'version': '0.27.0', 'file': TARGET.name, 'files': len(names),
+report = {'version': '0.28.0', 'file': TARGET.name, 'files': len(names),
           'bytes': TARGET.stat().st_size, 'sha256': sha256(TARGET),
           'zipCrc': 'passed', 'publicDistribution': args.public, 'published': False}
 (TARGET.with_suffix('.zip.json')).write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')

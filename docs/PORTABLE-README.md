@@ -1,4 +1,6 @@
-# GoPrevis 0.27.0 Alpha
+# GoPrevis 0.28.0 Alpha
+
+After extracting the ZIP, use **Edit → Python environment…** to install the included private Python, NumPy and Pillow when you need external modeling or texture scripts. The environment is created at the current location. If you move the portable folder later, run the environment check and repair it there. [Python environment](docs/WINDOWS-INSTALLATION.md#python-environment)
 
 AI Director and local MCP clients can inspect a scene from a temporary camera, examine imported mesh parts and materials, copy modeled details, extrude new profiles and build custom triangle meshes for scenery. Use **Edit current scene** in AI Director to extend an existing set.
 

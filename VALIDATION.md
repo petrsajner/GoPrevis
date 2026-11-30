@@ -1,3 +1,11 @@
+# GoPrevis 0.28.0 Alpha
+
+The Windows Python component was exercised on Windows x64 using an isolated installation directory, a PATH limited to Windows System32, conflicting Python environment variables and an unavailable package index. It created a standard venv from its own CPython 3.14.10 base, loaded NumPy 2.5.5 and Pillow 13.0.0 from that venv and passed the OpenBLAS linear algebra and PNG roundtrip checks. Native dependency inspection found the loaded libraries in Windows or in the private distribution. The existing editor smoke suite passed.
+
+The editor's **Edit → Python environment…** dialog and the installed-layout MCP helper report the checked executable and package versions. Provider or model access is not involved. The fixed probe runs with its own closed standard input so it also completes when an MCP host waits on the server's stdio connection.
+
+The Inno Setup lifecycle check exercised default installation, a remembered opt-out, later installation using the retained offline component, upgrade of a healthy environment, repair after removal of a compiled NumPy module and uninstall. It used a Unicode path containing spaces. The full wizard was checked for the visible component status, version line and install/skip controls.
+
 # GoPrevis 0.27.0 Alpha
 
 Verified on Windows x64 with Godot 4.7.2 .NET. Via its published stdio executable, an MCP client opened a copy of the 151-object palace shot, turned its inspection camera around, rendered a floor plan clipped at 2.2 m, and selected the western marble pilaster inside the imported portal. A batch copied the pilaster, built and animated an arched door panel using the existing door's walnut finish, and built a faceted ornamental mesh from local vertices. The editor rejected a crossed outline without changing the document. The client exercised grouped Undo, removal, shot duration, FPS and resolution, saved a new archive and reopened it. The reopened project retained the working camera, materials and the panel rotation of 72 degrees at two seconds. The source archive's SHA-256 was unchanged.

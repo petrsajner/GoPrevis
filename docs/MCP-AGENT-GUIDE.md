@@ -4,6 +4,8 @@ Start with `get_program_guide` for the topic index, capability map and current e
 
 ## Choose your workflow
 
+For external asset-generation scripts that use NumPy or Pillow, call `get_python_environment` to find the interpreter for this installation. Pass the full interpreter path and the arguments `-E -s <script-path>` to your client's local process runner. A fresh Windows Setup can create this environment entirely offline. The geometry and inspection operations below run natively inside GoPrevis.
+
 For version-specific behavior, check **current/connection**, **current/installation**, **current/archive** and **current/animation-editor**. For scene construction and film terminology, the **manual/** chapters cover the complete editor workflow. **agent/recipes** is this walkthrough. The tool descriptions and input schemas returned by **tools/list** specify the commands accepted by this installed server. They include project files, inspection, compatible library searches, batched animation editing and camera previews. Manual chapters also cover interactive features such as painting a pose with IK, AI Director and rendering a full MP4 or control-pass sequence. For a task that needs an editor-only operation, identify its actual menu or control from the corresponding topic.
 
 ## Read the scene before editing

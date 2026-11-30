@@ -6,7 +6,7 @@ from pathlib import Path
 from check_client import Client
 
 
-def check(helper):
+def check(helper, python_status=None):
     root = Path(__file__).resolve().parents[2]
     manual = ET.parse(root / "docs/manual/guide.xml").getroot()
     # An explicit, unavailable target makes accidental live-editor dependency observable.
@@ -21,6 +21,18 @@ def check(helper):
         topics = {topic["id"]: topic for topic in guide["topics"]}
         resources = {r["uri"] for r in client.request("resources/list")["result"]["resources"]}
         assert resources == {topic["uri"] for topic in topics.values()}
+        if python_status:
+            environment = client.data("get_python_environment")
+            expected = Path(helper).resolve().parents[2] / "tools/python/venv/Scripts/python.exe"
+            assert environment["status"] == python_status, environment
+            assert Path(environment["expectedExecutable"]) == expected
+            if python_status == "ready":
+                assert environment["ready"] and Path(environment["executable"]) == expected
+                assert all(environment[key] for key in ("python", "numpy", "pillow"))
+            else:
+                assert not environment["ready"] and environment["executable"] is None
+            assert client.call("get_python_environment", {"script": "unexpected"}, fail=True)
+            print("MCP_OFFLINE_PYTHON_OK", python_status)
         assert {tool["name"] for tool in guide["liveTools"]} == set(tools) - set(guide["offlineTools"])
         assert guide["coordinates"]["cameraForward"] == "-Z"
         plain = lambda text: re.sub(r"\s+", " ", text).strip()
@@ -75,4 +87,6 @@ def check(helper):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("helper")
-    check(parser.parse_args().helper)
+    parser.add_argument("--python-status", choices=["missing", "needs_repair", "ready", "unsupported"])
+    args = parser.parse_args()
+    check(args.helper, args.python_status)

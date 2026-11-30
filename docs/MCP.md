@@ -29,6 +29,8 @@ Reload the client’s MCP configuration or restart that client after initial set
 
 ## Work with the editor closed
 
+Call **get_python_environment** to check the private Python installation beside the registered GoPrevis helper. If it is ready, use the reported venv interpreter path for local modeling or image-preparation scripts in a client with permission to run local processes. If it needs installation or repair, open **Edit → Python environment…** in GoPrevis.
+
 - **get_program_guide** returns a topic index, machine-readable tool and operation names, and the recommended scene workflow.
 - **search_program_help** finds relevant passages. **read_program_help** reads a topic in pages. The same material is available through standard MCP resources.
 - Sources include all 22 chapters of the published English manual, the animation editor guide, scene archives, installation, client setup and the agent workflows. The current references describe changes since the PDF edition.
