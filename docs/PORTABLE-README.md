@@ -1,10 +1,12 @@
-# GoPrevis 0.24.0 Alpha
+# GoPrevis 0.25.0 Alpha
 
 This is an alpha development build. Extract the complete archive and launch **GoPrevis.exe**. Keep the executable, PCK, runtime directory and tools together. Godot and the .NET SDK do not need to be installed.
 
 The Windows setup executable installs GoPrevis with a Start menu shortcut. **File → Export scene archive…** saves an editable project and its assets in a single `.goprevispack` file. A registered MCP client can read the included program guide, start GoPrevis, open and save a project, edit the live scene and render camera previews. Control access in **Edit → Allow local AI agents (MCP)**. See the [installation guide](docs/WINDOWS-INSTALLATION.md), [archive format](docs/SCENE-ARCHIVE.md) and [MCP setup](docs/MCP.md).
 
 ## Try the animation system
+
+To move a complete shot to Blender, choose **File → Export animated 3D scene → Blender scene (.blend)…**. Choose **Binary glTF (.glb)…** for a standalone interchange file. [Export guide](docs/ANIMATED-3D-EXPORT.md)
 
 Open **examples/Animated properties.goprevis**, press Space, and select **Property box**. In the animation workspace, expand Transform / Position and select X or Y. Switch between **Dope sheet** and **Graph**, then choose **Value graph** or **Speed graph**. The axes have independent key times; rotation keeps full authored turns.
 

@@ -16,7 +16,8 @@ $required = @(
     'data_GoPrevis_windows_x86_64\GoPrevis.dll', 'data_GoPrevis_windows_x86_64\hostfxr.dll',
     'data_GoPrevis_windows_x86_64\coreclr.dll', 'tools\ffmpeg\ffmpeg.exe', 'tools\mcp\GoPrevis.Mcp.exe',
     'docs\ANIMATION-EDITOR.md', 'docs\MCP.md', 'docs\SCENE-ARCHIVE.md', 'docs\WINDOWS-INSTALLATION.md',
-    'examples\city-street-15s.goprevis', 'LICENSES\GODOT-LICENSE.txt'
+    'examples\city-street-15s.goprevis', 'LICENSES\GODOT-LICENSE.txt',
+    'tools\blender\goprevis_to_blend.py', 'docs\ANIMATED-3D-EXPORT.md'
 )
 foreach ($name in $required) {
     if (!(Test-Path -LiteralPath (Join-Path $export $name) -PathType Leaf)) {

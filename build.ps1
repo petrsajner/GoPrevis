@@ -18,7 +18,7 @@ if ($Test) {
     & $previsGodot --headless --path $PSScriptRoot -- --smoke-test
     if ($LASTEXITCODE -ne 0) { throw 'Headless smoke checks failed.' }
 }
-$previsOutput = Join-Path $PSScriptRoot 'build\GoPrevis-0.24.0-Windows'
+$previsOutput = Join-Path $PSScriptRoot 'build\GoPrevis-0.25.0-Windows'
 New-Item -ItemType Directory -Path $previsOutput -Force | Out-Null
 New-Item -ItemType Directory -Path (Join-Path $PSScriptRoot 'output') -Force | Out-Null
 $previsLog = Join-Path $PSScriptRoot 'output\export.log'
@@ -31,6 +31,10 @@ $previsDocs = Join-Path $previsOutput 'docs'
 New-Item -ItemType Directory -Path $previsDocs -Force | Out-Null
 Copy-Item -LiteralPath 'docs\GoPrevis-User-Guide-EN.pdf', 'docs\ANIMATION-EDITOR.md' -Destination $previsDocs -Force
 Copy-Item -LiteralPath 'docs\MCP.md', 'docs\MCP-AGENT-GUIDE.md', 'docs\SCENE-ARCHIVE.md', 'docs\WINDOWS-INSTALLATION.md' -Destination $previsDocs -Force
+Copy-Item -LiteralPath 'docs\ANIMATED-3D-EXPORT.md' -Destination $previsDocs -Force
+$blenderTools = Join-Path $previsOutput 'tools\blender'
+New-Item -ItemType Directory -Force -Path $blenderTools | Out-Null
+Copy-Item -LiteralPath 'tools\blender\goprevis_to_blend.py' -Destination $blenderTools -Force
 Copy-Item -LiteralPath 'docs\images' -Destination $previsDocs -Recurse -Force
 Copy-Item -LiteralPath 'examples' -Destination $previsOutput -Recurse -Force
 $previsBrandAssets=Join-Path $previsOutput 'assets'

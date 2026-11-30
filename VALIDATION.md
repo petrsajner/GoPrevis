@@ -1,3 +1,11 @@
+# GoPrevis 0.25.0 Alpha
+
+Verified on Windows x64 with Godot 4.7.2 .NET and Blender 4.5.17 LTS. Native Blender export calls a local Blender installation. GLB and single-file JSON glTF exports are generated directly by GoPrevis.
+
+The release editor exported the 18.5-second palace entrance shot in all three formats through its MCP tools. The actual delivered Blender project reopened with camera F active, 444 playback frames at 24 fps, 1024 × 576 resolution, six cameras, and all five imported images packed. An external Blender check matched the active camera's position, direction and field of view on every frame against the independent GoPrevis camera samples from the video render. The maximum position difference was zero, the direction-vector difference was below 0.000001, and horizontal field-of-view error was below 0.000003 degrees. The starting camera frame was rendered in Blender and inspected for the open leaves, bare marble at the entrance, runner and throne end of the hall.
+
+Twelve native integration checks covered the file menu, embedded JSON glTF data, animated camera and object motion, playhead/document restoration, cancellation and preservation of an existing file, and export/reimport of a mocap actor and native fox. Independent Blender comparisons of deformed vertices at five sample times measured less than 0.000001 m error for each character. Additional checks covered animated lenses, material color and opacity, and an unlit textured material. The palace GLB passed the Khronos glTF Validator without errors or warnings. The humanoid/animal validation model passed with two non-root skinned-mesh advisories. The Windows build passed the smoke suite. See the [animated export guide](docs/ANIMATED-3D-EXPORT.md) and reproducible Blender checks under `tests/blender`.
+
 # GoPrevis 0.24.0 Alpha
 
 Verified on Windows x64 on 2026-11-30. The exported editor passed its smoke checks and compiled with zero warnings and errors. The MCP stdio executable advertises its schemas and renders the English program guide from embedded sources. Tests recovered all 22 published manual chapters and five current reference topics without launching an editor. The example edit batches match the live tool schemas.

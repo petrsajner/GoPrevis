@@ -42,6 +42,7 @@ Source: "{#ExportDir}\GoPrevis.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#ExportDir}\GoPrevis.pck"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#ExportDir}\data_GoPrevis_windows_x86_64\*"; DestDir: "{app}\data_GoPrevis_windows_x86_64"; Excludes: "*.pdb"; Flags: ignoreversion recursesubdirs
 Source: "{#ExportDir}\tools\ffmpeg\*"; DestDir: "{app}\tools\ffmpeg"; Flags: ignoreversion recursesubdirs
+Source: "{#ExportDir}\tools\blender\goprevis_to_blend.py"; DestDir: "{app}\tools\blender"; Flags: ignoreversion
 Source: "{#ExportDir}\tools\mcp\GoPrevis.Mcp.exe"; DestDir: "{app}\tools\mcp"; Flags: ignoreversion; AfterInstall: InstallMcpCommand
 Source: "{#ExportDir}\assets\goprevis.ico"; DestDir: "{app}\assets"; Flags: ignoreversion
 Source: "{#ExportDir}\assets\goprevis.png"; DestDir: "{app}\assets"; Flags: ignoreversion

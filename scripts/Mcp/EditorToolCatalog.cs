@@ -81,6 +81,9 @@ internal static class EditorToolCatalog
         Add("select_item","Select an object or camera in the editor. Selecting a camera also makes it active.",Fields("id",("id",Text())),false);
         Add("set_playhead","Stop playback and move the editor playhead to time in seconds.",Fields("time",("time",Number())),false);
         Add("undo_edit","Undo the latest MCP batch if it is still the most recent edit. Pass its returned revision.",Fields("expectedRevision",("expectedRevision",Text())),false);
+        Add("export_animated_scene","Export the full evaluated shot from the live project. Choose an unused absolute local filename ending in .glb, .gltf or .blend. The .blend format requires Blender on the editor machine. Returns a jobId; poll get_scene_export_status until completed or failed.",Fields("expectedRevision path",("expectedRevision",Text()),("path",Text())),false);
+        Add("get_scene_export_status","Read progress and the result of the last animated 3D export in this editor.",Fields("jobId",("jobId",Text())),true);
+        Add("cancel_scene_export","Cancel an active animated scene export. Query its status to confirm cancellation.",Fields("jobId",("jobId",Text())),false);
         return new JsonObject {["tools"]=tools};
     }
 }

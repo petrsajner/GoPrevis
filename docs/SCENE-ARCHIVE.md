@@ -10,6 +10,8 @@ Keep the referenced source files available during export. A missing file stops t
 
 ## Open in another program
 
+For the full evaluated **animation**, use **File → Export animated 3D scene** and select Blender, GLB or glTF. [Animated scene export](ANIMATED-3D-EXPORT.md)
+
 Open the archive with a ZIP tool, or give a copy the extension `.zip`. Extract **scene.glb** and import it into a program that reads glTF 2.0, such as Blender. The GLB captures visible geometry, materials, posed meshes and the shot cameras at the time of export. World coordinates use metres and Y up. Camera backgrounds are viewport references and are available separately in the archive.
 
 For the animated shot, open **project.goprevis** with its adjacent **assets** directory in GoPrevis. This document preserves the timeline, animation controls, object hierarchy, camera movement and project settings. Applications implementing their own timeline importer can read the JSON and the associated GLB/BVH files. The interchange GLB is a single time sample.

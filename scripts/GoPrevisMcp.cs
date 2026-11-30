@@ -133,16 +133,19 @@ public partial class GoPrevisApp
             else if (method == "tools/call")
             {
                 string name=parameters.GetProperty("name").GetString() ?? "";
+                var args=parameters.TryGetProperty("arguments",out var input)
+                    ? JsonNode.Parse(input.GetRawText()) as JsonObject ?? throw new ArgumentException("Expected an arguments object.")
+                    : new JsonObject();
+                if(name is "get_scene_export_status" or "cancel_scene_export")
+                    return McpAnimatedExportStatus(args,name=="cancel_scene_export");
                 bool reading=name is "get_scene" or "get_properties" or "search_library";
                 if (IsBusy || _projectTransitionActive || !reading && (_numericGesture || _rightDown || _middleDown ||
                     Input.IsMouseButtonPressed(MouseButton.Left) || GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit ||
                     Descendants(this).OfType<Window>().Any(w => w.Visible)))
                     throw new InvalidOperationException("The editor is busy or has an active input field or dialog. Finish the interaction and retry.");
-                JsonObject args=parameters.TryGetProperty("arguments",out var input)
-                    ? JsonNode.Parse(input.GetRawText()) as JsonObject ?? throw new ArgumentException("Expected an arguments object.")
-                    : new JsonObject();
                 result = name switch
                 {
+                    "export_animated_scene" => McpStartAnimatedExport(args),
                     "open_project" => McpOpenProject(args),
                     "save_project" => McpSaveProject(args, false),
                     "save_project_as" => McpSaveProject(args, true),

@@ -12,7 +12,8 @@ public partial class GoPrevisApp
     bool TryRunTestArguments()
     {
         var args = OS.GetCmdlineUserArgs();
-        if (args.Contains("--scene-archive-test")) _ = RunSceneArchiveChecksAndQuit();
+        if (args.Contains("--animated-scene-export-test")) _ = RunAnimatedExportChecksAndQuit();
+        else if (args.Contains("--scene-archive-test")) _ = RunSceneArchiveChecksAndQuit();
         else if (args.Contains("--timeline-workflow-test")) _ = RunTimelineWorkflowChecksAndQuit();
         else if (args.Contains("--animation-editing-test")) _ = RunAnimationEditingChecksAndQuit();
         else if (args.Contains("--property-animation-test")) _ = RunPropertyAnimationChecksAndQuit();

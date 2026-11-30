@@ -38,7 +38,7 @@ def check(helper):
                 else:
                     continue
                 assert plain(expected) in body, (topic["id"], plain(expected)[:70])
-        for topic_id in ["current/archive", "current/connection", "agent/recipes", "current/installation", "current/animation-editor"]:
+        for topic_id in ["current/archive", "current/animated-export", "current/connection", "agent/recipes", "current/installation", "current/animation-editor"]:
             topic = topics[topic_id]
             resource = client.request("resources/read", {"uri": topic["uri"]})["result"]["contents"][0]["text"]
             # Independent pagination must reconstruct the whole resource, including Unicode.

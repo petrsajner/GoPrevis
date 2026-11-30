@@ -209,6 +209,7 @@ internal static class ProgramKnowledge
         }
         Markdown("agent/recipes", "Direct a shot with MCP: door, curved walk, tracking and orbit", "Recipes.md");
         Markdown("current/connection", "Connect MCP clients and choose an editor", "Connection.md");
+        Markdown("current/animated-export", "Export the animated shot to Blender or glTF", "AnimatedExport.md");
         Markdown("current/installation", "Install, update and uninstall on Windows", "Installation.md");
         Markdown("current/archive", "Portable scene archives, textures, source files and GLB interchange", "Archive.md");
         Markdown("current/animation-editor", "Dope sheet, graph, clips and saved editable actions", "Animation.md");
