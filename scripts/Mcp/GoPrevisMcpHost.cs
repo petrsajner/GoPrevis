@@ -9,7 +9,7 @@ using System.Threading.Tasks;
 
 namespace GoPrevis.Mcp;
 
-/// <summary>Opt-in local editor endpoint. Pump serializes all application calls on the Godot thread.</summary>
+/// <summary>Local editor endpoint. Pump serializes all application calls on the Godot thread.</summary>
 internal sealed class GoPrevisMcpHost : IDisposable
 {
     private const int Connections = 4;
@@ -28,6 +28,7 @@ internal sealed class GoPrevisMcpHost : IDisposable
     internal GoPrevisMcpHost(Func<string, JsonElement, CancellationToken, Task<JsonNode>> dispatch) => _dispatch = dispatch;
     internal int SessionId => _session.Pid;
     internal string? LastError => _lastError;
+    internal void MarkActive() => _session.MarkActive();
 
     internal void Start()
     {

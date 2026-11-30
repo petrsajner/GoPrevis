@@ -1,52 +1,47 @@
-# Control a live GoPrevis scene with MCP
+# Use GoPrevis from an MCP client
 
-GoPrevis ships a local MCP server for AI clients that support the **stdio** transport. It lets a client inspect the scene currently in the editor, including unsaved edits, animate objects, and request images from a camera.
+GoPrevis exposes the same local stdio command to every compatible agent. Register the server once in each client. The client can read the program guide with the editor closed. Its first live scene request starts GoPrevis if needed, or connects to an available editor.
 
-## Connect a client
+## Connect
 
-1. Start GoPrevis and open your scene. Choose **Edit → Enable MCP for this window**. The editor shows its process ID (PID). The command-line option `-- --enable-mcp` also enables access for one launch.
-2. Choose **Edit → Copy MCP client configuration** and add the entry to your MCP client. Its command is the absolute path of **GoPrevis.Mcp.exe**, installed under `tools\mcp` beside GoPrevis.exe. For the examples below, substitute the actual installation directory and your Windows account name.
-3. Reconnect the client and ask it to inspect the scene. **get_scene** identifies the current camera, selection, and scene revision. Try asking “Show me a frame from the active camera before making any edits.”
+Windows Setup installs the command `goprevis-mcp.exe`. In the default installation its absolute path is `%LOCALAPPDATA%\Programs\GoPrevis\tools\mcp\goprevis-mcp.exe`. GUI clients can use that absolute path immediately. The original `GoPrevis.Mcp.exe` entry point works in both the installation and a portable export.
 
-Example for clients configured with a JSON server list:
+For **Codex**, run the following from PowerShell after installation:
+
+```powershell
+codex mcp add goprevis -- "$env:LOCALAPPDATA\Programs\GoPrevis\tools\mcp\goprevis-mcp.exe"
+```
+
+For **Claude Desktop** and other JSON-based clients, add this entry to the existing `mcpServers` object. Substitute your account name and installation folder. **Edit → Copy MCP client configuration** in GoPrevis also copies an entry with the actual absolute path.
 
 ```json
 {
   "mcpServers": {
     "goprevis": {
-      "command": "C:\\Users\\YourName\\AppData\\Local\\Programs\\GoPrevis\\tools\\mcp\\GoPrevis.Mcp.exe",
+      "command": "C:\\Users\\YourName\\AppData\\Local\\Programs\\GoPrevis\\tools\\mcp\\goprevis-mcp.exe",
       "args": []
     }
   }
 }
 ```
 
-For clients with TOML server configuration:
+Reload the client’s MCP configuration or restart that client after initial setup. Every subsequent GoPrevis launch uses the same registration. Local agent access is enabled by default. **Edit → Allow local AI agents (MCP)** changes the preference for this Windows account across open windows and future launches. Turning it off also prevents the helper from starting the editor for a live request. Offline documentation remains available.
 
-```toml
-[mcp_servers.goprevis]
-command = 'C:\Users\YourName\AppData\Local\Programs\GoPrevis\tools\mcp\GoPrevis.Mcp.exe'
-args = []
-```
+## Work with the editor closed
 
-When two open GoPrevis processes both have MCP enabled, put the chosen PID in the arguments, for example `["--pid", "12345"]`. With one enabled editor the helper connects automatically. The helper keeps that editor's identity for the lifetime of the connection. After closing the editor or turning MCP off and back on, reconnect the client. A new launch can have a different PID.
+- **get_program_guide** returns a topic index, machine-readable tool and operation names, and the recommended scene workflow.
+- **search_program_help** finds relevant passages. **read_program_help** reads a topic in pages. The same material is available through standard MCP resources.
+- Sources include all 22 chapters of the published English manual, the animation editor guide, scene archives, installation, client setup and the agent workflows. The current references describe changes since the PDF edition.
+- Start with the **agent/recipes** topic for concrete examples of animating a door, walking around a corner and orbiting a target.
 
-## Work with a shot
+## Direct a scene
 
-| Tool | Purpose |
-| --- | --- |
-| `get_scene` | Read current scene information and object IDs. Use the query and paging parameters for large scenes. |
-| `get_properties` | Inspect the properties of a specific object or camera before choosing a parameter path. |
-| `search_library` | Find an available asset or motion and its library ID. |
-| `apply_edits` | Submit a batch of edits using the revision returned by the editor. A successful batch can be undone as one edit. |
-| `select_item`, `set_playhead` | Select an item or move the playhead in the open editor. |
-| `preview_frame` | Return a rendered camera frame as a PNG for visual review. |
-| `undo_edit` | Undo a supported MCP edit using the current expected revision. |
+1. Call **get_scene**. The result identifies the editor process, project, selection, camera, time, live scene revision and evaluated bounds. If multiple eligible windows are open, a new connection selects the recently active one. Subsequent requests on that connection keep their chosen editor. After it closes, call **get_scene** to establish the next session and obtain a fresh revision.
+2. To open an existing local project, call **open_project** with an absolute path and the current revision. If the current shot has unsaved work, use **save_project** for a named project or **save_project_as** for a new filename before switching. **save_project_as** creates a fresh native project or a self-contained archive.
+3. Find assets with **search_library**, inspect actual animatable paths with **get_properties**, and submit a group of operations using **apply_edits**. A successful batch has one Undo step. Use **select_item** and **set_playhead** to change what the user sees.
+4. Review the rendered shot with **preview_frame** at the moments that matter. The preview returns a PNG and restores the playhead. Use **undo_edit** for the latest MCP batch if needed.
+5. Save explicitly. Time, selection, file changes or a different editor can invalidate a previous revision. Read the scene again before retrying an edit.
 
-The tool schemas supplied by **tools/list** describe the available operations, required arguments, and limits. If the scene revision changes between inspection and editing, read the scene again and adjust the proposed batch. If rendering or editing is interrupted, inspect the scene before retrying.
+Advanced clients may supply `--pid <PID>` to pin a specific editor, or `--no-launch` to use an already running editor. Local transport uses a current-user named pipe and requires no model API key. A client can send scene data and camera previews to its model provider under that client's settings.
 
-## Local access
-
-MCP starts disabled. Enable it only for an editor session you want a local client to control. Closing GoPrevis or turning access off ends the editor connection. The MCP helper runs as your own account, communicates through a local named pipe, and requires no API key. The client you choose may send scene data and preview images to its model provider under that client's settings. In a client shared by multiple people, consider which scene you have open before enabling access.
-
-For automation, clients can use the current [per-request protocol and discovery](https://modelcontextprotocol.io/specification/2026-07-28/server/discover) or the [initialize handshake](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle). GoPrevis advertises tools over the [stdio transport](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio).
+[Agent workflows and examples](MCP-AGENT-GUIDE.md) · [Animation editor](ANIMATION-EDITOR.md) · [Scene archives](SCENE-ARCHIVE.md)

@@ -1,3 +1,5 @@
+using System.ComponentModel;
+using System.Diagnostics;
 using System.IO.Pipes;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -5,33 +7,127 @@ using GoPrevis.Mcp;
 
 namespace GoPrevis.McpBridge;
 
-internal sealed class EditorConnection(int? requestedPid)
+internal sealed class EditorConnection(int? requestedPid, bool allowLaunch) : IDisposable
 {
     private LocalMcpSession? _session;
-    private readonly object _selectionLock = new();
+    private readonly SemaphoreSlim _selecting = new(1, 1);
+    private const string DisabledMessage = "GoPrevis MCP access is disabled for this account. Enable it in the editor's Edit menu.";
 
-    private LocalMcpSession Select()
+    private async Task<LocalMcpSession> SelectAsync(bool refreshScene, CancellationToken cancel)
     {
-        lock (_selectionLock)
+        await _selecting.WaitAsync(cancel).ConfigureAwait(false);
+        try
         {
-            var sessions = LocalMcpSession.Discover().Where(s => requestedPid == null || s.Pid == requestedPid).ToList();
+            if (!LocalMcpAccess.Enabled) throw new InvalidOperationException(DisabledMessage);
+            var sessions = LocalMcpSession.Discover();
             if (_session != null)
             {
                 if (sessions.Contains(_session)) return _session;
-                throw new InvalidOperationException("The selected GoPrevis session has closed or disabled MCP. Reconnect the client to choose a new session.");
+                if (requestedPid.HasValue && !sessions.Any(s => s.Pid == _session.Pid && s.StartSecond == _session.StartSecond))
+                    throw new InvalidOperationException("The pinned GoPrevis process closed. Reconnect with its new PID.");
+                if (!refreshScene)
+                    throw new InvalidOperationException("The previous editor connection ended. Call get_scene to open or select an editor and obtain its current revision.");
             }
-            if (sessions.Count == 0)
-                throw new InvalidOperationException("Open your project and enable MCP in GoPrevis's Edit menu, then retry.");
-            if (sessions.Count != 1)
-                throw new InvalidOperationException("Multiple enabled GoPrevis sessions: " +
-                    string.Join(", ", sessions.Select(s => s.Pid)) + ". Select one with server arguments --pid <PID>.");
-            return _session = sessions[0];
+            if (requestedPid.HasValue)
+                return _session = sessions.FirstOrDefault(s => s.Pid == requestedPid)
+                    ?? throw new InvalidOperationException($"GoPrevis PID {requestedPid} has no available MCP endpoint.");
+            if (sessions.Count > 0) return _session = sessions[0];
+            if (!allowLaunch) throw new InvalidOperationException("No GoPrevis editor is available and --no-launch is enabled.");
+            return _session = await FindOrLaunchAsync(cancel).ConfigureAwait(false);
+        }
+        finally { _selecting.Release(); }
+    }
+
+    private static async Task<LocalMcpSession> FindOrLaunchAsync(CancellationToken cancel)
+    {
+        string executable = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..",
+            OperatingSystem.IsWindows() ? "GoPrevis.exe" : "GoPrevis"));
+        if (!File.Exists(executable))
+            throw new FileNotFoundException("Could not find the GoPrevis editor beside this MCP installation. Launch an editor or use the installed MCP helper.", executable);
+
+        // All stdio processes for this user share this lock. A process crash releases the OS file handle.
+        LocalMcpAccess.EnsureDirectory(LocalMcpAccess.StateDirectory);
+        using var launchLock = await AcquireLaunchLockAsync(cancel).ConfigureAwait(false);
+        if (!LocalMcpAccess.Enabled) throw new InvalidOperationException(DisabledMessage);
+        var sessions = LocalMcpSession.Discover();
+        if (sessions.Count > 0) return sessions[0];
+
+        // Also recognize a manually launched editor that is still loading its project. This covers a
+        // cancelled launch whose helper exited before the new editor could advertise its endpoint.
+        using var process = FindStartingEditor(executable) ?? StartEditor(executable);
+        var waiting = Stopwatch.StartNew();
+        while (waiting.Elapsed < TimeSpan.FromSeconds(33))
+        {
+            cancel.ThrowIfCancellationRequested();
+            if (!LocalMcpAccess.Enabled) throw new InvalidOperationException(DisabledMessage);
+            sessions = LocalMcpSession.Discover();
+            if (sessions.Count > 0) return sessions.FirstOrDefault(s => s.Pid == process.Id) ?? sessions[0];
+            if (process.HasExited) throw new InvalidOperationException("GoPrevis exited before its local editor endpoint was ready.");
+            await Task.Delay(125, cancel).ConfigureAwait(false);
+        }
+        throw new TimeoutException("GoPrevis is running but its editor endpoint is not ready. Check the application and call get_scene again.");
+    }
+
+    private static Process StartEditor(string executable)
+    {
+        var start = new ProcessStartInfo
+        {
+            WorkingDirectory = Path.GetDirectoryName(executable)!,
+            FileName = executable,
+            UseShellExecute = OperatingSystem.IsWindows()
+        };
+        if (!OperatingSystem.IsWindows())
+        {
+            // Give the GUI its own stdio descriptors so renderer output cannot enter the MCP channel.
+            // Pass the executable as a positional argument, never interpolated shell text.
+            start.FileName = "/bin/sh";
+            start.ArgumentList.Add("-c");
+            start.ArgumentList.Add("exec \"$1\" </dev/null >/dev/null 2>&1");
+            start.ArgumentList.Add("goprevis-mcp-launch");
+            start.ArgumentList.Add(executable);
+        }
+        try { return Process.Start(start) ?? throw new InvalidOperationException("Could not start GoPrevis."); }
+        catch (Win32Exception error) { throw new InvalidOperationException("Could not start GoPrevis: " + error.Message, error); }
+    }
+
+    private static Process? FindStartingEditor(string executable)
+    {
+        int? selected = null;
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        foreach (var process in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(executable)))
+        {
+            using (process)
+            {
+                if (selected.HasValue) continue;
+                try
+                {
+                    if (!process.HasExited && string.Equals(process.MainModule?.FileName, executable, comparison))
+                        selected = process.Id;
+                }
+                catch (Exception error) when (error is Win32Exception or InvalidOperationException or NotSupportedException) { }
+            }
+        }
+        try { return selected.HasValue ? Process.GetProcessById(selected.Value) : null; }
+        catch (ArgumentException) { return null; }
+    }
+
+    private static async Task<FileStream> AcquireLaunchLockAsync(CancellationToken cancel)
+    {
+        string file = Path.Combine(LocalMcpAccess.StateDirectory, "editor-launch.lock");
+        var waiting = Stopwatch.StartNew();
+        while (true)
+        {
+            cancel.ThrowIfCancellationRequested();
+            try { return new FileStream(file, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+            catch (IOException) when (waiting.Elapsed < TimeSpan.FromSeconds(35))
+            { await Task.Delay(125, cancel).ConfigureAwait(false); }
         }
     }
 
     internal async Task<JsonNode> CallAsync(string method, JsonElement parameters, CancellationToken cancel)
     {
-        var session = Select();
+        bool refreshScene = method == "tools/call" && parameters.TryGetProperty("name", out var name) && name.GetString() == "get_scene";
+        var session = await SelectAsync(refreshScene, cancel).ConfigureAwait(false);
         using var pipe = new NamedPipeClientStream(".", session.PipeName, PipeDirection.InOut,
             PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
         await pipe.ConnectAsync(2500, cancel).ConfigureAwait(false);
@@ -40,4 +136,6 @@ internal sealed class EditorConnection(int? requestedPid)
         if (packet.TryGetProperty("error", out var error)) throw new InvalidOperationException(error.GetString());
         return JsonNode.Parse(packet.GetProperty("result").GetRawText()) ?? throw new InvalidDataException("Missing editor result.");
     }
+
+    public void Dispose() => _selecting.Dispose();
 }

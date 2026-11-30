@@ -12,10 +12,11 @@ namespace GoPrevis.Mcp;
 /// <summary>Only marker names are used for discovery. They cannot supply pipe paths or commands.</summary>
 internal sealed record LocalMcpSession(int Pid, long StartSecond, string Nonce)
 {
-    private static string DirectoryPath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GoPrevis", "mcp", "sessions");
+    private static string DirectoryPath => Path.Combine(LocalMcpAccess.StateDirectory, "sessions");
     internal string PipeName => $"goprevis-{Pid}-{Nonce}";
-    private string Marker => Path.Combine(DirectoryPath, $"{Pid}-{StartSecond}-{Nonce}.session");
+    // A bridge with the persistent catalog must not attach to a 0.23 window that lacks its tools.
+    private const string MarkerExtension = ".v2.session";
+    private string Marker => Path.Combine(DirectoryPath, $"{Pid}-{StartSecond}-{Nonce}{MarkerExtension}");
 
     internal static LocalMcpSession Create()
     {
@@ -28,9 +29,15 @@ internal sealed record LocalMcpSession(int Pid, long StartSecond, string Nonce)
 
     internal void Advertise()
     {
-        if (OperatingSystem.IsWindows()) Directory.CreateDirectory(DirectoryPath);
-        else Directory.CreateDirectory(DirectoryPath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        LocalMcpAccess.EnsureDirectory(DirectoryPath);
         using var marker = new FileStream(Marker, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
+    }
+
+    internal void MarkActive()
+    {
+        try { File.SetLastWriteTimeUtc(Marker, DateTime.UtcNow); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
     }
 
     internal void Withdraw()
@@ -42,11 +49,11 @@ internal sealed record LocalMcpSession(int Pid, long StartSecond, string Nonce)
 
     internal static List<LocalMcpSession> Discover()
     {
-        List<LocalMcpSession> sessions = [];
-        if (!Directory.Exists(DirectoryPath)) return sessions;
-        foreach (var marker in Directory.EnumerateFiles(DirectoryPath, "*.session"))
+        var sessions = new List<(LocalMcpSession Session, DateTime Focused)>();
+        if (!Directory.Exists(DirectoryPath)) return [];
+        foreach (var marker in Directory.EnumerateFiles(DirectoryPath, "*" + MarkerExtension))
         {
-            var fields = Path.GetFileNameWithoutExtension(marker).Split('-');
+            var fields = Path.GetFileName(marker)[..^MarkerExtension.Length].Split('-');
             if (fields.Length != 3 || !int.TryParse(fields[0], NumberStyles.None, CultureInfo.InvariantCulture, out var pid)
                 || !long.TryParse(fields[1], NumberStyles.None, CultureInfo.InvariantCulture, out var start)
                 || fields[2].Length != 32 || !fields[2].All(char.IsAsciiHexDigit)) continue;
@@ -54,10 +61,17 @@ internal sealed record LocalMcpSession(int Pid, long StartSecond, string Nonce)
             {
                 using var process = Process.GetProcessById(pid);
                 if (!process.HasExited && Math.Abs(StartTime(process) - (double)start) <= 1)
-                    sessions.Add(new(pid, start, fields[2]));
+                    sessions.Add((new(pid, start, fields[2]), File.GetLastWriteTimeUtc(marker)));
             }
             catch (Exception error) when (error is ArgumentException or InvalidOperationException or Win32Exception) { }
         }
-        return sessions;
+        sessions.Sort((a,b) =>
+        {
+            int recent = b.Focused.CompareTo(a.Focused);
+            if (recent != 0) return recent;
+            recent = b.Session.StartSecond.CompareTo(a.Session.StartSecond);
+            return recent != 0 ? recent : b.Session.Pid.CompareTo(a.Session.Pid);
+        });
+        return sessions.ConvertAll(item => item.Session);
     }
 }

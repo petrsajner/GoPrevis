@@ -1,8 +1,8 @@
-# GoPrevis 0.23.0 Alpha
+# GoPrevis 0.24.0 Alpha
 
 This is an alpha development build. Extract the complete archive and launch **GoPrevis.exe**. Keep the executable, PCK, runtime directory and tools together. Godot and the .NET SDK do not need to be installed.
 
-The Windows setup executable installs GoPrevis with a Start menu shortcut. **File → Export scene archive…** saves an editable project and its assets in a single `.goprevispack` file. **Edit → Enable MCP for this window** lets a local MCP client inspect this scene, edit it and render camera previews. See the [installation guide](docs/WINDOWS-INSTALLATION.md), [archive format](docs/SCENE-ARCHIVE.md) and [MCP setup](docs/MCP.md).
+The Windows setup executable installs GoPrevis with a Start menu shortcut. **File → Export scene archive…** saves an editable project and its assets in a single `.goprevispack` file. A registered MCP client can read the included program guide, start GoPrevis, open and save a project, edit the live scene and render camera previews. Control access in **Edit → Allow local AI agents (MCP)**. See the [installation guide](docs/WINDOWS-INSTALLATION.md), [archive format](docs/SCENE-ARCHIVE.md) and [MCP setup](docs/MCP.md).
 
 ## Try the animation system
 

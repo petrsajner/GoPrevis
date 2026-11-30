@@ -1,0 +1,272 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
+using GoPrevis.Mcp;
+
+namespace GoPrevis.McpBridge;
+
+internal static class ProgramKnowledge
+{
+    internal const string Instructions =
+        "Use get_program_guide for GoPrevis capabilities, editing workflows, and the topic index. " +
+        "Search or read the English manual with search_program_help and read_program_help. " +
+        "Knowledge and tool discovery work before the editor starts. " +
+        "Before editing, read get_scene for object IDs and the current revision. Inspect get_properties for exact channels. " +
+        "Prefer native travel paths for characters and native orbit/follow/path controls for cameras. " +
+        "Use preview_frame to inspect the result and the project tools to save it.";
+
+    const string BaseUri = "goprevis://help/";
+    const int DefaultPage = 6000;
+    static readonly JsonSerializerOptions WireJson = new(JsonSerializerDefaults.Web);
+    static readonly Lazy<IReadOnlyDictionary<string, Topic>> Topics = new(LoadTopics);
+
+    sealed record Topic(string Id, string Title, string Kind, string Source, string Body, string? CurrentNotice = null)
+    {
+        public string Uri => BaseUri + Id;
+        public string Content => CurrentNotice is null ? Body : CurrentNotice + "\n\n" + Body;
+        public object Summary() => new { id = Id, title = Title, kind = Kind, uri = Uri, source = Source, characters = Content.Length };
+    }
+
+    internal static JsonObject ListTools()
+    {
+        var list = EditorToolCatalog.List();
+        var tools = (JsonArray)list["tools"]!;
+        void Add(string name, string description, JsonObject properties, params string[] required) =>
+            tools.Add(new JsonObject {
+                ["name"] = name, ["description"] = description,
+                ["inputSchema"] = new JsonObject {
+                    ["type"] = "object", ["properties"] = properties, ["additionalProperties"] = false,
+                    ["required"] = JsonSerializer.SerializeToNode(required)
+                },
+                ["annotations"] = new JsonObject { ["readOnlyHint"] = true, ["openWorldHint"] = false }
+            });
+        Add("get_program_guide", "Read the offline GoPrevis guide index, machine-readable tool and editing capabilities, and recommended workflows.", new());
+        Add("search_program_help", "Search manual chapters, animation workflows, agent recipes, archives and connection help. Returns ranked excerpts and topic IDs; does not start GoPrevis.",
+            new() { ["query"] = new JsonObject { ["type"] = "string", ["minLength"] = 1, ["maxLength"] = 256 },
+                ["limit"] = Integer(1, 25, 8) }, "query");
+        Add("read_program_help", "Read an offline topic by its index ID, e.g. manual/paths or agent/recipes. Follow nextOffset for longer text.",
+            new() { ["id"] = new JsonObject { ["type"] = "string" },
+                ["offset"] = Integer(0, int.MaxValue, 0), ["maxCharacters"] = Integer(256, 16000, DefaultPage) }, "id");
+        return list;
+    }
+
+    static JsonObject Integer(int min, int max, int initial) =>
+        new() { ["type"] = "integer", ["minimum"] = min, ["maximum"] = max, ["default"] = initial };
+
+    internal static bool TryCall(JsonElement parameters, out JsonNode result)
+    {
+        string? name = parameters.GetProperty("name").GetString();
+        if (name is not ("get_program_guide" or "search_program_help" or "read_program_help"))
+        {
+            result = null!;
+            return false;
+        }
+        var args = parameters.TryGetProperty("arguments", out var input) ? input : default;
+        try
+        {
+            object payload = name switch {
+                "get_program_guide" => Overview(),
+                "search_program_help" => Search(StringArg(args, "query"), IntArg(args, "limit", 8, 1, 25)),
+                _ => ReadTopic(StringArg(args, "id"), IntArg(args, "offset", 0, 0, int.MaxValue),
+                    IntArg(args, "maxCharacters", DefaultPage, 256, 16000))
+            };
+            result = ToolResult(JsonSerializer.Serialize(payload, WireJson), false);
+        }
+        catch (ArgumentException ex) { result = ToolResult(ex.Message, true); }
+        return true;
+    }
+
+    static JsonNode ToolResult(string text, bool error) => new JsonObject {
+        ["isError"] = error, ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = text })
+    };
+
+    static string StringArg(JsonElement args, string key)
+    {
+        if (args.ValueKind != JsonValueKind.Object || !args.TryGetProperty(key, out var field) ||
+            field.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(field.GetString()))
+            throw new ArgumentException($"Provide a nonempty {key}.");
+        return field.GetString()!.Trim();
+    }
+
+    static int IntArg(JsonElement args, string key, int initial, int min, int max)
+    {
+        if (args.ValueKind != JsonValueKind.Object || !args.TryGetProperty(key, out var field)) return initial;
+        if (field.ValueKind != JsonValueKind.Number || !field.TryGetInt32(out int value) || value < min || value > max)
+            throw new ArgumentException($"{key} must be an integer between {min} and {max}.");
+        return value;
+    }
+
+    static object Overview()
+    {
+        var schemas = (JsonArray)EditorToolCatalog.List()["tools"]!;
+        var edit = schemas.First(t => t!["name"]!.GetValue<string>() == "apply_edits")!;
+        var forms = edit["inputSchema"]!["properties"]!["operations"]!["items"]!["oneOf"]!.AsArray();
+        return new {
+            product = "GoPrevis",
+            version = typeof(ProgramKnowledge).Assembly.GetName().Version?.ToString(3),
+            instructions = Instructions,
+            coordinates = new { units = "metres", up = "+Y", cameraForward = "-Z", rotation = "Euler degrees", time = "shot seconds" },
+            liveTools = schemas.Select(tool => new { name = tool!["name"], description = tool["description"] }),
+            editOperations = forms.Select(form => new {
+                op = form!["properties"]!["op"]!["const"],
+                requiredFields = form["required"],
+                fields = form["properties"]!.AsObject().Select(field => field.Key)
+            }),
+            exampleBatches = ExampleBatches(Topics.Value["agent/recipes"].Body),
+            offlineTools = new[] { "get_program_guide", "search_program_help", "read_program_help" },
+            editorWorkflows = new[] {
+                new { topic = "manual/poses", workflow = "Interactive IK, move and rotate joints, save named static poses" },
+                new { topic = "current/animation-editor", workflow = "Edit value/speed graphs, trim source clips, reuse named editable actions" },
+                new { topic = "manual/format-reference", workflow = "Set shot aspect, FPS and viewport-only camera plates" },
+                new { topic = "manual/ai", workflow = "Use the optional in-app AI Director and its visual rehearsal" },
+                new { topic = "manual/export", workflow = "Render MP4/PNG and synchronized depth, normal, instance mask and pose passes" }
+            },
+            workflowTopics = new { begin = "agent/recipes", build = "manual/build", paths = "manual/paths",
+                motion = "manual/motions", cameras = "manual/camera-motion", files = "current/archive" },
+            sourceEditions = "The indexed manual is the 0.22 edition. Current reference topics cover later file formats, installation and MCP access.",
+            topics = Topics.Value.Values.Select(topic => topic.Summary())
+        };
+    }
+
+    static IEnumerable<object> ExampleBatches(string walkthrough)
+    {
+        foreach (string section in walkthrough.Split("\n## ", StringSplitOptions.RemoveEmptyEntries))
+        {
+            var sample = Regex.Match(section, @"```json\s*(.*?)\s*```", RegexOptions.Singleline);
+            if (!sample.Success) continue;
+            yield return new {
+                title = section.Split('\n', 2)[0],
+                tool = "apply_edits",
+                arguments = JsonNode.Parse(sample.Groups[1].Value)
+            };
+        }
+    }
+
+    internal static JsonNode ListResources() => new JsonObject {
+        ["resources"] = JsonSerializer.SerializeToNode(Topics.Value.Values.Select(topic =>
+            new { uri = topic.Uri, name = topic.Title, description = $"{topic.Kind} • {topic.Source}", mimeType = "text/markdown" }))
+    };
+
+    internal static JsonNode ReadResource(JsonElement parameters)
+    {
+        var uri = StringArg(parameters, "uri");
+        if (!uri.StartsWith(BaseUri, StringComparison.Ordinal) || !Topics.Value.TryGetValue(uri[BaseUri.Length..], out var topic))
+            throw new ArgumentException("Unknown GoPrevis help URI. Use resources/list to find a topic.");
+        return new JsonObject { ["contents"] = new JsonArray(new JsonObject {
+            ["uri"] = uri, ["mimeType"] = "text/markdown", ["text"] = topic.Content
+        }) };
+    }
+
+    static object ReadTopic(string id, int offset, int maxCharacters)
+    {
+        if (!Topics.Value.TryGetValue(id, out var topic)) throw new ArgumentException("Unknown help topic. Use get_program_guide or search_program_help.");
+        string text = topic.Content;
+        if (offset > text.Length) throw new ArgumentException($"Offset exceeds the topic length of {text.Length} characters.");
+        int end = (int)Math.Min(text.Length, (long)offset + maxCharacters);
+        if (end < text.Length && char.IsLowSurrogate(text[end])) end--;
+        return new { topic = topic.Summary(), offset, text = text[offset..end], nextOffset = end < text.Length ? (int?)end : null };
+    }
+
+    static object Search(string query, int limit)
+    {
+        if (query.Length > 256) throw new ArgumentException("Use a query of at most 256 characters.");
+        var terms = Regex.Matches(query, @"[\p{L}\p{N}_]+").Select(match => match.Value)
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        if (terms.Length == 0) throw new ArgumentException("Use at least one searchable word.");
+        var matches = new List<(Topic Topic, int Score, string Excerpt)>();
+        foreach (var topic in Topics.Value.Values)
+        {
+            string[] paragraphs = topic.Content.Split("\n\n", StringSplitOptions.RemoveEmptyEntries);
+            int title = terms.Count(term => (topic.Id + " " + topic.Title).Contains(term, StringComparison.OrdinalIgnoreCase));
+            int matched = terms.Count(term => topic.Content.Contains(term, StringComparison.OrdinalIgnoreCase));
+            var best = paragraphs.Select(p => (Text: p, Hits: terms.Count(t => p.Contains(t, StringComparison.OrdinalIgnoreCase)),
+                Exact: p.Contains(query, StringComparison.OrdinalIgnoreCase)))
+                .OrderByDescending(p => p.Hits).ThenByDescending(p => p.Exact).First();
+            int score = title * 4 + matched * 3 + best.Hits * 5 + (best.Exact ? 6 : 0);
+            if (score == 0) continue;
+            string passage = Regex.Replace(best.Text, @"\s+", " ").Trim();
+            int first = terms.Select(term => passage.IndexOf(term, StringComparison.OrdinalIgnoreCase))
+                .Where(index => index >= 0).DefaultIfEmpty(0).Min();
+            int from = Math.Max(0, first - 60);
+            string excerpt = passage.Substring(from, Math.Min(340, passage.Length - from));
+            matches.Add((topic, score, (from > 0 ? "…" : "") + excerpt + (from + excerpt.Length < passage.Length ? "…" : "")));
+        }
+        return new { query, total = matches.Count,
+            results = matches.OrderByDescending(match => match.Score).ThenBy(match => match.Topic.Id, StringComparer.Ordinal)
+                .Take(limit).Select(match => new { topic = match.Topic.Summary(), excerpt = match.Excerpt, currentNotice = match.Topic.CurrentNotice }) };
+    }
+
+    static IReadOnlyDictionary<string, Topic> LoadTopics()
+    {
+        var topics = new Dictionary<string,Topic>(StringComparer.Ordinal);
+        void Markdown(string id, string title, string resource)
+        {
+            using var reader = new StreamReader(Embedded(resource));
+            topics.Add(id, new Topic(id, title, id.StartsWith("agent/") ? "Agent workflow" : "Current reference",
+                resource, reader.ReadToEnd().Replace("\r\n", "\n").Trim()));
+        }
+        Markdown("agent/recipes", "Direct a shot with MCP: door, curved walk, tracking and orbit", "Recipes.md");
+        Markdown("current/connection", "Connect MCP clients and choose an editor", "Connection.md");
+        Markdown("current/installation", "Install, update and uninstall on Windows", "Installation.md");
+        Markdown("current/archive", "Portable scene archives, textures, source files and GLB interchange", "Archive.md");
+        Markdown("current/animation-editor", "Dope sheet, graph, clips and saved editable actions", "Animation.md");
+        using var xml = Embedded("Manual.xml");
+        var guide = XDocument.Load(xml, LoadOptions.PreserveWhitespace).Root ?? throw new InvalidDataException("The bundled manual has no chapters.");
+        int number = 0;
+        foreach (var chapter in guide.Elements("chapter"))
+        {
+            string chapterId = chapter.Attribute("id")!.Value;
+            string id = "manual/" + chapterId;
+            string title = chapter.Attribute("title")!.Value;
+            string? notice = chapterId switch {
+                "install" or "build" or "troubleshooting" => "Current file support: GoPrevis can bundle glTF models with local textures and buffers. File → Export scene archive… creates one editable .goprevispack that includes its assets. See current/archive and current/installation for the current file and setup workflows.",
+                "ai" => "This chapter covers the optional AI Director inside the editor. External MCP clients use the live tools in get_program_guide and the agent/recipes walkthrough.",
+                "welcome" => "Read current/connection for local agent access, current/installation for Windows Setup and current/archive for single-file scene transfer.",
+                _ => null
+            };
+            var body = new StringBuilder().Append("# ").AppendLine(title).AppendLine();
+            foreach (var block in chapter.Elements()) AppendBlock(body, block);
+            topics.Add(id, new Topic(id, title, "User manual",
+                $"English user guide {guide.Attribute("version")?.Value}, chapter {++number}", body.ToString().Replace("\r\n","\n").Trim(), notice));
+        }
+        return topics;
+    }
+
+    static Stream Embedded(string name) => typeof(ProgramKnowledge).Assembly.GetManifestResourceStream("GoPrevis.Help." + name)
+        ?? throw new InvalidDataException($"GoPrevis help resource {name} is missing.");
+
+    static void AppendBlock(StringBuilder body, XElement block)
+    {
+        switch (block.Name.LocalName)
+        {
+            case "page": return;
+            case "h2": body.Append("## ").AppendLine(block.Value); break;
+            case "steps":
+            case "ul":
+                int i = 0;
+                foreach(var li in block.Elements("li"))
+                    body.Append(block.Name.LocalName == "steps" ? $"{++i}. " : "- ").AppendLine(li.Value);
+                break;
+            case "table":
+                bool header = true;
+                foreach(var row in block.Elements("row"))
+                {
+                    var cells = row.Elements("cell").Select(cell => cell.Value.Replace("|","\\|")).ToArray();
+                    body.Append("| ").Append(string.Join(" | ", cells)).AppendLine(" |");
+                    if(header) body.Append("| ").Append(string.Join(" | ",cells.Select(_ => "---"))).AppendLine(" |");
+                    header = false;
+                }
+                break;
+            case "figure": body.Append("Figure: ").AppendLine(block.Attribute("caption")?.Value); break;
+            case "diagram": body.AppendLine("Animation layers: blended source motion, body corrections, world travel along the path and object transform corrections."); break;
+            case "filmstrip": body.AppendLine("The street flyover moves from the near sidewalk, across traffic, toward the pair outside the shop."); break;
+            case "passes": body.AppendLine("The illustration compares synchronized color, depth and pose captures from one camera frame."); break;
+            case "note":
+            case "example": body.Append("**").Append(block.Attribute("title")?.Value).Append("** ").AppendLine(block.Value); break;
+            default: body.AppendLine(block.Value); break;
+        }
+        body.AppendLine();
+    }
+}

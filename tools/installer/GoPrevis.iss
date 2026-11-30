@@ -26,6 +26,7 @@ DefaultGroupName=GoPrevis
 DisableProgramGroupPage=yes
 AllowNoIcons=yes
 ChangesAssociations=yes
+ChangesEnvironment=yes
 UninstallDisplayIcon={app}\GoPrevis.exe
 SetupIconFile={#ExportDir}\assets\goprevis.ico
 WizardStyle=modern
@@ -41,7 +42,7 @@ Source: "{#ExportDir}\GoPrevis.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#ExportDir}\GoPrevis.pck"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#ExportDir}\data_GoPrevis_windows_x86_64\*"; DestDir: "{app}\data_GoPrevis_windows_x86_64"; Excludes: "*.pdb"; Flags: ignoreversion recursesubdirs
 Source: "{#ExportDir}\tools\ffmpeg\*"; DestDir: "{app}\tools\ffmpeg"; Flags: ignoreversion recursesubdirs
-Source: "{#ExportDir}\tools\mcp\*"; DestDir: "{app}\tools\mcp"; Excludes: "*.pdb"; Flags: ignoreversion recursesubdirs
+Source: "{#ExportDir}\tools\mcp\GoPrevis.Mcp.exe"; DestDir: "{app}\tools\mcp"; Flags: ignoreversion; AfterInstall: InstallMcpCommand
 Source: "{#ExportDir}\assets\goprevis.ico"; DestDir: "{app}\assets"; Flags: ignoreversion
 Source: "{#ExportDir}\assets\goprevis.png"; DestDir: "{app}\assets"; Flags: ignoreversion
 Source: "{#ExportDir}\catalog\*.json"; DestDir: "{app}\catalog"; Flags: ignoreversion
@@ -57,6 +58,10 @@ Source: "..\..\docs\WINDOWS-INSTALLATION.md"; DestDir: "{app}"; DestName: "READM
 Name: "{group}\GoPrevis"; Filename: "{app}\GoPrevis.exe"; WorkingDir: "{app}"
 Name: "{group}\User guide"; Filename: "{app}\GoPrevis-User-Guide-EN.pdf"; WorkingDir: "{app}"
 Name: "{userdesktop}\GoPrevis"; Filename: "{app}\GoPrevis.exe"; WorkingDir: "{app}"; Tasks: desktopicon
+
+[UninstallDelete]
+Type: files; Name: "{app}\tools\mcp\goprevis-mcp.exe"
+Type: dirifempty; Name: "{app}\tools\mcp"
 
 [Registry]
 Root: HKCU; Subkey: "Software\Classes\GoPrevis.Project"; ValueType: string; ValueName: ""; ValueData: "GoPrevis project"; Flags: uninsdeletekey
@@ -74,6 +79,8 @@ Root: HKCU; Subkey: "Software\Classes\.goprevispack\OpenWithProgids"; ValueType:
 Filename: "{app}\GoPrevis.exe"; WorkingDir: "{app}"; Description: "Launch GoPrevis"; Flags: nowait postinstall skipifsilent
 
 [Code]
+#include "McpCommand.iss"
+
 procedure OfferDefault(const Extension, ProgId: String);
 var
   Existing: String;
@@ -95,6 +102,7 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then begin
+    RegisterMcpDirectory;
     OfferDefault('.goprevis', 'GoPrevis.Project');
     OfferDefault('.goprevispack', 'GoPrevis.Archive');
   end;
@@ -103,6 +111,7 @@ end;
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usUninstall then begin
+    RemoveOwnedMcpDirectory;
     ReleaseDefault('.goprevis', 'GoPrevis.Project');
     ReleaseDefault('.goprevispack', 'GoPrevis.Archive');
   end;

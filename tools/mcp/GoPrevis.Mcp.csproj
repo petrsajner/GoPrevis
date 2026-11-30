@@ -5,7 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>GoPrevis.Mcp</AssemblyName>
-    <Version>0.23.0</Version>
+    <Version>0.24.0</Version>
     <Authors>Petr Sajner</Authors>
     <Description>Local stdio MCP server for GoPrevis</Description>
     <Copyright>Copyright © Petr Sajner 2026</Copyright>
@@ -17,5 +17,8 @@
   <ItemGroup>
     <Compile Include="../../scripts/Mcp/LocalMcpSession.cs" Link="LocalMcpSession.cs" />
     <Compile Include="../../scripts/Mcp/LocalMcpPacket.cs" Link="LocalMcpPacket.cs" />
+    <Compile Include="../../scripts/Mcp/LocalMcpAccess.cs" Link="LocalMcpAccess.cs" />
+    <Compile Include="../../scripts/Mcp/EditorToolCatalog.cs" Link="EditorToolCatalog.cs" />
   </ItemGroup>
+  <Import Project="ProgramKnowledge.targets" />
 </Project>

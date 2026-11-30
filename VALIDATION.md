@@ -1,3 +1,13 @@
+# GoPrevis 0.24.0 Alpha
+
+Verified on Windows x64 on 2026-11-30. The exported editor passed its smoke checks and compiled with zero warnings and errors. The MCP stdio executable advertises its schemas and renders the English program guide from embedded sources. Tests recovered all 22 published manual chapters and five current reference topics without launching an editor. The example edit batches match the live tool schemas.
+
+Two separate clients making concurrent first scene requests started a single editor. A newly connected client selected the recently active editor. An existing client continued working with its original scene through focus changes. After that window closed, the client read a fresh scene revision before making edits. An explicit PID stayed bound to its requested process. A disposable editor exercised opening a project, refusing a switch with unsaved edits, saving an independent plain project, refusing an occupied Save As name, and saving and reopening a portable archive.
+
+Windows Setup installed the stable command, updated the user PATH without introducing duplicate entries, and preserved unrelated PATH settings. Install and uninstall were exercised with isolated registration keys. A real per-user upgrade from 0.23.0 to 0.24.0 was also verified. Codex's app server discovered 14 tools and 27 resources from its registered server. Claude Desktop started the installed helper using its registered command.
+
+The Windows setup file is unsigned. [Agent setup](docs/MCP.md) · [Agent workflows](docs/MCP-AGENT-GUIDE.md) · [Installation](docs/WINDOWS-INSTALLATION.md)
+
 # GoPrevis 0.23.0 Alpha
 
 Verified on Windows x64 on 2026-11-30. The release executable and application assembly report version 0.23.0. The source build completed with zero warnings and errors. The existing smoke checks, 27 project file checks, 24 layout cases and 37 unsaved-change checks passed.

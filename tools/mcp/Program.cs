@@ -6,13 +6,19 @@ using GoPrevis.Mcp;
 using GoPrevis.McpBridge;
 
 int? pid = null;
-if (args is ["--pid", var pidText] && int.TryParse(pidText, out int value) && value > 0) pid = value;
-else if (args.Length != 0)
+bool allowLaunch = true;
+const string usage = "Usage: GoPrevis.Mcp [--pid <GoPrevis process ID>] [--no-launch]";
+for (int index = 0; index < args.Length; index++)
 {
-    Console.Error.WriteLine("Usage: GoPrevis.Mcp [--pid <GoPrevis process ID>]");
-    return args is ["--help"] ? 0 : 2;
+    if (args[index] == "--no-launch") { allowLaunch = false; continue; }
+    if (args[index] == "--help") { Console.Error.WriteLine(usage); return 0; }
+    if (args[index] == "--pid" && !pid.HasValue && index + 1 < args.Length &&
+        int.TryParse(args[++index], out int value) && value > 0) { pid = value; continue; }
+    Console.Error.WriteLine(usage);
+    return 2;
 }
-using var bridge = new StdioServer(new EditorConnection(pid));
+using var connection = new EditorConnection(pid, allowLaunch);
+using var bridge = new StdioServer(connection);
 try { await bridge.RunAsync(Console.OpenStandardInput(), Console.OpenStandardOutput()); }
 catch (IOException error) { Console.Error.WriteLine("MCP stream closed: " + error.Message); }
 return 0;
@@ -23,8 +29,10 @@ internal sealed class StdioServer(EditorConnection editor) : IDisposable
     private static readonly string[] Legacy = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
     private static readonly string[] Supported = [Modern, .. Legacy];
     private const string ProtocolField = "io.modelcontextprotocol/protocolVersion";
-    private static readonly object Info = new { name = "goprevis", title = "GoPrevis", version = "0.23.0" };
-    private static readonly object Capabilities = new { tools = new { } };
+    private static readonly object Info = new { name = "goprevis", title = "GoPrevis", version = "0.24.0" };
+    private static readonly object Capabilities = new { tools = new { }, resources = new { } };
+    private static readonly HashSet<string> LiveTools = EditorToolCatalog.List()["tools"]!.AsArray()
+        .Select(tool => tool!["name"]!.GetValue<string>()).ToHashSet(StringComparer.Ordinal);
     private static readonly JsonElement Empty = JsonSerializer.SerializeToElement(new { });
     private readonly SemaphoreSlim _writing = new(1, 1);
     private readonly ConcurrentDictionary<string, CancellationTokenSource> _pending = new();
@@ -91,18 +99,20 @@ internal sealed class StdioServer(EditorConnection editor) : IDisposable
             { await ErrorAsync(id, -32602, "Expected protocolVersion, capabilities and clientInfo."); return; }
             _legacyPhase = 1;
             await SuccessAsync(id, new { protocolVersion = Legacy.Contains(revision.GetString()) ? revision.GetString() : Legacy[0],
-                capabilities = Capabilities, serverInfo = Info });
+                capabilities = Capabilities, serverInfo = Info, instructions = ProgramKnowledge.Instructions });
             return;
         }
         if (method == "server/discover")
         {
             await SuccessAsync(id, new { resultType = "complete", supportedVersions = Supported, capabilities = Capabilities,
-                _meta = new Dictionary<string, object> { ["io.modelcontextprotocol/serverInfo"] = Info } });
+                _meta = new Dictionary<string, object> { ["io.modelcontextprotocol/serverInfo"] = Info },
+                instructions = ProgramKnowledge.Instructions });
             return;
         }
         if (method == "ping") { await SuccessAsync(id, modern ? new { resultType = "complete" } : (object)new { }); return; }
         if (!modern && _legacyPhase < 2) { await ErrorAsync(id, -32002, "Initialize the MCP connection first."); return; }
-        if (method is not ("tools/list" or "tools/call")) { await ErrorAsync(id, -32601, "Unknown method."); return; }
+        if (method is not ("tools/list" or "tools/call" or "resources/list" or "resources/read" or "resources/templates/list"))
+        { await ErrorAsync(id, -32601, "Unknown method."); return; }
         if (method == "tools/call" && (!p.TryGetProperty("name", out var name) || name.ValueKind != JsonValueKind.String
             || (p.TryGetProperty("arguments", out var arguments) && arguments.ValueKind != JsonValueKind.Object)))
         { await ErrorAsync(id, -32602, "A tool call requires a name and object arguments."); return; }
@@ -115,7 +125,25 @@ internal sealed class StdioServer(EditorConnection editor) : IDisposable
         if (!_pending.TryAdd(key, client)) { await ErrorAsync(id, -32600, "Request ID already in use."); return; }
         try
         {
-            var result = await editor.CallAsync(method, p, timeout.Token);
+            JsonNode result;
+            switch (method)
+            {
+                case "tools/list": result = ProgramKnowledge.ListTools(); break;
+                case "resources/list": result = ProgramKnowledge.ListResources(); break;
+                case "resources/templates/list": result = new JsonObject { ["resourceTemplates"] = new JsonArray() }; break;
+                case "resources/read":
+                    if (!p.TryGetProperty("uri", out var uri) || uri.ValueKind != JsonValueKind.String)
+                    { await ErrorAsync(id, -32602, "A resource URI is required."); return; }
+                    try { result = ProgramKnowledge.ReadResource(p); }
+                    catch (ArgumentException ex) { await ErrorAsync(id, -32002, ex.Message); return; }
+                    break;
+                default:
+                    if (ProgramKnowledge.TryCall(p, out result)) break;
+                    if (!LiveTools.Contains(p.GetProperty("name").GetString()!))
+                    { await ErrorAsync(id, -32602, "Unknown GoPrevis tool."); return; }
+                    result = await editor.CallAsync(method, p, timeout.Token);
+                    break;
+            }
             if (modern && result is JsonObject obj) obj["resultType"] = "complete";
             if (!client.IsCancellationRequested) await SuccessAsync(id, result);
         }

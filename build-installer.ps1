@@ -15,7 +15,7 @@ $required = @(
     'GoPrevis.exe', 'GoPrevis.pck', 'assets\goprevis.ico', 'GoPrevis-User-Guide-EN.pdf',
     'data_GoPrevis_windows_x86_64\GoPrevis.dll', 'data_GoPrevis_windows_x86_64\hostfxr.dll',
     'data_GoPrevis_windows_x86_64\coreclr.dll', 'tools\ffmpeg\ffmpeg.exe', 'tools\mcp\GoPrevis.Mcp.exe',
-    'docs\ANIMATION-EDITOR.md', 'docs\MCP.md', 'docs\SCENE-ARCHIVE.md',
+    'docs\ANIMATION-EDITOR.md', 'docs\MCP.md', 'docs\SCENE-ARCHIVE.md', 'docs\WINDOWS-INSTALLATION.md',
     'examples\city-street-15s.goprevis', 'LICENSES\GODOT-LICENSE.txt'
 )
 foreach ($name in $required) {
@@ -23,7 +23,7 @@ foreach ($name in $required) {
         throw "Windows export is incomplete. Missing $name in $export. Run build.ps1 first."
     }
 }
-foreach ($name in @('GoPrevis.exe', 'data_GoPrevis_windows_x86_64\GoPrevis.dll')) {
+foreach ($name in @('GoPrevis.exe', 'data_GoPrevis_windows_x86_64\GoPrevis.dll', 'tools\mcp\GoPrevis.Mcp.exe')) {
     $metadata = (Get-Item -LiteralPath (Join-Path $export $name)).VersionInfo
     $built = '{0}.{1}.{2}' -f $metadata.FileMajorPart, $metadata.FileMinorPart, $metadata.FileBuildPart
     if ($built -ne $version) { throw "$name is $built but the project is $version. Rebuild the Windows export." }

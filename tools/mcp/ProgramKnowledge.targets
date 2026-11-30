@@ -1,0 +1,12 @@
+<Project>
+  <!-- These are the same authored sources used by the PDF manual and project documentation.
+       Embedding them keeps a single-file stdio server useful without starting the editor. -->
+  <ItemGroup>
+    <EmbeddedResource Include="../../docs/manual/guide.xml" LogicalName="GoPrevis.Help.Manual.xml" />
+    <EmbeddedResource Include="../../docs/ANIMATION-EDITOR.md" LogicalName="GoPrevis.Help.Animation.md" />
+    <EmbeddedResource Include="../../docs/SCENE-ARCHIVE.md" LogicalName="GoPrevis.Help.Archive.md" />
+    <EmbeddedResource Include="../../docs/WINDOWS-INSTALLATION.md" LogicalName="GoPrevis.Help.Installation.md" />
+    <EmbeddedResource Include="../../docs/MCP.md" LogicalName="GoPrevis.Help.Connection.md" />
+    <EmbeddedResource Include="../../docs/MCP-AGENT-GUIDE.md" LogicalName="GoPrevis.Help.Recipes.md" />
+  </ItemGroup>
+</Project>

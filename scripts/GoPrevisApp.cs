@@ -78,6 +78,7 @@ public partial class GoPrevisApp : Control
     }
     public override void _Notification(int what)
     {
+        if (what == NotificationWMWindowFocusIn) _mcpHost?.MarkActive();
         if (what == NotificationWMWindowFocusOut)
         {
             _animationSpaceHeld = _animationSpacePanned = false;
@@ -107,7 +108,7 @@ public partial class GoPrevisApp : Control
         {
             ApplyStartupProjectArguments();
             OfferCrashRecoveryIfPresent();
-            if (OS.GetCmdlineUserArgs().Contains("--enable-mcp")) SetMcpEnabled(true);
+            InitializeMcpAccess();
         }
     }
 
@@ -355,6 +356,7 @@ public partial class GoPrevisApp : Control
     public override void _Process(double delta)
     {
         if(CommitPendingPropertyEdits())SetTime(_time);UpdateCompactChrome();RefreshHistoryControls();
+        UpdateMcpAccess(delta);
         _mcpHost?.Pump();
         if (_playing)
         {
@@ -538,7 +540,13 @@ public partial class GoPrevisApp : Control
     void SaveTo(string path)
     {
         if (SceneArchive.IsArchive(path)) { SaveSceneArchive(path, true); return; }
-        path=ProjectSavePath(path); var document = Snapshot(); string baseDirectory = Path.GetDirectoryName(Path.GetFullPath(path))!;
+        path=ProjectSavePath(path);
+        string text=WritePlainProject(path);
+        RebindSavedProjectHistory(_projectPath,path);_projectPath = path;MarkProjectClean(text); Status("Saved cameras, motion clips, paths and assets: " + Path.GetFileName(path));
+    }
+    string WritePlainProject(string path)
+    {
+        var document = Snapshot(); string baseDirectory = Path.GetDirectoryName(Path.GetFullPath(path))!;
         string assetFolder = Path.GetFileNameWithoutExtension(path) + ".assets"; string assetDirectory = Path.Combine(baseDirectory, assetFolder); Directory.CreateDirectory(assetDirectory);
         var pathComparer=OperatingSystem.IsWindows()?StringComparer.OrdinalIgnoreCase:StringComparer.Ordinal;
         var bundled=new Dictionary<string,string>(pathComparer);
@@ -547,6 +555,9 @@ public partial class GoPrevisApp : Control
             string full=Path.GetFullPath(source);
             if(bundled.TryGetValue(full,out string? existing))return existing;
             if(!File.Exists(full))throw new FileNotFoundException("A referenced project asset is missing: "+Path.GetFileName(full),full);
+            if (preferredName.Length>180 || preferredName.IndexOfAny(Path.GetInvalidFileNameChars())>=0 ||
+                preferredName.Contains('/') || preferredName.Contains('\\'))
+                preferredName=ProjectDocumentStore.ComputeSha256Hex(preferredName)+Path.GetExtension(full);
             string target;
             if(Path.GetExtension(full).Equals(".gltf",StringComparison.OrdinalIgnoreCase))
             {
@@ -593,7 +604,7 @@ public partial class GoPrevisApp : Control
             File.WriteAllText(temporary,text);if(File.Exists(path))File.Copy(path,path+".bak",true); File.Move(temporary, path, true);
         }
         finally{if(File.Exists(temporary))File.Delete(temporary);}
-        RebindSavedProjectHistory(_projectPath,path);_projectPath = path;MarkProjectClean(text); Status("Saved cameras, motion clips, paths and assets: " + Path.GetFileName(path));
+        return text;
     }
     void OpenProject() { if(IsBusy)return; ChooseFile("Open GoPrevis project", FileDialog.FileModeEnum.OpenFile, new[] { "*.goprevis,*.goprevispack,*.genprevis,*.previs ; GoPrevis projects and scene archives" },path=>RequestProjectTransition(()=>LoadProjectFromPath(path),"opening another project")); }
     void LoadProjectFromPath(string path)
