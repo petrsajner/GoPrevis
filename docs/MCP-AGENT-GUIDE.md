@@ -14,9 +14,36 @@ For version-specific behavior, check **current/connection**, **current/installat
 4. Refresh `get_scene` after selecting an item, moving the playhead or a manual edit. Supply its revision to `apply_edits`. Put additions, path or motion operations and camera controls first, then property edits and keys. Use the revision again only if it still matches. A batch can contain up to 128 operations and forms one Undo step.
 5. Inspect `preview_frame` from the intended camera at several times. The image shows the shot without editor handles. Check feet, facing direction, timing at a turn, the silhouette, screen direction and subject visibility. Describe the results and make a smaller corrective batch if needed. Save the shot explicitly with the project tools after the result has been accepted.
 
+## Extend a set behind the camera
+
+Start with `get_scene` and note the shot camera and the time. Use `inspect_view` with `mode: "reverse_camera"` at that time to turn a temporary view through 180 degrees. For a room with a ceiling, request `mode: "top"` with `cutHeight` in world metres above the floor. Set `target` to a world XYZ point and `orthoSize` to the required span in metres. A custom perspective view accepts `position` and `target`. Its PNG and caption describe the vantage point without adding a camera to the shot.
+
+Inspect an existing wall, column or door with `inspect_object`. Each row identifies a mesh path within its object and a surface index. Read the world-space bounds and material details. Use `query` and `offset` to find a particular molding. Pass its `path` back to `inspect_view` as `focusPart` alongside the owning `focusId` for a close view. Multiple surfaces can belong to the same mesh.
+
+To repeat an existing detail, apply `copy_geometry` using its scene `sourceObjectId` and exact `sourcePart` path. Omit the part to copy the whole object's visible geometry. A copy captures the geometry at the current playhead. Give it an independent ID and animate its placement on the timeline. For a new door leaf, define its planar outline around the intended hinge and extrude it along local +Z. Supply the vertices once around the boundary in either order. Concave outlines work. Use separate solids for openings or detached pieces. A surface can inherit the UV-mapped finish from a specific material on an existing mesh. Position, rotation and scale refer to the new object's pivot.
+
+For example, the following batch builds a 1.2-metre-wide door panel with clipped upper corners, places a hinge at its left edge and opens it by 75 degrees. Replace the sample position and timing with measurements from the actual set. Add optional `materialObjectId`, `materialPart` and `materialSurface` to the profile to use an inspected surface.
+
+```json
+{
+  "expectedRevision": "<revision from get_scene>",
+  "operations": [
+    {"op":"extrude_profile","id":"west-panel","name":"West door panel","position":[-1.2,0,4],"profile":{"outline":[[0,0],[1.2,0],[1.2,2.1],[1.05,2.25],[0.15,2.25],[0,2.1]],"depth":0.08}},
+    {"op":"key_property","id":"west-panel","path":"Transform.Rotation.Y","time":0,"value":0},
+    {"op":"key_property","id":"west-panel","path":"Transform.Rotation.Y","time":2,"value":75}
+  ]
+}
+```
+
+Check the join from the side, the open silhouette from above and the result from the actual shot camera at the beginning, turn and end. For an enclosed room, a plan below the lintel shows the remaining clear width. Use `save_project_as` with a new archive name when a single transferable file is needed.
+
+For a faceted finial, folded canopy or other nonplanar shape, use `create_mesh`. Supply `geometry.vertices` in local XYZ metres and `geometry.triangles` as a flat list of zero-based indices, counterclockwise when viewed from outside. Supply one pair in `geometry.uvs` per vertex for custom texture placement. Duplicate a vertex when its UV differs across a seam. The same material reference fields work on this geometry. Each creation makes an independent static mesh with animatable object properties.
+
 ## World space and timing
 
 Coordinates are metres, with Y up. Shot cameras look along their local −Z axis. Read the project's duration and frame rate instead of assuming 24 fps. A time in frames becomes seconds by dividing by FPS. Standard Euler transform channels and orbit sweeps use degrees. Asset forward axes and pivots can differ, so inspect the result before assigning large rotation offsets. Position bounds describe the evaluated geometry, which can extend away from the object's origin.
+
+To change the format or length before animating, use an initial `set_shot` operation with `id: "scene"` and the requested `duration` in seconds, `fps`, or both `width` and `height` in pixels. Use `remove_item` with an object's or camera's ID to remove a temporary stand-in during the same undoable batch.
 
 For travel across the scene use a timed path. Its points are absolute world positions and their times are increasing shot seconds. **Constant speed** assigns intermediate arrivals by curve arc length; **Smooth authored** respects intermediate timing with continuous passage; **Authored** retains deliberate per-point easing or stops. A forward walk typically uses **orientToPath** enabled, zero authored yaw correction and compatible in-place mocap. Use clip animation for the body's gait, then the path for world travel and property keys for intentional corrections. Choose overlapping motion clips for a crossfade and a compatible idle or static ending when the figure stops.
 

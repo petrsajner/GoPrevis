@@ -10,6 +10,7 @@ public sealed class AiReviewedProposal
 {
     public AiScenePlan Plan {get;set;}=new();
     public string[] Operations {get;set;}=Array.Empty<string>();
+    public bool ImagesPending {get;set;}
 }
 public sealed class AiGenerationSession
 {

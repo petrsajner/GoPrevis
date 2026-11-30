@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Text.Json;
@@ -16,7 +17,8 @@ public sealed partial class AiDirectorClient
         Func<string,JsonObject,Task<string>> readTool,Action<AiScenePlan> validate,Action<string> progress,CancellationToken cancellation,
         Func<AiScenePlan,CancellationToken,Task<AiVisualReview>>? preview=null,AiGenerationSession? session=null,
         Action<AiGenerationSession>? checkpoint=null,IReadOnlyList<AiPreviewImage>? references=null,
-        decimal maxEstimatedUsd=0,int maxRequests=0)
+        decimal maxEstimatedUsd=0,int maxRequests=0,
+        Func<JsonObject,AiScenePlan?,CancellationToken,Task<AiPreviewImage>>? inspectView=null)
     {
         if(string.IsNullOrWhiteSpace(connection.Key))throw new InvalidOperationException("Connect an API key first.");
         if(string.IsNullOrWhiteSpace(prompt))throw new ArgumentException("Describe the shot first.");
@@ -75,17 +77,18 @@ public sealed partial class AiDirectorClient
             if(!session.ResponseAdded){AppendModelOutput(session,pending);session.ResponseAdded=true;Save();}
             for(int i=session.NextTool;i<calls.Count;i++)
             {
-                cancellation.ThrowIfCancellationRequested();var call=calls[i];session.Actions.Add(call.Name);
-                progress(call.Name switch{"search_library"=>"Searching library…","inspect_scene_plan" or "inspect_staged_scene"=>"Rehearsing and reviewing proposed scene…","stage_scene_changes"=>"Saving draft scene section…","apply_scene_plan"=>"Applying the reviewed shot…",_=>"Using "+call.Name+"…"});
+                cancellation.ThrowIfCancellationRequested();var call=calls[i];
+                progress(call.Name switch{"search_library"=>"Searching library…","inspect_object"=>"Inspecting geometry and materials…","inspect_view"=>"Rendering an inspection view…","inspect_scene_plan" or "inspect_staged_scene"=>"Rehearsing and reviewing proposed scene…","stage_scene_changes"=>"Saving draft scene section…","apply_scene_plan"=>"Applying the reviewed shot…",_=>"Using "+call.Name+"…"});
                 string result;
-                try{result=await ExecuteTool(connection,session,call,readTool,validate,preview,cancellation);repeatedErrors=0;lastToolError="";}
-                catch(Exception error)when(error is ArgumentException or FormatException or InvalidOperationException)
+                try{result=await ExecuteTool(session,call,readTool,validate,preview,inspectView,cancellation);repeatedErrors=0;lastToolError="";}
+                catch(Exception error)when(error is ArgumentException or FormatException or InvalidOperationException or InvalidDataException)
                 {
                     if(error.Message==lastToolError)repeatedErrors++;else{lastToolError=error.Message;repeatedErrors=1;}
                     session.LastIssue=error.Message;progress("Correcting plan: "+error.Message);
                     if(repeatedErrors>=6){session.PendingResponse=null;session.ResponseAdded=false;session.NextTool=0;Save();throw new InvalidOperationException("AI Director repeated the same validation error six times: "+error.Message);}
                     result=JsonSerializer.Serialize(new{error=error.Message,instruction="Continue from the staged draft. Correct the issue and inspect the revised proposal."});
                 }
+                session.Actions.Add(call.Name);
                 session.NextTool=i+1;
                 if(session.ReadyPlan!=null){session.Status="Ready";Save();return session.Result();}
                 if(connection.Provider=="openai")session.Responses.Add(new JsonObject{["type"]="function_call_output",["call_id"]=call.Id,["output"]=result});
@@ -94,7 +97,11 @@ public sealed partial class AiDirectorClient
                 else session.Chat.Add(new JsonObject{["role"]="tool",["tool_call_id"]=call.Id,["content"]=result});
                 Save();
             }
-            if(session.RenderedImages.Count>0)AppendImages(session,session.RenderedImages,session.GeminiResults,true);
+            if(session.RenderedImages.Count>0)
+            {
+                AppendImages(session,session.RenderedImages,session.GeminiResults,true);
+                foreach(var review in session.Reviewed.Values)review.ImagesPending=false;
+            }
             else if(session.GeminiResults.Count>0)session.Gemini.Add(new JsonObject{["role"]="user",["parts"]=session.GeminiResults.DeepClone()});
             if(calls.Count==0)
             {
@@ -105,9 +112,29 @@ public sealed partial class AiDirectorClient
             session.PendingResponse=null;session.ResponseAdded=false;session.NextTool=0;session.GeminiResults=new();session.RenderedImages.Clear();Save();
         }
     }
-    async Task<string> ExecuteTool(AiDirectorConnection connection,AiGenerationSession session,StoredCall call,
-        Func<string,JsonObject,Task<string>> readTool,Action<AiScenePlan> validate,Func<AiScenePlan,CancellationToken,Task<AiVisualReview>>? preview,CancellationToken cancellation)
+    static async Task<string> ExecuteTool(AiGenerationSession session,StoredCall call,
+        Func<string,JsonObject,Task<string>> readTool,Action<AiScenePlan> validate,Func<AiScenePlan,CancellationToken,Task<AiVisualReview>>? preview,
+        Func<JsonObject,AiScenePlan?,CancellationToken,Task<AiPreviewImage>>? inspectView,CancellationToken cancellation)
     {
+        if (call.Name is "inspect_object" or "inspect_view")
+        {
+            var args = new JsonObject(call.Arguments.Where(p => p.Value != null)
+                .Select(p => KeyValuePair.Create(p.Key, p.Value?.DeepClone())));
+            if (call.Name == "inspect_object") return await readTool(call.Name, args);
+            if (inspectView == null) throw new InvalidOperationException("The inspection renderer is unavailable.");
+            string source = args["source"]?.GetValue<string>() ?? "current";
+            args.Remove("source");
+            AiScenePlan? draft = source switch
+            {
+                "current" => null,
+                "draft" => session.Draft ?? throw new ArgumentException("Stage a scene section before inspecting the draft."),
+                _ => throw new ArgumentException("Choose current or draft as the inspection source.")
+            };
+            var image = await inspectView(args, draft, cancellation);
+            // Preserve the result and image together in the checkpoint for this tool call.
+            session.RenderedImages.Add(new AiPreviewImage(source + " scene · " + image.Caption, image.DataUrl));
+            return JsonSerializer.Serialize(new { source, caption = image.Caption, image = "Attached inspection view." });
+        }
         if(call.Name=="stage_scene_changes")
         {
             var batch=call.Arguments.Deserialize<AiScenePlan>(Json)??throw new ArgumentException("A scene section is required.");session.Stage(batch);
@@ -130,11 +157,12 @@ public sealed partial class AiDirectorClient
             if(valid&&preview!=null)
             {
                 var visual=await preview(plan,cancellation);session.RenderedImages.AddRange(visual.Images);report["visualReview"]=JsonSerializer.SerializeToNode(new{visual.Passed,visual.Summary,visual.Errors,visual.Measurements,imageCount=visual.Images.Count},Json);
+                if(visual.Images.Count==0)throw new InvalidOperationException("The rendered preview contains no images. Rehearse the scene again.");
                 if(!visual.Passed){valid=false;report["valid"]=false;session.LastIssue=string.Join(" ",visual.Errors);}
             }
             if(valid)
             {
-                string id="review-"+(++session.ReviewIndex);session.Reviewed[id]=new(){Plan=plan,Operations=report["operations"]?.AsArray().Select(o=>o!.GetValue<string>()).ToArray()??Array.Empty<string>()};report["planId"]=id;
+                string id="review-"+(++session.ReviewIndex);session.Reviewed[id]=new(){Plan=plan,ImagesPending=preview!=null,Operations=report["operations"]?.AsArray().Select(o=>o!.GetValue<string>()).ToArray()??Array.Empty<string>()};report["planId"]=id;
                 if(preview==null)session.Approved.Add(id);
             }
             else session.LastIssue=report["errors"]?.ToJsonString()??session.LastIssue;
@@ -144,6 +172,7 @@ public sealed partial class AiDirectorClient
         {
             string id=call.Arguments["planId"]?.GetValue<string>()??"",decision=call.Arguments["decision"]?.GetValue<string>()??"",notes=call.Arguments["notes"]?.GetValue<string>()??"";
             if(!session.Reviewed.TryGetValue(id,out var proposal))throw new ArgumentException("Inspect a valid complete plan first.");if(notes.Length<20)throw new ArgumentException("Describe concrete observations from the rendered frames.");
+            if(proposal.ImagesPending)throw new ArgumentException("Wait for the rendered images in the next turn, then assess the preview.");
             if(decision=="Accept"){session.Approved.Add(id);proposal.Operations=proposal.Operations.Concat(new[]{"Visual rehearsal: "+notes}).ToArray();return JsonSerializer.Serialize(new{status="visual_preview_accepted",planId=id,notes});}
             if(decision=="Revise"){session.Reviewed.Remove(id);return JsonSerializer.Serialize(new{status="revision_required",notes,instruction="Stage or inspect a corrected proposal."});}throw new ArgumentException("Preview decision must be Accept or Revise.");
         }
@@ -182,7 +211,8 @@ public sealed partial class AiDirectorClient
             responses.Insert(0,new JsonObject{["type"]="input_text",["text"]=session.Responses[^1]!["content"]!.GetValue<string>()});session.Responses[^1]!["content"]=responses;
             foreach(var part in geminiResults)session.Gemini[^1]!["parts"]!.AsArray().Add(part?.DeepClone());
         }
-        else
-        {session.Chat.Add(new JsonObject{["role"]="user",["content"]=chat});session.Responses.Add(new JsonObject{["role"]="user",["content"]=responses});session.Gemini.Add(new JsonObject{["role"]="user",["parts"]=geminiResults.DeepClone()});}
+        else if(session.Provider=="openrouter")session.Chat.Add(new JsonObject{["role"]="user",["content"]=chat});
+        else if(session.Provider=="openai")session.Responses.Add(new JsonObject{["role"]="user",["content"]=responses});
+        else session.Gemini.Add(new JsonObject{["role"]="user",["parts"]=geminiResults.DeepClone()});
     }
 }

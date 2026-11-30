@@ -1,6 +1,6 @@
 # Installing GoPrevis on Windows
 
-1. Open **GoPrevis-0.26.0-Windows-x64-Setup.exe** on 64-bit Windows.
+1. Open **GoPrevis-0.27.0-Windows-x64-Setup.exe** on 64-bit Windows.
 2. Use the suggested installation folder, or choose a different folder in the installer. Select **Create a desktop shortcut** if you want one.
 3. Select **Install**, then **Launch GoPrevis**. Next time, open **GoPrevis** from the Windows Start menu.
 

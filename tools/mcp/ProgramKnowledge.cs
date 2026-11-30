@@ -14,6 +14,7 @@ internal static class ProgramKnowledge
         "Search or read the English manual with search_program_help and read_program_help. " +
         "Knowledge and tool discovery work before the editor starts. " +
         "Before editing, read get_scene for object IDs and the current revision. Inspect get_properties for exact channels. " +
+        "For scene extensions scout top and reverse views with inspect_view. Read inspect_object for mesh paths, dimensions and source materials. Use copy_geometry to repeat details, extrude_profile for a planar outline or create_mesh for a custom 3D surface. " +
         "Prefer native travel paths for characters and native orbit/follow/path controls for cameras. " +
         "Use preview_frame to inspect the result and the project tools to save it.";
 

@@ -1,4 +1,6 @@
-# GoPrevis 0.26.0 Alpha
+# GoPrevis 0.27.0 Alpha
+
+AI Director and local MCP clients can inspect a scene from a temporary camera, examine imported mesh parts and materials, copy modeled details, extrude new profiles and build custom triangle meshes for scenery. Use **Edit current scene** in AI Director to extend an existing set.
 
 AI Director offers GPT-6.2 Astra, GPT-6.2 Sol, Claude Fable 5.2 and Gemini 4 Neon, with GPT-6 Luna, Claude Haiku 5.5 and Gemini 3.8 Flash under **Budget**. **Browse models…** opens a searchable OpenRouter directory. Select a model by name to use it for new requests.
 

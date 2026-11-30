@@ -106,7 +106,7 @@ public partial class GoPrevisApp
     {
         var item=doc.Objects.FirstOrDefault(e=>e.Id==id);
         var camera=doc.Cameras.FirstOrDefault(c=>c.Id==id);
-        bool creating=kind is "add_object" or "import_glb" or "add_camera";
+        bool creating=kind is "add_object" or "import_glb" or "add_camera" or "copy_geometry" or "extrude_profile" or "create_mesh";
         if(creating)
         {
             AiId(id);
@@ -118,9 +118,39 @@ public partial class GoPrevisApp
         var plan=new AiScenePlan();
         switch(kind)
         {
+            case "set_shot":
+                if(id!="scene")throw new ArgumentException("Use id='scene' for shot settings.");
+                if(op.ContainsKey("width")!=op.ContainsKey("height"))throw new ArgumentException("Provide both width and height for the shot.");
+                plan.Duration=op.ContainsKey("duration")?McpNumber(op,"duration"):0;
+                plan.Fps=op["fps"]?.GetValue<int>()??0;
+                plan.Width=op["width"]?.GetValue<int>()??0;
+                plan.Height=op["height"]?.GetValue<int>()??0;
+                if(op.ContainsKey("duration") && plan.Duration<=0 || op.ContainsKey("fps") && plan.Fps<=0 ||
+                    op.ContainsKey("width") && (plan.Width<=0 || plan.Height<=0))
+                    throw new ArgumentException("Explicit shot dimensions, FPS and duration must be positive.");
+                break;
+            case "remove_item":
+                if(camera!=null && doc.Cameras.Count==1)throw new ArgumentException("The shot needs a camera. Add a replacement before removing this one.");
+                plan.RemoveIds.Add(id);
+                break;
             case "add_object":
                 plan.Objects.Add(new AiObject {Id=id,Name=label,AssetId=McpText(op,"assetId"),Position=VectorArg("position"),
                     Rotation=VectorArg("rotation"),Scale=VectorArg("scale")});
+                break;
+            case "copy_geometry":
+                plan.Objects.Add(new AiObject {Id=id,Name=label,SourceObjectId=McpText(op,"sourceObjectId"),
+                    SourcePart=op["sourcePart"]?.GetValue<string>()??"",Position=VectorArg("position"),
+                    Rotation=VectorArg("rotation"),Scale=VectorArg("scale")});
+                break;
+            case "extrude_profile":
+                plan.Objects.Add(new AiObject {Id=id,Name=label,
+                    Profile=op["profile"]?.Deserialize<AiExtrusionProfile>(AiDirectorClient.Json) ?? throw new ArgumentException("Provide an extrusion profile."),
+                    Position=VectorArg("position"),Rotation=VectorArg("rotation"),Scale=VectorArg("scale"),Color=VectorArg("color")});
+                break;
+            case "create_mesh":
+                plan.Objects.Add(new AiObject {Id=id,Name=label,
+                    Geometry=op["geometry"]?.Deserialize<AiMeshGeometry>(AiDirectorClient.Json) ?? throw new ArgumentException("Provide mesh geometry."),
+                    Position=VectorArg("position"),Rotation=VectorArg("rotation"),Scale=VectorArg("scale"),Color=VectorArg("color")});
                 break;
             case "import_glb":
                 if(doc.Objects.Count>=500||label.Length>120)throw new ArgumentException("Scene or name limit exceeded.");

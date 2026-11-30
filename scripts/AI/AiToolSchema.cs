@@ -3,13 +3,34 @@ using System.Linq;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using GoPrevis.Mcp;
 
 namespace GoPrevis;
 
 public static class AiToolSchema
 {
+    // Direct providers require every property to be present under strict tool calling.
+    // Derive both clients' field shapes from the same version of the editor API.
+    public static JsonObject Inspection(string tool)
+    {
+        var declaration = EditorToolCatalog.List()["tools"]!.AsArray().Single(entry => entry!["name"]!.GetValue<string>() == tool)!;
+        var schema = declaration["inputSchema"]!.DeepClone().AsObject();
+        var fields = schema["properties"]!.AsObject();
+        var required = schema["required"]!.AsArray();
+        if (tool == "inspect_view")
+            fields["source"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("current", "draft") };
+        foreach (var name in fields.Select(pair => pair.Key).ToArray())
+        {
+            if (required.Any(item => item!.GetValue<string>() == name)) continue;
+            fields[name] = new JsonObject { ["anyOf"] = new JsonArray(fields[name]!.DeepClone(), new JsonObject { ["type"] = "null" }) };
+            required.Add(name);
+        }
+        return schema;
+    }
     public static JsonObject For(Type type)
     {
+        if(Nullable.GetUnderlyingType(type) is {} valueType)
+            return new JsonObject{["anyOf"]=new JsonArray(For(valueType),new JsonObject{["type"]="null"})};
         if(type==typeof(string))return new(){["type"]="string"};
         if(type==typeof(bool))return new(){["type"]="boolean"};
         if(type==typeof(int))return new(){["type"]="integer"};
@@ -27,7 +48,7 @@ public static class AiToolSchema
             if(property.Name is "PathTiming" or "AimPathTiming")schema["enum"]=new JsonArray("Authored","Constant speed","Smooth authored");
             if(property.Name=="Intent")schema["enum"]=new JsonArray("Auto","Static","Follow","Orbit","Dolly","Crane","Path","Manual");
             if(type==typeof(AiCameraMovement)&&property.Name=="Mode")schema["enum"]=new JsonArray("None","Orbit","Path");
-            if(new NullabilityInfoContext().Create(property).ReadState==NullabilityState.Nullable)schema=new JsonObject{["anyOf"]=new JsonArray(schema,new JsonObject{["type"]="null"})};
+            if(!property.PropertyType.IsValueType && new NullabilityInfoContext().Create(property).ReadState==NullabilityState.Nullable)schema=new JsonObject{["anyOf"]=new JsonArray(schema,new JsonObject{["type"]="null"})};
             properties[name]=schema;required.Add(name);
         }
         return new(){["type"]="object",["properties"]=properties,["required"]=required,["additionalProperties"]=false};

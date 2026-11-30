@@ -88,6 +88,14 @@ public partial class GoPrevisApp
         if (error != Godot.Error.Ok) throw new IOException("Could not create the interchange GLB (" + error + ").");
     }
 
+    static MeshInstance3D StaticMeshWithMaterials(MeshInstance3D source, Mesh geometry)
+    {
+        var copy = new MeshInstance3D { Mesh = geometry, Skeleton = new NodePath("") };
+        for (int i = 0; i < source.Mesh.GetSurfaceCount(); i++)
+            copy.SetSurfaceOverrideMaterial(i, source.GetActiveMaterial(i));
+        return copy;
+    }
+
     // The native document owns editable motion. This second representation is
     // a standard posed scene that other 3D applications can open immediately.
     void WriteSceneInterchange(string file)
@@ -108,9 +116,7 @@ public partial class GoPrevisApp
                 var mesh = original.Mesh;
                 if (original.Skin != null && original.GetNodeOrNull<Skeleton3D>(original.Skeleton) != null)
                     mesh = original.BakeMeshFromCurrentSkeletonPose() ?? throw new InvalidDataException("Cannot capture the posed mesh: " + original.Name);
-                var copy = new MeshInstance3D { Mesh=mesh };
-                for (int i=0; i<original.Mesh.GetSurfaceCount(); i++)
-                    copy.SetSurfaceOverrideMaterial(i, original.GetActiveMaterial(i));
+                var copy = StaticMeshWithMaterials(original, mesh);
                 Attach(parent, copy, original.Name, relative);
             }
             foreach (var entry in _entries.Where(e=>e.Node.IsVisibleInTree()))

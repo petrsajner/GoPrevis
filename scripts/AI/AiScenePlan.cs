@@ -30,6 +30,10 @@ public sealed class AiObject
     public string PathTiming {get;set;}="Authored";
     public string Id {get;set;}="";
     public string AssetId {get;set;}="";
+    public string SourceObjectId {get;set;}="";
+    public string SourcePart {get;set;}="";
+    public AiExtrusionProfile? Profile {get;set;}
+    public AiMeshGeometry? Geometry {get;set;}
     public string Name {get;set;}="";
     public float[] Position {get;set;}=Array.Empty<float>();
     public float[] Rotation {get;set;}=Array.Empty<float>();

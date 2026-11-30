@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -42,15 +43,46 @@ public partial class GoPrevisApp
         }
         return new(entry.Data.Id,count,weight>.000001f?score/weight:0,frames>0?toeScore/frames:0,frames>0?faceScore/frames:0,frames>0?travelSpeed/frames:0,count>0?stanceSpeed/count:0);
     }
-    async Task<AiVisualReview> PreviewAiPlan(AiScenePlan plan,bool replace,CancellationToken cancellation)
+    async Task<T> InAiDraft<T>(AiScenePlan plan,bool replace,Func<Task<T>> inspect,CancellationToken cancellation)
     {
-        if(DisplayServer.GetName()=="headless")throw new InvalidOperationException("AI visual review requires the graphics renderer.");
         var original=Snapshot();string project=_projectPath;double originalTime=_time;string? selected=_selected?.Data.Id,selectedCamera=_selectedCamera?.Id;var undo=_undo.ToArray();var redo=_redo.ToArray();bool pilot=_pilot;var editor=_editorCamera.Transform;
-        var review=new AiVisualReview();SubViewport? view=null;var images=new List<Image>();_dirtyTrackingSuspended++;
+        string status=_status.Text;_dirtyTrackingSuspended++;
         try
         {
-            if(_aiProgress!=null)_aiProgress.Text="Rehearsing proposed shot · checking the actual rendered animation…";
             await ApplyAiPlan(plan,replace,cancellation);
+            return await inspect();
+        }
+        finally
+        {
+            try
+            {
+                Restore(original,"");_projectPath=project;SetTime(originalTime);RestoreInteractionSelection(selected,selectedCamera);_pilot=pilot;_editorCamera.Transform=editor;
+                _undo.Clear();_redo.Clear();foreach(var item in undo.Reverse())_undo.Push(item);foreach(var item in redo.Reverse())_redo.Push(item);
+                Status(status);RefreshHistoryControls();
+            }
+            finally{_dirtyTrackingSuspended--;RefreshProjectDirtyState();}
+        }
+    }
+
+    Task<AiPreviewImage> InspectAiView(JsonObject args,AiScenePlan? draft,CancellationToken cancellation)
+    {
+        if (draft != null) return InAiDraft(draft,_aiReplaceScene,()=>AgentInspectView(args,cancellation),cancellation);
+        if (_aiReplaceScene) throw new ArgumentException("New scene starts empty. Stage a scene section and use source=draft to inspect it.");
+        return AgentInspectView(args,cancellation);
+    }
+
+    Task<AiVisualReview> PreviewAiPlan(AiScenePlan plan,bool replace,CancellationToken cancellation)
+    {
+        if(DisplayServer.GetName()=="headless")throw new InvalidOperationException("AI visual review requires the graphics renderer.");
+        if(_aiProgress!=null)_aiProgress.Text="Rehearsing proposed shot · checking the actual rendered animation…";
+        return InAiDraft(plan,replace,()=>CaptureAiRehearsal(cancellation),cancellation);
+    }
+
+    async Task<AiVisualReview> CaptureAiRehearsal(CancellationToken cancellation)
+    {
+        var review=new AiVisualReview();SubViewport? view=null;var images=new List<Image>();
+        try
+        {
             int width=480,height=(int)Math.Round(width/ProjectAspect);if(height>360){height=360;width=(int)Math.Round(height*ProjectAspect);}width=Math.Max(64,width);height=Math.Max(64,height);
             view=new SubViewport{Size=new Vector2I(width,height),World3D=_sceneViewport.World3D,RenderTargetUpdateMode=SubViewport.UpdateMode.Once,PositionalShadowAtlasSize=2048,Msaa3D=Viewport.Msaa.Msaa4X};AddChild(view);
             var camera=new Camera3D{Current=true,CullMask=1,KeepAspect=Camera3D.KeepAspectEnum.Width};view.AddChild(camera);
@@ -92,8 +124,7 @@ public partial class GoPrevisApp
         }
         finally
         {
-            foreach(var image in images)image.Dispose();view?.QueueFree();Restore(original,"");_projectPath=project;SetTime(originalTime);RestoreInteractionSelection(selected,selectedCamera);_pilot=pilot;_editorCamera.Transform=editor;
-            _undo.Clear();_redo.Clear();foreach(var item in undo.Reverse())_undo.Push(item);foreach(var item in redo.Reverse())_redo.Push(item);RefreshHistoryControls();_dirtyTrackingSuspended--;RefreshProjectDirtyState();
+            foreach(var image in images)image.Dispose();view?.QueueFree();
         }
         static string Sheet(IReadOnlyList<Image> frames,int columns)
         {

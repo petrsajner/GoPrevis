@@ -42,6 +42,10 @@ Reload the client’s MCP configuration or restart that client after initial set
 4. Review the rendered shot with **preview_frame** at the moments that matter. The preview returns a PNG and restores the playhead. Use **undo_edit** for the latest MCP batch if needed.
 5. Save explicitly. Time, selection, file changes or a different editor can invalidate a previous revision. Read the scene again before retrying an edit.
 
+For set construction, **inspect_view** renders a temporary orthographic, reverse or perspective view anywhere in the scene. **inspect_object** reports mesh paths, surface materials, texture dimensions and measured bounds. **apply_edits** accepts **copy_geometry** to repeat a model or mesh and **extrude_profile** to build a new solid that can share an existing surface finish. These objects can be placed, animated and saved through the same project tools.
+
+Use **create_mesh** with local vertices, triangle indices and optional UV coordinates to author a custom 3D shape. **set_shot** changes the timeline duration, frame rate or resolution. **remove_item** removes an object or camera.
+
 Advanced clients may supply `--pid <PID>` to pin a specific editor, or `--no-launch` to use an already running editor. Local transport uses a current-user named pipe and requires no model API key. A client can send scene data and camera previews to its model provider under that client's settings.
 
 Closing the last MCP-enabled editor also ends waiting GoPrevis helpers that had only served documentation. A client can start a fresh helper for offline documentation at any time. Its saved registration continues to work across GoPrevis updates.

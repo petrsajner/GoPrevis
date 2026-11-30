@@ -1,6 +1,6 @@
 # GoPrevis 0.22.0 Alpha - Fast 3D previs for AI video
 
-The **0.26.0 development build** adds featured and budget AI Director models and a searchable OpenRouter model browser. Search by display name or provider and choose a result. GoPrevis selects the API identifier for you. [AI Director and model selection](TECHNICAL-REFERENCE.md#ai-director)
+The **0.27.0 development build** lets AI Director and MCP agents scout behind the camera, measure parts inside imported scenery, repeat architectural details with their materials and build new solids from an outline. AI Director also offers a searchable OpenRouter model browser. [Agent workflows](docs/MCP-AGENT-GUIDE.md) · [AI Director](TECHNICAL-REFERENCE.md#ai-director)
 
 The development build also exports complete animated shots to Blender, GLB and glTF and includes an MCP server for external agents. [Animated 3D export](docs/ANIMATED-3D-EXPORT.md) · [MCP connection and tools](docs/MCP.md) · [Windows installation](docs/WINDOWS-INSTALLATION.md)
 

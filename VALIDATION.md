@@ -1,3 +1,9 @@
+# GoPrevis 0.27.0 Alpha
+
+Verified on Windows x64 with Godot 4.7.2 .NET. Via its published stdio executable, an MCP client opened a copy of the 151-object palace shot, turned its inspection camera around, rendered a floor plan clipped at 2.2 m, and selected the western marble pilaster inside the imported portal. A batch copied the pilaster, built and animated an arched door panel using the existing door's walnut finish, and built a faceted ornamental mesh from local vertices. The editor rejected a crossed outline without changing the document. The client exercised grouped Undo, removal, shot duration, FPS and resolution, saved a new archive and reopened it. The reopened project retained the working camera, materials and the panel rotation of 72 degrees at two seconds. The source archive's SHA-256 was unchanged.
+
+Seventeen native inspection checks covered real rendered views, section height, object and material details, cancellation, pending numeric edits, selection, time and history. Eleven native construction checks exercised transforms, triangle winding, normals, texture coordinates, invalid geometry and independent archive roundtrips. The AI Director suite passed its 61 checks and 36 additional visual and tool-contract checks, including native draft inspection, copied parts, animated extrusions, new mesh construction, image delivery through all three provider protocols and checkpoint resume. Provider responses were simulated. The release build passed smoke testing with zero C# warnings and errors.
+
 # GoPrevis 0.26.0 Alpha
 
 On Windows x64, the public OpenRouter directory returned 218 compatible interactive models, including all seven featured and budget choices. The bundled directory supports searching before the first network response. The catalog checks cover missing or corrupt caches, an unsuccessful refresh and metadata for image input, tool use, reasoning, context, output limits and pricing.

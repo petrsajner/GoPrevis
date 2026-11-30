@@ -29,7 +29,7 @@ internal sealed class StdioServer(EditorConnection editor) : IDisposable
     private static readonly string[] Legacy = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
     private static readonly string[] Supported = [Modern, .. Legacy];
     private const string ProtocolField = "io.modelcontextprotocol/protocolVersion";
-    private static readonly object Info = new { name = "goprevis", title = "GoPrevis", version = "0.26.0" };
+    private static readonly object Info = new { name = "goprevis", title = "GoPrevis", version = "0.27.0" };
     private static readonly object Capabilities = new { tools = new { }, resources = new { } };
     private static readonly HashSet<string> LiveTools = EditorToolCatalog.List()["tools"]!.AsArray()
         .Select(tool => tool!["name"]!.GetValue<string>()).ToHashSet(StringComparer.Ordinal);

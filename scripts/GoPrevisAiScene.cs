@@ -20,23 +20,32 @@ public partial class GoPrevisApp
         var context=new{
             mode=replace?"new scene; replace the current shot reversibly":"edit current scene; preserve unrelated objects and cameras",
             duration=_duration,fps=_fps,width=ProjectResolution.X,height=ProjectResolution.Y,activeCameraId=replace?"":ActiveCameraId,
+            playhead=replace?0:_time,selectedId=replace?null:McpSelection,
             coordinates="metres; Y up; forward -Z; Euler degrees; path points world-space",
             commonModels=new[]{"human-average","human-child","car","table","chair","box","wall","tree"},
             humanBones=AiHumanBones,
             animalModels=ContentCatalog.ForCategory("Animals").Select(m=>new{id=m.Id,name=m.Name,family=m.ActorFamily}),
             objects=(replace?Enumerable.Empty<Entry>():_entries).Select(e=>new{id=e.Data.Id,name=e.Data.Name,assetId=e.Data.LibraryModelId??e.Data.Kind,family=e.Data.ActorFamily,
                 position=e.Data.Position,rotation=e.Data.Rotation,scale=e.Data.Scale,
+                worldPosition=Array3(e.Node.GlobalPosition),worldRotation=Array3(e.Node.GlobalRotationDegrees),parent=e.Data.Parent?.TargetId,visible=e.Node.IsVisibleInTree(),
                 worldBounds=new{min=Array3(PlacementWorldBounds(e).Position),size=Array3(PlacementWorldBounds(e).Size)},
                 path=e.Data.Path,pathOffset=e.Data.PathOffset,keys=e.Data.TransformAnimation,poseKeys=e.Data.PoseCorrections,propertyKeys=e.Data.PropertyAnimation.Channels.Where(c=>c.Value.Keys.Count>0).Select(c=>c.Key).ToArray(),
                 motions=e.Data.MotionClips.Select(c=>new{name=c.Name,start=c.Start,duration=c.Duration,speed=c.Speed,loop=c.Loop,blendIn=c.BlendIn}),
                 bones=e.NativeTrack?.PoseBoneNames??(e.Node is RiggedActor?AiHumanBones:Array.Empty<string>())}),
-            cameras=(replace?Enumerable.Empty<CameraEntry>():_cameras).Select(c=>new{id=c.Id,name=c.Name,position=Array3(c.BasePosition),rotation=Array3(c.BaseRotation),focalLength=c.BaseLens,tracking=c.Tracking,movement=c.Movement,keys=c.Animation,propertyKeys=c.PropertyAnimation.Channels.Where(ch=>ch.Value.Keys.Count>0).Select(ch=>ch.Key).ToArray()}),
-            capabilities=new{travel="paths with tangent orientation; transform keys are correction layers",camera="exact parametric Orbit, smooth Path, live Follow/Look at",workflow="get_program_guide, get_asset_details, inspect_scene_plan, then apply_scene_plan by reviewed planId"}};
+            cameras=(replace?Enumerable.Empty<CameraEntry>():_cameras).Select(c=>new{id=c.Id,name=c.Name,position=Array3(c.BasePosition),rotation=Array3(c.BaseRotation),focalLength=c.BaseLens,
+                worldPosition=Array3(c.Rig.ShotCamera.GlobalPosition),worldForward=Array3(-c.Rig.ShotCamera.GlobalBasis.Z.Normalized()),currentFocalLength=c.Rig.FocalLengthMm,
+                tracking=c.Tracking,movement=c.Movement,keys=c.Animation,propertyKeys=c.PropertyAnimation.Channels.Where(ch=>ch.Value.Keys.Count>0).Select(ch=>ch.Key).ToArray()}),
+            capabilities=new{travel="paths with tangent orientation; transform keys are correction layers",camera="exact parametric Orbit, smooth Path, live Follow/Look at",inspection="inspect_object for actual mesh paths and materials, inspect_view for independent viewpoints",construction="copy a scene object or part, extrude an XY profile, or create an indexed 3D mesh",workflow="inspect existing layout, stage changes, examine the draft, rehearse the shot and apply its reviewed planId"}};
         string json=JsonSerializer.Serialize(context,AiDirectorClient.Json);return json;
     }
     Task<string> AiReadTool(string name,JsonObject args)
     {
         if(name=="get_scene")return Task.FromResult(AiSceneContext(_aiReplaceScene));
+        if(name=="inspect_object")
+        {
+            if(_aiReplaceScene)throw new ArgumentException("New scene starts empty. Search the library for source assets.");
+            return Task.FromResult(AgentInspectObject(args).ToJsonString());
+        }
         if(name=="get_program_guide")return Task.FromResult(AiProgramGuide.Json());
         if(name=="get_asset_details")return Task.FromResult(AiAssetDetails(args["assetId"]?.GetValue<string>()??""));
         if(name=="inspect_scene_plan")return Task.FromResult(JsonSerializer.Serialize(ReviewAiPlan(args.Deserialize<AiScenePlan>(AiDirectorClient.Json)??throw new ArgumentException("A plan is required."),_aiReplaceScene),AiDirectorClient.Json));
@@ -122,7 +131,10 @@ public partial class GoPrevisApp
     ProjectData CompileAiPlan(AiScenePlan plan,bool replace,ProjectData? stagedDocument=null)
     {
         if(plan.Objects==null||plan.Cameras==null||plan.RemoveIds==null||plan.Objects.Count>500||plan.Cameras.Count>100||plan.RemoveIds.Count>500)throw new ArgumentException("A plan supports up to 500 object changes, 100 cameras and 500 removals.");
-        if(plan.Objects.Count+plan.Cameras.Count+plan.RemoveIds.Count+(plan.ScenePropertyKeys?.Count??0)==0)throw new ArgumentException("The plan must modify at least one scene item.");
+        bool editsShot=!replace && (plan.Duration!=0 || plan.Fps!=0 || plan.Width!=0 || plan.Height!=0 ||
+            !string.IsNullOrEmpty(plan.ActiveCameraId) || plan.SceneSettings!=null);
+        if(!editsShot && plan.Objects.Count+plan.Cameras.Count+plan.RemoveIds.Count+(plan.ScenePropertyKeys?.Count??0)==0)
+            throw new ArgumentException("The plan must modify the shot or at least one scene item.");
         if(plan.Summary==null||plan.Summary.Length>3000)throw new ArgumentException("Keep the scene summary within 3000 characters.");
         var document=stagedDocument??AiClone(Snapshot());
         if(replace){document.Objects.Clear();document.Cameras.Clear();document.CameraKeys.Clear();document.DirectionalLightEnabled=false;document.SceneSettings=new();document.PropertyAnimation=new();}
@@ -132,11 +144,40 @@ public partial class GoPrevisApp
         if(plan.SceneSettings!=null){var settings=AiClone(plan.SceneSettings);if(settings.BackgroundColor is{Length:3})settings.BackgroundColor=settings.BackgroundColor.Concat(new[]{1f}).ToArray();document.SceneSettings=settings.ValidatedCopy();}
         foreach(string id in plan.RemoveIds.Where(_=>!replace)){if(!document.Objects.Any(o=>o.Id==id)&&!document.Cameras.Any(c=>c.Id==id))throw new ArgumentException("Cannot remove unknown item: "+id);document.Objects.RemoveAll(o=>o.Id==id);document.Cameras.RemoveAll(c=>c.Id==id);}
         var changedIds=new HashSet<string>(StringComparer.Ordinal);
+        var geometryTemplates=new Dictionary<(string Object,string Part),ObjectData>();
         foreach(var item in plan.Objects)
         {
             AiId(item.Id);if(!changedIds.Add(item.Id)||document.Cameras.Any(c=>c.Id==item.Id))throw new ArgumentException("Duplicate object/camera ID: "+item.Id);
             if(item.Name==null||item.Name.Length>120)throw new ArgumentException("Object names must have up to 120 characters.");
             var data=document.Objects.FirstOrDefault(o=>o.Id==item.Id);
+            if (!string.IsNullOrEmpty(item.SourcePart) && string.IsNullOrEmpty(item.SourceObjectId))
+                throw new ArgumentException("sourcePart requires a sourceObjectId from the current scene.");
+            if (item.Profile != null || item.Geometry != null)
+            {
+                if (data != null || item.AssetId != "" || !string.IsNullOrEmpty(item.SourceObjectId) || (item.Profile != null && item.Geometry != null))
+                    throw new ArgumentException("Choose a new id. Supply exactly one of assetId, sourceObjectId, profile or geometry.");
+                var donorId = item.Profile?.MaterialObjectId ?? item.Geometry?.MaterialObjectId;
+                if (!string.IsNullOrEmpty(donorId) && (replace || !document.Objects.Any(o => o.Id == donorId)))
+                    throw new ArgumentException("The material source must exist in the current scene.");
+                data = item.Profile != null ? AgentExtrudeProfile(item.Id, item.Name, item.Profile)
+                    : AgentBuildMesh(item.Id, item.Name, item.Geometry!);
+                document.Objects.Add(data);
+            }
+            else if (!string.IsNullOrEmpty(item.SourceObjectId))
+            {
+                if (data != null || item.AssetId != "") throw new ArgumentException("A geometry copy needs a new id and an empty assetId.");
+                if (replace || !document.Objects.Any(o => o.Id == item.SourceObjectId) || !_entries.Any(e => e.Data.Id == item.SourceObjectId))
+                    throw new ArgumentException("Choose an existing source object in Edit current scene.");
+                var source = (item.SourceObjectId, item.SourcePart ?? "");
+                if (!geometryTemplates.TryGetValue(source, out var template))
+                {
+                    template = AgentCopyGeometry(item.Id, "", source.Item1, source.Item2);
+                    geometryTemplates.Add(source, template);
+                }
+                data = AiClone(template);
+                data.Id = item.Id;
+                document.Objects.Add(data);
+            }
             if(data==null)
             {
                 var model=ContentCatalog.Find(item.AssetId);

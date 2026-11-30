@@ -138,10 +138,11 @@ public partial class GoPrevisApp
                     : new JsonObject();
                 if(name is "get_scene_export_status" or "cancel_scene_export")
                     return McpAnimatedExportStatus(args,name=="cancel_scene_export");
-                bool reading=name is "get_scene" or "get_properties" or "search_library";
+                bool reading=name is "get_scene" or "get_properties" or "search_library" or "inspect_object";
+                bool rendering=name is "inspect_view" or "preview_frame";
                 if (IsBusy || _projectTransitionActive || !reading && (_numericGesture || _rightDown || _middleDown ||
-                    Input.IsMouseButtonPressed(MouseButton.Left) || GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit ||
-                    Descendants(this).OfType<Window>().Any(w => w.Visible)))
+                    Input.IsMouseButtonPressed(MouseButton.Left) || !rendering && (
+                    GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit || Descendants(this).OfType<Window>().Any(w => w.Visible))))
                     throw new InvalidOperationException("The editor is busy or has an active input field or dialog. Finish the interaction and retry.");
                 result = name switch
                 {
@@ -151,6 +152,8 @@ public partial class GoPrevisApp
                     "save_project_as" => McpSaveProject(args, true),
                     "get_scene" => McpScene(args),
                     "get_properties" => McpProperties(args),
+                    "inspect_object" => McpResult(AgentInspectObject(args)),
+                    "inspect_view" => await McpInspectionView(args,cancellation),
                     "search_library" => McpJsonText(AiReadTool("search_library",args).GetAwaiter().GetResult()),
                     "apply_edits" => McpEdit(args,cancellation),
                     "preview_frame" => await McpPreview(args,cancellation),
@@ -187,9 +190,9 @@ public partial class GoPrevisApp
         });
         string revision=McpDocumentRevision();
         return McpResult(new {project=ProjectDisplayName,projectPath=_projectPath,editorPid=System.Environment.ProcessId,version=AppVersion,revision,unsaved=_projectDirty,selectedId=McpSelection,
-            activeCameraId=ActiveCameraId,time=_time,duration=_duration,fps=_fps,totalObjects=matched.Length,offset,
+            activeCameraId=ActiveCameraId,time=_time,duration=_duration,fps=_fps,width=ProjectResolution.X,height=ProjectResolution.Y,totalObjects=matched.Length,offset,
             coordinates="Y up; metres; Euler degrees; camera looks down local -Z",objects,
-            cameras=_cameras.Select(c=>new{id=c.Id,name=c.Name,position=Array3(c.Rig.GlobalPosition),rotation=Array3(c.Rig.GlobalRotationDegrees),lens=c.Rig.FocalLengthMm})});
+            cameras=_cameras.Select(c=>new{id=c.Id,name=c.Name,position=Array3(c.Rig.GlobalPosition),rotation=Array3(c.Rig.GlobalRotationDegrees),forward=Array3(-c.Rig.ShotCamera.GlobalBasis.Z.Normalized()),lens=c.Rig.FocalLengthMm})});
     }
     JsonObject McpProperties(JsonObject args)
     {
@@ -224,11 +227,29 @@ public partial class GoPrevisApp
         Undo();_lastMcpUndoRevision=null;
         return McpResult(new {undone=true,revision=McpDocumentRevision()});
     }
+    async Task<JsonObject> McpInspectionView(JsonObject args,CancellationToken cancellation)
+    {
+        _mcpPreviewBusy=true;
+        try
+        {
+            var image=await AgentInspectView(args,cancellation);
+            const string pngPrefix="data:image/png;base64,";
+            if(!image.DataUrl.StartsWith(pngPrefix,StringComparison.Ordinal))
+                throw new InvalidOperationException("The inspection camera did not produce a PNG.");
+            return new JsonObject {["content"]=new JsonArray(
+                new JsonObject {["type"]="image",["mimeType"]="image/png",["data"]=image.DataUrl[pngPrefix.Length..]},
+                new JsonObject {["type"]="text",["text"]=image.Caption})};
+        }
+        finally { _mcpPreviewBusy=false; }
+    }
+
     async Task<JsonObject> McpPreview(JsonObject args,CancellationToken cancellation)
     {
         string cameraId=args["cameraId"]?.GetValue<string>()??ActiveCameraId;
         var source=_cameras.SingleOrDefault(c=>c.Id==cameraId)??throw new ArgumentException("Unknown camera.");
         double time=args["time"]?.GetValue<double>()??_time;AiTime(time,_duration,"Preview time");
+        if(time!=_time && _propertyEditBefore!=null)
+            throw new InvalidOperationException("Finish the current property edit before previewing another time.");
         int width=args["width"]?.GetValue<int>()??640;
         if(width<160||width>1280)throw new ArgumentException("Width must be between 160 and 1280.");
         int height=Math.Max(1,(int)Math.Round(width/ProjectAspect));
@@ -241,7 +262,8 @@ public partial class GoPrevisApp
         {
             _mcpPreviewBusy=true;
             StopHistoryPlayback();
-            SetTime(time);AddChild(view);
+            if(time!=previous)SetTime(time);
+            AddChild(view);
             var camera=new Camera3D {Current=true,CullMask=1,KeepAspect=Camera3D.KeepAspectEnum.Width,
                 Fov=source.Rig.ShotCamera.Fov,Near=source.Rig.ShotCamera.Near,Far=source.Rig.ShotCamera.Far};
             view.AddChild(camera);camera.GlobalTransform=source.Rig.ShotCamera.GlobalTransform;
@@ -252,7 +274,7 @@ public partial class GoPrevisApp
         finally
         {
             view.QueueFree();
-            SetTime(previous);
+            if(time!=previous)SetTime(previous);
             _mcpPreviewBusy=false;
             if(playing)SetPlaying(true);
         }
