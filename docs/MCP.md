@@ -33,7 +33,7 @@ Call **get_python_environment** to check the private Python installation beside 
 
 - **get_program_guide** returns a topic index, machine-readable tool and operation names, and the recommended scene workflow.
 - **search_program_help** finds relevant passages. **read_program_help** reads a topic in pages. The same material is available through standard MCP resources.
-- Sources include all 22 chapters of the published English manual, the animation editor guide, scene archives, installation, client setup and the agent workflows. The current references describe changes since the PDF edition.
+- The server includes every chapter of the English user guide distributed with this build. It also includes the animation editor, scene archive, animated export, installation and connection references, plus worked examples for agents.
 - Start with the **agent/recipes** topic for concrete examples of animating a door, walking around a corner and orbiting a target.
 
 ## Direct a scene

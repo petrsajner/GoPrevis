@@ -4,11 +4,11 @@ The **0.28.0 development build** includes an offline Windows setup for GoPrevis'
 
 The development build also exports complete animated shots to Blender, GLB and glTF and includes an MCP server for external agents. [Animated 3D export](docs/ANIMATED-3D-EXPORT.md) · [MCP connection and tools](docs/MCP.md) · [Windows installation](docs/WINDOWS-INSTALLATION.md)
 
-**GoPrevis 0.22.0 Alpha** introduces a full property-curve animation editor (**Dope sheet + Value & Speed Graph + Clips**), shared timeline time window & navigator, **Work Area (In/Out)** looping and partial export, After Effects property shortcuts, reusable editable actions (**My animations**), **Object & Bone Parenting**, **Auto-save & crash recovery**, **Rule of thirds / Safe frames** guides, quick orthographic views (`Numpad 7/1/3/5/0`), **Normal / Instance Mask / 16-bit Depth / Auto-fit Depth / All-cameras** export, and optional **AI Director soft budget limits**. See the [release notes](docs/releases/0.22.0.md), [animation editor guide](docs/ANIMATION-EDITOR.md) and the updated [44-page English PDF manual](docs/GoPrevis-User-Guide-EN.pdf).
+**GoPrevis 0.22.0 Alpha** introduces a full property-curve animation editor (**Dope sheet + Value & Speed Graph + Clips**), shared timeline time window & navigator, **Work Area (In/Out)** looping and partial export, After Effects property shortcuts, reusable editable actions (**My animations**), **Object & Bone Parenting**, **Auto-save & crash recovery**, **Rule of thirds / Safe frames** guides, quick orthographic views (`Numpad 7/1/3/5/0`), **Normal / Instance Mask / 16-bit Depth / Auto-fit Depth / All-cameras** export, and optional **AI Director soft budget limits**. See the [release notes](docs/releases/0.22.0.md), [animation editor guide](docs/ANIMATION-EDITOR.md) and the [current English PDF manual](docs/GoPrevis-User-Guide-EN.pdf).
 
 **Alpha release - under active development.** Features and workflows are still evolving. Feedback is welcome and will help shape the next versions.
 
-**[Download Windows x64 (`0.22.0`)](https://github.com/petrsajner/GoPrevis/releases/download/v0.22.0-alpha/GoPrevis-0.22.0-Windows.zip)** · [English PDF manual](docs/GoPrevis-User-Guide-EN.pdf) · [Release notes](docs/releases/0.22.0.md) · [All releases](https://github.com/petrsajner/GoPrevis/releases)
+**[Download Windows x64 (`0.22.0`)](https://github.com/petrsajner/GoPrevis/releases/download/v0.22.0-alpha/GoPrevis-0.22.0-Windows.zip)** · [English PDF manual for 0.28.0](docs/GoPrevis-User-Guide-EN.pdf) · [Release notes](docs/releases/0.22.0.md) · [All releases](https://github.com/petrsajner/GoPrevis/releases)
 
 **Build the scene, direct the action and frame the shot.** GoPrevis is a simple, straightforward tool for quickly turning a shot idea into an editable 3D scene and a moving camera view.
 
@@ -59,7 +59,7 @@ GoPrevis is built with **Godot and C#**, using [Godot's support for Windows, mac
 
 The Windows package is portable: extract the complete archive, keep its files together and launch **GoPrevis.exe**. You do not need to install the Godot editor or a .NET SDK. The interface is entirely English.
 
-A **44-page English PDF manual** and editable example projects are included, including the street flyover shown above. Opening, playing and manually editing an example makes no AI request.
+An **illustrated English PDF manual** and editable example projects are included, including the street flyover shown above. Opening, playing and manually editing an example makes no AI request.
 
 Follow development and support my tools on [Patreon](https://www.patreon.com/c/PetrSajner). If you would use a macOS or Linux version, let me know.
 

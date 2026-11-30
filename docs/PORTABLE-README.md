@@ -18,7 +18,7 @@ Open **examples/Animated properties.goprevis**, press Space, and select **Proper
 
 The example also contains a walking figure, an animated light, material color, camera lens and scene brightness. Edit source playback rate, object paths and additive body corrections using their own channels. The supplied car chase and street shots remain available as additional examples.
 
-Read **docs/ANIMATION-EDITOR.md** for controls, keyframes, curve handles, filtering, copy/paste and source-time animation. The earlier complete English PDF manual is also included for the broader scene-building workflow.
+Open **GoPrevis-User-Guide-EN.pdf** for the illustrated English guide to this edition. **docs/ANIMATION-EDITOR.md** also provides a focused reference for controls, keyframes, curve handles, filtering, copy/paste and source-time animation.
 
 Use the new overview navigator to zoom from a complete shot to individual frames. Wheel zooms time, Ctrl+wheel zooms graph values and Space+drag pans. P/R/S/T reveal Position/Rotation/Scale/Opacity; U shows keyed properties, UU modified properties and Shift adds or hides another property group. Edit → Timeline shortcuts opens the control reference.
 

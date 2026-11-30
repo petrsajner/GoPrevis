@@ -136,7 +136,7 @@ internal static class ProgramKnowledge
             },
             workflowTopics = new { begin = "agent/recipes", build = "manual/build", paths = "manual/paths",
                 motion = "manual/motions", cameras = "manual/camera-motion", files = "current/archive" },
-            sourceEditions = "The indexed manual is the 0.22 edition. Current reference topics cover later file formats, installation and MCP access.",
+            sourceEditions = "Each manual topic identifies its English user guide edition and chapter in the source field. The current reference topics and agent recipes provide additional workflows and command examples.",
             topics = Topics.Value.Values.Select(topic => topic.Summary())
         };
     }
@@ -233,9 +233,7 @@ internal static class ProgramKnowledge
             string id = "manual/" + chapterId;
             string title = chapter.Attribute("title")!.Value;
             string? notice = chapterId switch {
-                "install" or "build" or "troubleshooting" => "Current file support: GoPrevis can bundle glTF models with local textures and buffers. File → Export scene archive… creates one editable .goprevispack that includes its assets. See current/archive and current/installation for the current file and setup workflows.",
-                "ai" => "Model selection in 0.26: AI Director defaults to GPT-6.2 Sol on OpenRouter. Featured alternatives are GPT-6.2 Astra, Claude Fable 5.2 and Gemini 4 Neon. Budget models are GPT-6 Luna, Claude Haiku 5.5 and Gemini 3.8 Flash. Use Browse models… to search by model name or provider and select an entry. The manual chapter below describes the earlier 0.22 picker. For external MCP agents, read agent/recipes.",
-                "welcome" => "Read current/connection for local agent access, current/installation for Windows Setup and current/archive for single-file scene transfer.",
+                "mcp" or "agent-workshop" => "See agent/recipes for example command batches and get_program_guide for the tools supplied by this installation.",
                 _ => null
             };
             var body = new StringBuilder().Append("# ").AppendLine(title).AppendLine();
@@ -274,7 +272,7 @@ internal static class ProgramKnowledge
             case "figure": body.Append("Figure: ").AppendLine(block.Attribute("caption")?.Value); break;
             case "diagram": body.AppendLine("Animation layers: blended source motion, body corrections, world travel along the path and object transform corrections."); break;
             case "filmstrip": body.AppendLine("The street flyover moves from the near sidewalk, across traffic, toward the pair outside the shop."); break;
-            case "passes": body.AppendLine("The illustration compares synchronized color, depth and pose captures from one camera frame."); break;
+            case "passes": body.AppendLine("The illustration compares synchronized color, depth, surface normals, object mask and pose guidance from one camera frame."); break;
             case "note":
             case "example": body.Append("**").Append(block.Attribute("title")?.Value).Append("** ").AppendLine(block.Value); break;
             default: body.AppendLine(block.Value); break;

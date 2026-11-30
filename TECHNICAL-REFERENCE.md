@@ -1,6 +1,6 @@
 # GoPrevis 0.22.0 — Animation, workflow and control passes
 
-See [Animation editor](docs/ANIMATION-EDITOR.md) for the property hierarchy, independent XYZ axes, value/speed graphs, interpolation handles, Work Area and playback-rate workflow, and [GoPrevis-User-Guide-EN.pdf](docs/GoPrevis-User-Guide-EN.pdf) for the complete 44-page English user guide. New projects save as schema 14; existing grouped animation is preserved on load.
+See [Animation editor](docs/ANIMATION-EDITOR.md) for the property hierarchy, independent XYZ axes, value/speed graphs, interpolation handles, Work Area and playback-rate workflow, and [GoPrevis-User-Guide-EN.pdf](docs/GoPrevis-User-Guide-EN.pdf) for the English user guide for GoPrevis 0.28.0. New projects save as schema 14; existing grouped animation is preserved on load.
 
 ### Additions in 0.22.0 workflow update
 - **Work Area (`WorkAreaData`):** `B`/`N`/`Shift+B`/`Shift+N`, draggable navigator handles, seamless looped playback inside `[Start, End]`, Clips timeline shading, persistence/Undo, and automatic export-range selection.
@@ -21,9 +21,9 @@ All scene building, animation, camera controls and exports work without AI or an
 
 ## User guide
 
-The detailed [English PDF manual](docs/GoPrevis-User-Guide-EN.pdf) explains the complete beginner workflow, controls and shortcuts in 22 chapters. It includes real UI captures, independent camera paths, mocap and additive posing, all export passes, troubleshooting and the supplied street-flyover example. The optional AI Director has its own chapter. The portable package includes the same PDF beside the executable.
+The detailed [English PDF manual](docs/GoPrevis-User-Guide-EN.pdf) explains the complete beginner workflow, controls and shortcuts in 28 chapters. It includes real UI captures, independent camera paths, mocap and additive posing, all export passes, troubleshooting and the supplied street-flyover example. Dedicated chapters cover AI Director, external agents and set construction, Windows setup with private Python, scene archives, and Blender or glTF delivery. The portable package includes the same PDF beside the executable.
 
-The editable manual source and reproducible ReportLab builder are in `docs/manual/`; run `python docs/manual/build_guide.py` with ReportLab and Pillow installed to generate `output/pdf/GoPrevis-User-Guide-EN.pdf`.
+The editable manual source and reproducible ReportLab builder are in `docs/manual/`; run `python docs/manual/build_guide.py` with ReportLab and Pillow installed to generate `docs/GoPrevis-User-Guide-EN.pdf`.
 
 ## Run
 

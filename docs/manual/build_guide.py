@@ -221,26 +221,22 @@ def render_node(node):
     if node.tag == 'table':
         return table(node)
     if node.tag == 'figure':
-        im = picture(ROOT / 'images' / node.attrib['src'],
+        image_path = ROOT / 'images' / node.attrib['src']
+        if not image_path.is_file():
+            image_path = REPO / 'docs' / 'images' / node.attrib['src']
+        im = picture(image_path,
                      min(WIDTH, float(node.attrib.get('width', WIDTH))), node.attrib.get('crop'))
         return [KeepTogether([im, Paragraph(node.attrib['caption'], STYLES['caption'])])]
     if node.tag == 'diagram':
         return [Layers(), Spacer(1, 9)]
     if node.tag == 'passes':
-        labels = ['Color', 'Depth', 'Pose']
-        images = [picture(ROOT / 'images' / (name.lower() + '-000216.png'), (WIDTH - 14) / 3)
-                  for name in labels]
-        result = Table([[Paragraph('<b>' + name + '</b>', STYLES['caption']) for name in labels],
-                        images], colWidths=[WIDTH / 3] * 3)
-        result.setStyle(TableStyle([('LEFTPADDING', (0, 0), (-1, -1), 0),
-                                    ('RIGHTPADDING', (0, 0), (-1, -1), 0)]))
-        return [KeepTogether([result, Paragraph('Three synchronized passes from the same street-shot frame. '
-                      'Use the control format required by your destination tool.', STYLES['caption'])])]
+        result = picture(REPO / 'docs/images/goprevis-022-passes.png', WIDTH, '12,81,1588,844')
+        return [KeepTogether([result, Paragraph('Five passes from the same street-shot frame. Color and depth appear above the surface normals, object mask and pose guidance.', STYLES['caption'])])]
     if node.tag == 'filmstrip':
         result = []
-        for first, second in [(0, 72), (144, 216), (288, 359)]:
-            row = Table([[picture(ROOT / 'images' / f'street-{n:06}.png', (WIDTH - 10) / 2)
-                          for n in [first, second]]], colWidths=[WIDTH / 2] * 2)
+        for frames in [(0, 72, 144), (216, 288, 359)]:
+            row = Table([[picture(ROOT / 'images' / f'street-{n:06}.png', (WIDTH - 15) / 3)
+                          for n in frames]], colWidths=[WIDTH / 3] * 3)
             row.setStyle(TableStyle([('LEFTPADDING', (0, 0), (-1, -1), 0),
                                     ('RIGHTPADDING', (0, 0), (-1, -1), 0),
                                     ('BOTTOMPADDING', (0, 0), (-1, -1), 7)]))
@@ -267,7 +263,11 @@ def build(target):
                         'No API key is needed for scene editing, animation, camera work or exports.', STYLES['body']),
               Spacer(1, 12), Paragraph(f'GoPrevis {version} | {guide.attrib["date"]}<br/>Windows x64 edition', STYLES['caption']), PageBreak()]
     story += [Paragraph('Contents', STYLES['h1']), Paragraph('Click a chapter title to jump to it. PDF bookmarks provide the same chapter navigation.', STYLES['body'])]
-    toc = TableOfContents()
+    toc = TableOfContents(tableStyle=TableStyle([
+        ('TOPPADDING', (0, 0), (-1, -1), 1.5),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 1.5),
+        ('LEFTPADDING', (0, 0), (-1, -1), 0),
+    ]), dotsMinLevel=0)
     toc.levelStyles = [ParagraphStyle('ContentsEntry', fontName=FONT, fontSize=10.2,
                                       leading=14, textColor=INK, leftIndent=0,
                                       firstLineIndent=0, spaceBefore=2, rightIndent=25)]
@@ -286,5 +286,5 @@ def build(target):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('--output', type=Path, default=REPO / 'output/pdf/GoPrevis-User-Guide-EN.pdf')
+    parser.add_argument('--output', type=Path, default=REPO / 'docs/GoPrevis-User-Guide-EN.pdf')
     build(parser.parse_args().output.resolve())
