@@ -38,12 +38,14 @@ OutputBaseFilename=GoPrevis-{#AppVersion}-Windows-x64-Setup
 Name: desktopicon; Description: "Create a desktop shortcut"; GroupDescription: "Shortcuts:"; Flags: unchecked
 
 [Files]
+; First in the solid archive so PrepareToInstall can publish the two live
+; command paths before Setup begins changing the rest of the installation.
+Source: "{#ExportDir}\tools\mcp\GoPrevis.Mcp.exe"; Flags: dontcopy
 Source: "{#ExportDir}\GoPrevis.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#ExportDir}\GoPrevis.pck"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#ExportDir}\data_GoPrevis_windows_x86_64\*"; DestDir: "{app}\data_GoPrevis_windows_x86_64"; Excludes: "*.pdb"; Flags: ignoreversion recursesubdirs
 Source: "{#ExportDir}\tools\ffmpeg\*"; DestDir: "{app}\tools\ffmpeg"; Flags: ignoreversion recursesubdirs
 Source: "{#ExportDir}\tools\blender\goprevis_to_blend.py"; DestDir: "{app}\tools\blender"; Flags: ignoreversion
-Source: "{#ExportDir}\tools\mcp\GoPrevis.Mcp.exe"; DestDir: "{app}\tools\mcp"; Flags: ignoreversion; AfterInstall: InstallMcpCommand
 Source: "{#ExportDir}\assets\goprevis.ico"; DestDir: "{app}\assets"; Flags: ignoreversion
 Source: "{#ExportDir}\assets\goprevis.png"; DestDir: "{app}\assets"; Flags: ignoreversion
 Source: "{#ExportDir}\catalog\*.json"; DestDir: "{app}\catalog"; Flags: ignoreversion
@@ -61,6 +63,7 @@ Name: "{group}\User guide"; Filename: "{app}\GoPrevis-User-Guide-EN.pdf"; Workin
 Name: "{userdesktop}\GoPrevis"; Filename: "{app}\GoPrevis.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [UninstallDelete]
+Type: files; Name: "{app}\tools\mcp\GoPrevis.Mcp.exe"
 Type: files; Name: "{app}\tools\mcp\goprevis-mcp.exe"
 Type: dirifempty; Name: "{app}\tools\mcp"
 
@@ -107,11 +110,23 @@ begin
     OfferDefault('.goprevis', 'GoPrevis.Project');
     OfferDefault('.goprevispack', 'GoPrevis.Archive');
   end;
+  if CurStep = ssDone then FinishMcpCommands;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := PrepareMcpCommands;
+end;
+
+procedure DeinitializeSetup;
+begin
+  RollbackMcpCommands;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usUninstall then begin
+    RetireInstalledMcpCommands;
     RemoveOwnedMcpDirectory;
     ReleaseDefault('.goprevis', 'GoPrevis.Project');
     ReleaseDefault('.goprevispack', 'GoPrevis.Archive');

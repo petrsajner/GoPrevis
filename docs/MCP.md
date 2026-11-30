@@ -36,12 +36,14 @@ Reload the client’s MCP configuration or restart that client after initial set
 
 ## Direct a scene
 
-1. Call **get_scene**. The result identifies the editor process, project, selection, camera, time, live scene revision and evaluated bounds. If multiple eligible windows are open, a new connection selects the recently active one. Subsequent requests on that connection keep their chosen editor. After it closes, call **get_scene** to establish the next session and obtain a fresh revision.
+1. Call **get_scene**. The result identifies the editor process, project, selection, camera, time, live scene revision and evaluated bounds. If several eligible windows are open, a new connection selects the recently active one. Closing that editor ends its GoPrevis MCP helper and stdio session. For further work, reconnect the registered server in your client and call **get_scene** for a fresh revision. Some clients reconnect automatically.
 2. To open an existing local project, call **open_project** with an absolute path and the current revision. If the current shot has unsaved work, use **save_project** for a named project or **save_project_as** for a new filename before switching. **save_project_as** creates a fresh native project or a self-contained archive.
 3. Find assets with **search_library**, inspect actual animatable paths with **get_properties**, and submit a group of operations using **apply_edits**. A successful batch has one Undo step. Use **select_item** and **set_playhead** to change what the user sees.
 4. Review the rendered shot with **preview_frame** at the moments that matter. The preview returns a PNG and restores the playhead. Use **undo_edit** for the latest MCP batch if needed.
 5. Save explicitly. Time, selection, file changes or a different editor can invalidate a previous revision. Read the scene again before retrying an edit.
 
 Advanced clients may supply `--pid <PID>` to pin a specific editor, or `--no-launch` to use an already running editor. Local transport uses a current-user named pipe and requires no model API key. A client can send scene data and camera previews to its model provider under that client's settings.
+
+Closing the last MCP-enabled editor also ends waiting GoPrevis helpers that had only served documentation. A client can start a fresh helper for offline documentation at any time. Its saved registration continues to work across GoPrevis updates.
 
 [Agent workflows and examples](MCP-AGENT-GUIDE.md) · [Animation editor](ANIMATION-EDITOR.md) · [Scene archives](SCENE-ARCHIVE.md)

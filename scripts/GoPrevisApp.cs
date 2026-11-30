@@ -116,7 +116,7 @@ public partial class GoPrevisApp : Control
     bool TryRunTestArguments() => false;
 #endif
 
-    public override void _ExitTree(){_mcpHost?.Dispose();if(!_projectDirty)ClearRecoverySnapshot();_aiShuttingDown=true;_aiCancellation?.Cancel();_aiService?.Dispose();DisposeCameraReference();AssetRuntimeCache.ClearAll();}
+    public override void _ExitTree(){_mcpHost?.CloseWithEditor();if(!_projectDirty)ClearRecoverySnapshot();_aiShuttingDown=true;_aiCancellation?.Cancel();_aiService?.Dispose();DisposeCameraReference();AssetRuntimeCache.ClearAll();}
 
     void BuildTheme()
     {

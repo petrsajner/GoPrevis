@@ -12,10 +12,10 @@ from pathlib import Path
 
 
 class Client:
-    def __init__(self, exe, pid):
+    def __init__(self, exe, pid, *, env=None):
         command = [exe] + (["--pid", str(pid)] if pid else [])
         self.process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                        stderr=subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                                        stderr=subprocess.PIPE, env=env, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         self.output = queue.Queue()
         self.serial = 0
         def read():

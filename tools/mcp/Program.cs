@@ -29,7 +29,7 @@ internal sealed class StdioServer(EditorConnection editor) : IDisposable
     private static readonly string[] Legacy = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
     private static readonly string[] Supported = [Modern, .. Legacy];
     private const string ProtocolField = "io.modelcontextprotocol/protocolVersion";
-    private static readonly object Info = new { name = "goprevis", title = "GoPrevis", version = "0.25.0" };
+    private static readonly object Info = new { name = "goprevis", title = "GoPrevis", version = "0.25.1" };
     private static readonly object Capabilities = new { tools = new { }, resources = new { } };
     private static readonly HashSet<string> LiveTools = EditorToolCatalog.List()["tools"]!.AsArray()
         .Select(tool => tool!["name"]!.GetValue<string>()).ToHashSet(StringComparer.Ordinal);
@@ -39,15 +39,38 @@ internal sealed class StdioServer(EditorConnection editor) : IDisposable
     private readonly CancellationTokenSource _stopping = new();
     private Stream _output = Stream.Null;
     private int _legacyPhase;
+    private bool _detachedConsoleIo;
 
     internal async Task RunAsync(Stream input, Stream output)
     {
         _output = output;
+        // Windows inherited stdin/stdout may already be in a synchronous kernel
+        // read/write when cancellation occurs. Keep that work off the process
+        // lifetime path; allow pending editor calls a bounded interval to unwind.
+        var processing = Task.Run(() => ProcessInputAsync(input));
+        if (await Task.WhenAny(processing, editor.SessionEnded) == processing)
+        {
+            await processing;
+            return;
+        }
+        var draining = Task.WhenAll(_stopping.CancelAsync(), processing);
+        if (await Task.WhenAny(draining, Task.Delay(1000)) == draining)
+        {
+            try { await draining; }
+            catch (OperationCanceledException) when (_stopping.IsCancellationRequested) { }
+            catch (IOException) when (_stopping.IsCancellationRequested) { }
+        }
+        else _detachedConsoleIo = true;
+    }
+
+    private async Task ProcessInputAsync(Stream input)
+    {
         var running = new List<Task>();
         try
         {
             await foreach (var frame in Frames(input, _stopping.Token))
             {
+                _stopping.Token.ThrowIfCancellationRequested();
                 for (int index = running.Count - 1; index >= 0; index--)
                     if (running[index].IsCompleted) { await running[index]; running.RemoveAt(index); }
                 if (frame == null) { await ErrorAsync(null, -32700, "Message exceeds the size limit."); continue; }
@@ -165,8 +188,9 @@ internal sealed class StdioServer(EditorConnection editor) : IDisposable
     private async Task SendAsync<T>(T message)
     {
         byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(message);
-        await _writing.WaitAsync();
-        try { await _output.WriteAsync(bytes); await _output.WriteAsync(new byte[] { 10 }); await _output.FlushAsync(); }
+        var stop = _stopping.Token;
+        await _writing.WaitAsync(stop);
+        try { await _output.WriteAsync(bytes,stop); await _output.WriteAsync(new byte[] { 10 },stop); await _output.FlushAsync(stop); }
         finally { _writing.Release(); }
     }
 
@@ -192,5 +216,9 @@ internal sealed class StdioServer(EditorConnection editor) : IDisposable
             }
         }
     }
-    public void Dispose() { _stopping.Dispose(); _writing.Dispose(); }
+    public void Dispose()
+    {
+        // A blocked OS console call may still return before Main finishes exiting.
+        if (!_detachedConsoleIo) { _stopping.Dispose(); _writing.Dispose(); }
+    }
 }

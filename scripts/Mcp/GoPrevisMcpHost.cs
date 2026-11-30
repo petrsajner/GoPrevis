@@ -129,6 +129,13 @@ internal sealed class GoPrevisMcpHost : IDisposable
         finally { Volatile.Write(ref _executing, 0); }
     }
 
+    internal void CloseWithEditor()
+    {
+        if (_disposed) return;
+        Dispose();
+        if (_started) _session.NotifyEditorClosed();
+    }
+
     public void Dispose()
     {
         if (_disposed) return;

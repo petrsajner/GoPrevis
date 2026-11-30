@@ -1,3 +1,11 @@
+# GoPrevis 0.25.1 Alpha
+
+Verified on Windows x64 on 2026-11-30. With the AI host's stdin pipe held open, the previous helper remained alive after editor shutdown. In the new build both pinned and automatically selected sessions ended with exit code zero and closed their response streams. Closing one of two editor processes kept the other editor's connection usable. Closing the final editor also released waiting documentation helpers. A fresh stdio connection could still read the offline guide and cold-start another editor.
+
+Windows Setup was exercised with the two public command paths mapped by running legacy executables, with different helper versions behind those paths, and with a running replacement helper during repair. The isolated test covered rollback on a real file-sharing failure, deferred cleanup and uninstall. A real partial 0.25.0 installation with a mapped 0.24.0 alias was upgraded to 0.25.1 before retiring the obsolete processes. The installed application, runtime payload and both MCP command images were checked against the release export. Existing Codex and Claude Desktop registrations still resolve to the installed command. All 28 offline help topics passed after installation.
+
+Use `tools/mcp/check_lifetime.py` for the editor lifetime test and `tools/installer/check_mcp_upgrade.py` for the isolated installer upgrade test. The Windows build passed its smoke suite with zero C# warnings and errors.
+
 # GoPrevis 0.25.0 Alpha
 
 Verified on Windows x64 with Godot 4.7.2 .NET and Blender 4.5.17 LTS. Native Blender export calls a local Blender installation. GLB and single-file JSON glTF exports are generated directly by GoPrevis.

@@ -1,4 +1,4 @@
-# GoPrevis 0.25.0 Alpha
+# GoPrevis 0.25.1 Alpha
 
 This is an alpha development build. Extract the complete archive and launch **GoPrevis.exe**. Keep the executable, PCK, runtime directory and tools together. Godot and the .NET SDK do not need to be installed.
 

@@ -17,6 +17,15 @@ internal sealed record LocalMcpSession(int Pid, long StartSecond, string Nonce)
     // A bridge with the persistent catalog must not attach to a 0.23 window that lacks its tools.
     private const string MarkerExtension = ".v2.session";
     private string Marker => Path.Combine(DirectoryPath, $"{Pid}-{StartSecond}-{Nonce}{MarkerExtension}");
+    private static string LastCloseFile => Path.Combine(LocalMcpAccess.StateDirectory, "last-editor-closed");
+
+    // A generation also catches an editor which opens and closes between two discovery scans.
+    internal static string? ReadLastClose()
+    {
+        try { return File.ReadAllText(LastCloseFile); }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+    }
 
     internal static LocalMcpSession Create()
     {
@@ -45,6 +54,32 @@ internal sealed record LocalMcpSession(int Pid, long StartSecond, string Nonce)
         try { File.Delete(Marker); }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
+    }
+
+    internal void NotifyEditorClosed()
+    {
+        string temporary = LastCloseFile + "." + Nonce + "." + Guid.NewGuid().ToString("N");
+        try
+        {
+            if (Discover().Count != 0) return;
+            File.WriteAllText(temporary, Nonce);
+            try { File.Move(temporary, LastCloseFile, true); }
+            finally { File.Delete(temporary); }
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+
+    internal bool IsProcessRunning()
+    {
+        try
+        {
+            using var process = Process.GetProcessById(Pid);
+            return !process.HasExited && Math.Abs(StartTime(process) - (double)StartSecond) <= 1;
+        }
+        catch (ArgumentException) { return false; }
+        catch (InvalidOperationException) { return false; }
+        catch (Win32Exception) { return true; } // A temporarily unreadable process can still be running.
     }
 
     internal static List<LocalMcpSession> Discover()

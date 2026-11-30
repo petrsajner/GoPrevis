@@ -1,6 +1,6 @@
 # Installing GoPrevis on Windows
 
-1. Open **GoPrevis-0.25.0-Windows-x64-Setup.exe** on 64-bit Windows.
+1. Open **GoPrevis-0.25.1-Windows-x64-Setup.exe** on 64-bit Windows.
 2. Use the suggested installation folder, or choose a different folder in the installer. Select **Create a desktop shortcut** if you want one.
 3. Select **Install**, then **Launch GoPrevis**. Next time, open **GoPrevis** from the Windows Start menu.
 
@@ -39,7 +39,7 @@ Other stdio MCP clients can use the full executable path or `goprevis-mcp.exe` w
 
 ## Update or uninstall
 
-Run the newer setup to update an existing installation. Quit GoPrevis before updating so Windows can replace its executable and runtime files.
+Save your work and quit GoPrevis before running the newer setup. Setup updates both installed MCP command names even if an AI client is still using a previous helper. You can keep Codex and Claude Desktop open. Their next connection uses the updated helper.
 
 To remove the application, open **Settings → Apps → Installed apps**, find **GoPrevis**, and select **Uninstall**. Store your own projects and archives in a folder such as Documents. Uninstall removes installed program files and shortcuts. Your projects and user library are kept in their own locations.
 
