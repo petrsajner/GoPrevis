@@ -119,12 +119,12 @@ public partial class GoPrevisApp
             AiVector(key.Value,"Key "+key.Channel,false,key.Channel=="Scale");var created=TransformLayerRuntime.Upsert(TransformLayerRuntime.Channel(target,key.Channel),key.Time,Vector(key.Value));created.Interpolation=AiEasing(key.Easing);
         }
     }
-    ProjectData CompileAiPlan(AiScenePlan plan,bool replace)
+    ProjectData CompileAiPlan(AiScenePlan plan,bool replace,ProjectData? stagedDocument=null)
     {
         if(plan.Objects==null||plan.Cameras==null||plan.RemoveIds==null||plan.Objects.Count>500||plan.Cameras.Count>100||plan.RemoveIds.Count>500)throw new ArgumentException("A plan supports up to 500 object changes, 100 cameras and 500 removals.");
         if(plan.Objects.Count+plan.Cameras.Count+plan.RemoveIds.Count+(plan.ScenePropertyKeys?.Count??0)==0)throw new ArgumentException("The plan must modify at least one scene item.");
         if(plan.Summary==null||plan.Summary.Length>3000)throw new ArgumentException("Keep the scene summary within 3000 characters.");
-        var document=AiClone(Snapshot());
+        var document=stagedDocument??AiClone(Snapshot());
         if(replace){document.Objects.Clear();document.Cameras.Clear();document.CameraKeys.Clear();document.DirectionalLightEnabled=false;document.SceneSettings=new();document.PropertyAnimation=new();}
         if(plan.Duration!=0){if(!double.IsFinite(plan.Duration)||plan.Duration<1||plan.Duration>MaxSceneDuration)throw new ArgumentException("Shot duration must be 1–600 seconds, or zero to keep it.");document.Duration=plan.Duration;}
         if(plan.Fps!=0){if(plan.Fps<1||plan.Fps>120)throw new ArgumentException("FPS must be 1–120, or zero to keep it.");document.Fps=plan.Fps;}

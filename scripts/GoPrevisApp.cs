@@ -57,7 +57,7 @@ public partial class GoPrevisApp : Control
     Action<string>? _fileAction;
     Action? _fileCancelled;
     bool _refreshing, _playing, _pilot, _rightDown, _middleDown;
-    bool IsBusy => _exportBusy || _aiBusy;
+    bool IsBusy => _exportBusy || _aiBusy || _mcpPreviewBusy;
     void SetPlaying(bool playing)
     {
         _playing = playing;
@@ -103,14 +103,19 @@ public partial class GoPrevisApp : Control
         _documentStore.HistoryChanged+=RefreshHistoryControls;
         _documentStore.DirtyChanged+=_=>RefreshProjectIdentity();
         BuildTheme(); BuildUi(); BuildWorld(); StarterScene();InitializeProjectProtection();InitializeRecovery();
-        if (!TryRunTestArguments()) { ApplyStartupProjectArguments(); OfferCrashRecoveryIfPresent(); }
+        if (!TryRunTestArguments())
+        {
+            ApplyStartupProjectArguments();
+            OfferCrashRecoveryIfPresent();
+            if (OS.GetCmdlineUserArgs().Contains("--enable-mcp")) SetMcpEnabled(true);
+        }
     }
 
 #if !GOPREVIS_TESTS
     bool TryRunTestArguments() => false;
 #endif
 
-    public override void _ExitTree(){if(!_projectDirty)ClearRecoverySnapshot();_aiShuttingDown=true;_aiCancellation?.Cancel();_aiService?.Dispose();DisposeCameraReference();AssetRuntimeCache.ClearAll();}
+    public override void _ExitTree(){_mcpHost?.Dispose();if(!_projectDirty)ClearRecoverySnapshot();_aiShuttingDown=true;_aiCancellation?.Cancel();_aiService?.Dispose();DisposeCameraReference();AssetRuntimeCache.ClearAll();}
 
     void BuildTheme()
     {
@@ -350,6 +355,7 @@ public partial class GoPrevisApp : Control
     public override void _Process(double delta)
     {
         if(CommitPendingPropertyEdits())SetTime(_time);UpdateCompactChrome();RefreshHistoryControls();
+        _mcpHost?.Pump();
         if (_playing)
         {
             double next = _time + delta;
@@ -502,7 +508,7 @@ public partial class GoPrevisApp : Control
         var copy = JsonSerializer.Deserialize<ObjectData>(JsonSerializer.Serialize(data))!;
         if (!string.IsNullOrEmpty(copy.MotionPath) && !Path.IsPathRooted(copy.MotionPath)) copy.MotionPath = Path.GetFullPath(Path.Combine(baseDirectory, copy.MotionPath));
         if (!string.IsNullOrEmpty(copy.ModelPath) && !Path.IsPathRooted(copy.ModelPath)) copy.ModelPath = Path.GetFullPath(Path.Combine(baseDirectory, copy.ModelPath));
-        foreach(var clip in copy.MotionClips)if(!Path.IsPathRooted(clip.MotionPath))clip.MotionPath=Path.GetFullPath(Path.Combine(baseDirectory,clip.MotionPath));
+        foreach(var clip in copy.MotionClips)if(!string.IsNullOrWhiteSpace(clip.MotionPath)&&!Path.IsPathRooted(clip.MotionPath))clip.MotionPath=Path.GetFullPath(Path.Combine(baseDirectory,clip.MotionPath));
         Entry e = copy.Kind == "imported" ? ImportModelData(copy) : AddObject(copy.Kind, Vector(copy.Position), copy.Name,false);
         e.Data = copy;if(e.Node is RiggedActor&&copy.ActorFamily=="")copy.ActorFamily="human"; e.Node.SetMeta("entry_id", copy.Id); e.Node.Position = Vector(copy.Position); e.Node.RotationDegrees = Vector(copy.Rotation); e.Node.Scale = Vector(copy.Scale, Vector3.One);
         if(e.Node is RiggedActor human){ApplyHumanAppearance(human,copy.LibraryModelId);human.SetStaticPose(copy.StaticPose);if(copy.MotionClips.Count>0)RebuildTrack(e);else if(!string.IsNullOrEmpty(copy.MotionPath)){string? label=copy.MotionName;LoadMotion(e,copy.MotionPath,copy.SourceScale);var clip=copy.MotionClips[0];clip.Speed=copy.Speed;clip.Loop=copy.Loop;clip.InPlace=copy.InPlace;clip.Duration/=Math.Max(.1,copy.Speed);if(!string.IsNullOrEmpty(label))clip.Name=copy.MotionName=label;RebuildTrack(e);}}else if(e.NativeTrack!=null){if(copy.MotionClips.Count>0)RebuildTrack(e);else if(_loadingVersion<3)InitializeNativeClip(e);else e.NativeTrack.SetClips(Array.Empty<MotionClipData>());}if(_loadingVersion<10&&e.NativeTrack!=null&&copy.MotionClips.Count==1){var initial=copy.MotionClips[0];if(initial.Start==0&&initial.Name==initial.SourceAnimation&&initial.Loop&&Math.Abs(initial.Duration-_duration)<1.0/_fps)initial.IsPlaceholder=true;}ApplySceneLight(e);ApplyObjectAppearance(e);RefreshObjects();RefreshTimelineSize();return e;
@@ -531,6 +537,7 @@ public partial class GoPrevisApp : Control
     }
     void SaveTo(string path)
     {
+        if (SceneArchive.IsArchive(path)) { SaveSceneArchive(path, true); return; }
         path=ProjectSavePath(path); var document = Snapshot(); string baseDirectory = Path.GetDirectoryName(Path.GetFullPath(path))!;
         string assetFolder = Path.GetFileNameWithoutExtension(path) + ".assets"; string assetDirectory = Path.Combine(baseDirectory, assetFolder); Directory.CreateDirectory(assetDirectory);
         var pathComparer=OperatingSystem.IsWindows()?StringComparer.OrdinalIgnoreCase:StringComparer.Ordinal;
@@ -588,9 +595,10 @@ public partial class GoPrevisApp : Control
         finally{if(File.Exists(temporary))File.Delete(temporary);}
         RebindSavedProjectHistory(_projectPath,path);_projectPath = path;MarkProjectClean(text); Status("Saved cameras, motion clips, paths and assets: " + Path.GetFileName(path));
     }
-    void OpenProject() { if(IsBusy)return; ChooseFile("Open GoPrevis project", FileDialog.FileModeEnum.OpenFile, new[] { "*.goprevis,*.genprevis,*.previs ; GoPrevis projects (including legacy Previs)" },path=>RequestProjectTransition(()=>LoadProjectFromPath(path),"opening another project")); }
+    void OpenProject() { if(IsBusy)return; ChooseFile("Open GoPrevis project", FileDialog.FileModeEnum.OpenFile, new[] { "*.goprevis,*.goprevispack,*.genprevis,*.previs ; GoPrevis projects and scene archives" },path=>RequestProjectTransition(()=>LoadProjectFromPath(path),"opening another project")); }
     void LoadProjectFromPath(string path)
     {
+        if (SceneArchive.IsArchive(path)) { OpenSceneArchive(path); return; }
         string text=File.ReadAllText(path);var document = JsonSerializer.Deserialize<ProjectData>(text) ?? throw new InvalidDataException("The project is empty."); var before = Snapshot();
         try { Restore(document, Path.GetDirectoryName(path)!); PushUndoSnapshot(before); _projectPath = path;MarkProjectClean(text); Status("Opened " + Path.GetFileName(path)); } catch { Restore(before, ""); throw; }
     }

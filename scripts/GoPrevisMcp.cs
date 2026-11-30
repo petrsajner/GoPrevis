@@ -1,0 +1,206 @@
+using Godot;
+using GoPrevis.Mcp;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace GoPrevis;
+
+public partial class GoPrevisApp
+{
+    GoPrevisMcpHost? _mcpHost;
+    PopupMenu? _mcpMenu;
+    const int McpToggle = 950, McpCopyConfig = 951;
+    string? _lastMcpUndoRevision;
+    bool _mcpPreviewBusy;
+
+    void ConfigureMcpMenu(PopupMenu menu)
+    {
+        _mcpMenu = menu;
+        menu.AddSeparator();
+        menu.AddCheckItem("Enable MCP for this window", McpToggle);
+        menu.AddItem("Copy MCP client configuration", McpCopyConfig);
+        menu.IdPressed += id =>
+        {
+            if (id == McpToggle) SetMcpEnabled(_mcpHost == null);
+            if (id == McpCopyConfig)
+            {
+                string executable = Path.Combine(Path.GetDirectoryName(OS.GetExecutablePath())!, "tools", "mcp",
+                    OperatingSystem.IsWindows() ? "GoPrevis.Mcp.exe" : "GoPrevis.Mcp");
+                var arguments = _mcpHost!=null && LocalMcpSession.Discover().Count>1
+                    ? new[]{"--pid",System.Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture)} : Array.Empty<string>();
+                var config = new { mcpServers = new { goprevis = new { command = executable, args = arguments } } };
+                DisplayServer.ClipboardSet(JsonSerializer.Serialize(config, new JsonSerializerOptions { WriteIndented = true }));
+                Status("MCP configuration copied. Enable MCP in this window before connecting your client.");
+            }
+        };
+    }
+    void SetMcpEnabled(bool enabled)
+    {
+        try
+        {
+            if (enabled && _mcpHost == null)
+            {
+                var host = new GoPrevisMcpHost(HandleMcpRequest);
+                try { host.Start(); } catch { host.Dispose(); throw; }
+                _mcpHost = host;
+            }
+            else if (!enabled) { _mcpHost?.Dispose(); _mcpHost = null; }
+            Status(enabled ? $"Local MCP enabled for this window (PID {System.Environment.ProcessId})." : "Local MCP disabled.");
+        }
+        catch (Exception e) { Error("Could not start local MCP: " + e.Message); }
+        _mcpMenu?.SetItemChecked(_mcpMenu.GetItemIndex(McpToggle), _mcpHost != null);
+    }
+    string? McpSelection => _selected?.Data.Id ?? _selectedCamera?.Id;
+    string McpContentRevision() => ProjectDocumentStore.ComputeSha256Hex(
+        $"{_documentStore.Revision}\n{_projectPath}\n{ProjectContentHash()}");
+    string McpDocumentRevision() => ProjectDocumentStore.ComputeSha256Hex(
+        FormattableString.Invariant($"{McpContentRevision()}\n{McpSelection}\n{_time:R}"));
+    string McpId(JsonObject args)
+    {
+        string id = McpText(args,"id");
+        return id == "selected" ? McpSelection ?? throw new ArgumentException("Select an object or camera first.") : id;
+    }
+    static string McpText(JsonObject args,string key) =>
+        args[key]?.GetValue<string>() is { Length: >0 } text ? text : throw new ArgumentException(key+" is required.");
+    static double McpNumber(JsonObject args,string key) =>
+        args[key]?.GetValue<double>() is double n && double.IsFinite(n) ? n : throw new ArgumentException(key+" must be a finite number.");
+    static JsonObject McpResult(object value) => new() { ["content"]= new JsonArray(new JsonObject {
+        ["type"]="text", ["text"]=JsonSerializer.Serialize(value,AiDirectorClient.Json) }) };
+    static JsonObject McpError(string text) => new() { ["isError"]=true, ["content"]=new JsonArray(new JsonObject {
+        ["type"]="text", ["text"]=text }) };
+
+    async Task<JsonNode> HandleMcpRequest(string method,JsonElement parameters,CancellationToken cancellation)
+    {
+        JsonNode result;
+        try
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (method == "tools/list") result = EditorToolCatalog.List();
+            else if (method == "tools/call")
+            {
+                string name=parameters.GetProperty("name").GetString() ?? "";
+                bool reading=name is "get_scene" or "get_properties" or "search_library";
+                if (IsBusy || _projectTransitionActive || !reading && (_numericGesture || _rightDown || _middleDown ||
+                    Input.IsMouseButtonPressed(MouseButton.Left) || GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit ||
+                    Descendants(this).OfType<Window>().Any(w => w.Visible)))
+                    throw new InvalidOperationException("The editor is busy or has an active input field or dialog. Finish the interaction and retry.");
+                JsonObject args=parameters.TryGetProperty("arguments",out var input)
+                    ? JsonNode.Parse(input.GetRawText()) as JsonObject ?? throw new ArgumentException("Expected an arguments object.")
+                    : new JsonObject();
+                result = name switch
+                {
+                    "get_scene" => McpScene(args),
+                    "get_properties" => McpProperties(args),
+                    "search_library" => McpJsonText(AiReadTool("search_library",args).GetAwaiter().GetResult()),
+                    "apply_edits" => McpEdit(args,cancellation),
+                    "preview_frame" => await McpPreview(args,cancellation),
+                    "select_item" => McpSelect(args),
+                    "set_playhead" => McpPlayhead(args),
+                    "undo_edit" => McpUndo(args),
+                    _ => throw new ArgumentException("Unknown GoPrevis tool: "+name)
+                };
+            }
+            else throw new ArgumentException("Unsupported MCP method.");
+        }
+        catch(Exception ex) { result=McpError(ex.Message); }
+        return result;
+    }
+    static JsonObject McpJsonText(string json) => new() { ["content"]=new JsonArray(new JsonObject { ["type"]="text", ["text"]=json }) };
+    static (string Query,int Offset,int Limit) McpPage(JsonObject args)
+    {
+        string query=args["query"]?.GetValue<string>()??"";
+        int offset=args["offset"]?.GetValue<int>()??0,limit=args["limit"]?.GetValue<int>()??50;
+        if(offset<0||limit<1||limit>200)throw new ArgumentException("Offset must be nonnegative and limit must be 1–200.");
+        return(query,offset,limit);
+    }
+    JsonObject McpScene(JsonObject args)
+    {
+        var (query,offset,limit)=McpPage(args);
+        var matched=_entries.Where(e=>e.Data.Name.Contains(query,StringComparison.OrdinalIgnoreCase)||e.Data.Id==query).ToArray();
+        var objects=matched.Skip(offset).Take(limit).Select(e=>
+        {
+            var b=PlacementWorldBounds(e);
+            return new {id=e.Data.Id,name=e.Data.Name,kind=e.Data.Kind,assetId=e.Data.LibraryModelId,
+                position=Array3(e.Node.GlobalPosition),rotation=Array3(e.Node.GlobalRotationDegrees),scale=Array3(e.Node.Scale),
+                parent=e.Data.Parent?.TargetId, visible=e.Node.Visible, bounds=new {min=Array3(b.Position),max=Array3(b.End)},
+                pathPoints=e.Data.Path.Points.Count,faceTravel=e.Data.Path.OrientToPath,motionClips=e.Data.MotionClips.Count};
+        });
+        string revision=McpDocumentRevision();
+        return McpResult(new {project=ProjectDisplayName,revision,unsaved=_projectDirty,selectedId=McpSelection,
+            activeCameraId=ActiveCameraId,time=_time,duration=_duration,fps=_fps,totalObjects=matched.Length,offset,
+            coordinates="Y up; metres; Euler degrees; camera looks down local -Z",objects,
+            cameras=_cameras.Select(c=>new{id=c.Id,name=c.Name,position=Array3(c.Rig.GlobalPosition),rotation=Array3(c.Rig.GlobalRotationDegrees),lens=c.Rig.FocalLengthMm})});
+    }
+    JsonObject McpProperties(JsonObject args)
+    {
+        string id=McpId(args);
+        var (query,offset,limit)=McpPage(args);
+        var bindings=AnimationBindings(id);
+        if(bindings.Count==0)throw new ArgumentException("Unknown target: "+id);
+        var filtered=bindings.Where(b=>(b.Path+" "+b.Label).Contains(query,StringComparison.OrdinalIgnoreCase)).ToArray();
+        return McpResult(new { id,total=filtered.Length,revision=McpDocumentRevision(),properties=filtered.Skip(offset).Take(limit)
+            .Select(b=>new {path=b.Path,b.Label,b.Unit,b.Minimum,b.Maximum,b.Discrete,value=b.Read(),keys=b.Curve()?.Keys.Count??0}) });
+    }
+    JsonObject McpSelect(JsonObject args)
+    {
+        string id=McpId(args);
+        if(_entries.FirstOrDefault(e=>e.Data.Id==id) is {} entry) Select(entry);
+        else if(_cameras.FirstOrDefault(c=>c.Id==id) is {} camera)
+        {if(ActiveCameraId!=id)PushUndo();SelectCamera(camera);}
+        else throw new ArgumentException("Unknown target: "+id);
+        return McpResult(new {selectedId=McpSelection,revision=McpDocumentRevision()});
+    }
+    JsonObject McpPlayhead(JsonObject args)
+    {
+        double time=McpNumber(args,"time");AiTime(time,_duration,"Playhead");
+        StopHistoryPlayback();SetTime(time);
+        return McpResult(new {time=_time,revision=McpDocumentRevision()});
+    }
+    JsonObject McpUndo(JsonObject args)
+    {
+        string revision=McpText(args,"expectedRevision");
+        if(revision!=McpDocumentRevision()||McpContentRevision()!=_lastMcpUndoRevision||!_documentStore.CanUndo)
+            throw new InvalidOperationException("The latest edit is no longer this MCP batch. Read the scene again.");
+        Undo();_lastMcpUndoRevision=null;
+        return McpResult(new {undone=true,revision=McpDocumentRevision()});
+    }
+    async Task<JsonObject> McpPreview(JsonObject args,CancellationToken cancellation)
+    {
+        string cameraId=args["cameraId"]?.GetValue<string>()??ActiveCameraId;
+        var source=_cameras.SingleOrDefault(c=>c.Id==cameraId)??throw new ArgumentException("Unknown camera.");
+        double time=args["time"]?.GetValue<double>()??_time;AiTime(time,_duration,"Preview time");
+        int width=args["width"]?.GetValue<int>()??640;
+        if(width<160||width>1280)throw new ArgumentException("Width must be between 160 and 1280.");
+        int height=Math.Max(1,(int)Math.Round(width/ProjectAspect));
+        if(height>1280){width=Math.Max(1,(int)Math.Round(width*1280.0/height));height=1280;}
+        double previous=_time;
+        bool playing=_playing;
+        var view=new SubViewport {Size=new Vector2I(width,height),World3D=_sceneViewport.World3D,
+            RenderTargetUpdateMode=SubViewport.UpdateMode.Once,PositionalShadowAtlasSize=2048,Msaa3D=Viewport.Msaa.Msaa2X};
+        try
+        {
+            _mcpPreviewBusy=true;
+            StopHistoryPlayback();
+            SetTime(time);AddChild(view);
+            var camera=new Camera3D {Current=true,CullMask=1,KeepAspect=Camera3D.KeepAspectEnum.Width,
+                Fov=source.Rig.ShotCamera.Fov,Near=source.Rig.ShotCamera.Near,Far=source.Rig.ShotCamera.Far};
+            view.AddChild(camera);camera.GlobalTransform=source.Rig.ShotCamera.GlobalTransform;
+            using var image=await CaptureShotImage(view,cancellation);
+            return new JsonObject {["content"]=new JsonArray(new JsonObject {["type"]="image",["mimeType"]="image/png",
+                ["data"]=Convert.ToBase64String(image.SavePngToBuffer())})};
+        }
+        finally
+        {
+            view.QueueFree();
+            SetTime(previous);
+            _mcpPreviewBusy=false;
+            if(playing)SetPlaying(true);
+        }
+    }
+}

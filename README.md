@@ -1,5 +1,7 @@
 # GoPrevis 0.22.0 Alpha - Fast 3D previs for AI video
 
+The **0.23.0 development build** adds a Windows installer, portable scene archives and a local MCP server for editing the open scene. [Windows installation](docs/WINDOWS-INSTALLATION.md) · [Scene archives](docs/SCENE-ARCHIVE.md) · [MCP connection and tools](docs/MCP.md)
+
 **GoPrevis 0.22.0 Alpha** introduces a full property-curve animation editor (**Dope sheet + Value & Speed Graph + Clips**), shared timeline time window & navigator, **Work Area (In/Out)** looping and partial export, After Effects property shortcuts, reusable editable actions (**My animations**), **Object & Bone Parenting**, **Auto-save & crash recovery**, **Rule of thirds / Safe frames** guides, quick orthographic views (`Numpad 7/1/3/5/0`), **Normal / Instance Mask / 16-bit Depth / Auto-fit Depth / All-cameras** export, and optional **AI Director soft budget limits**. See the [release notes](docs/releases/0.22.0.md), [animation editor guide](docs/ANIMATION-EDITOR.md) and the updated [44-page English PDF manual](docs/GoPrevis-User-Guide-EN.pdf).
 
 **Alpha release - under active development.** Features and workflows are still evolving. Feedback is welcome and will help shape the next versions.

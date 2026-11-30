@@ -1,0 +1,142 @@
+using Godot;
+using System;
+using System.IO;
+using System.Linq;
+
+namespace GoPrevis;
+
+public partial class GoPrevisApp
+{
+    void ExportSceneArchive()
+    {
+        if (IsBusy) return;
+        ChooseFile("Export portable scene archive", FileDialog.FileModeEnum.SaveFile,
+            new[] { "*.goprevispack ; GoPrevis scene archive" }, selected =>
+            {
+                string path = SceneArchive.IsArchive(selected) ? selected : selected + SceneArchive.Extension;
+                SaveSceneArchive(path, string.Equals(Path.GetFullPath(path), _projectPath,
+                    OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
+            });
+        if (!string.IsNullOrEmpty(_projectPath)) _fileDialog.CurrentDir = Path.GetDirectoryName(Path.GetFullPath(_projectPath))!;
+        _fileDialog.CurrentFile = ProjectDisplayName + SceneArchive.Extension;
+        _fileDialog.GetLineEdit().SelectAll();
+    }
+
+    void SaveSceneArchive(string path, bool makeCurrent)
+    {
+        StopHistoryPlayback();
+        var baseDirectory = string.IsNullOrEmpty(_projectPath) ? Directory.GetCurrentDirectory() : Path.GetDirectoryName(Path.GetFullPath(_projectPath))!;
+        var text = SceneArchive.Write(path, Snapshot(), baseDirectory, _time, WriteSceneInterchange, ConvertFbxToPortableModel);
+        if (makeCurrent)
+        {
+            string saved = Path.GetFullPath(path);
+            RebindSavedProjectHistory(_projectPath, saved);
+            _projectPath = saved;
+            MarkProjectClean(text);
+        }
+        Status("Saved portable scene archive: " + Path.GetFileName(path));
+    }
+
+    void OpenSceneArchive(string path)
+    {
+        string fullPath = Path.GetFullPath(path);
+        string cache = ProjectSettings.GlobalizePath(DiagnosticRun ? "res://output/archive-cache" : "user://archive-cache");
+        var archive = SceneArchive.Open(fullPath, cache);
+        var before = Snapshot();
+        string? objectId = _selected?.Data.Id, cameraId = _selectedCamera?.Id;
+        double time = _time;
+        try
+        {
+            Restore(archive.Document, archive.BaseDirectory);
+            PushUndoSnapshot(before);
+            _projectPath = fullPath;
+            MarkProjectClean(archive.DocumentText);
+            Status("Opened " + Path.GetFileName(path) + " · Save updates this archive.");
+        }
+        catch
+        {
+            Restore(before, "");
+            SetTime(time);
+            RestoreInteractionSelection(objectId, cameraId);
+            throw;
+        }
+    }
+
+    static string ConvertFbxToPortableModel(string source, string output)
+    {
+        using var importer = new FbxDocument();
+        using var inputState = new FbxState { HandleBinaryImageMode = GltfState.HandleBinaryImageModeEnum.EmbedAsUncompressed };
+        var result = importer.AppendFromFile(source, inputState);
+        if (result != Godot.Error.Ok) throw new InvalidDataException("Cannot read FBX model: " + Path.GetFileName(source));
+        var images = inputState.GetImages();
+        if (images.Any(image => image == null) || inputState.GetTextures().Any(texture =>
+            texture == null || texture.SrcImage < 0 || texture.SrcImage >= images.Count))
+            throw new InvalidDataException("An FBX texture could not be loaded. Restore the model's textures before archiving.");
+        var model = importer.GenerateScene(inputState) ?? throw new InvalidDataException("The FBX contains no importable scene.");
+        try { WriteGlb(model, output); }
+        finally { model.Free(); }
+        PortableGltf.ValidatePortable(output);
+        return output;
+    }
+
+    static void WriteGlb(Node root, string path)
+    {
+        using var document = new GltfDocument { ImageFormat = "PNG" };
+        using var state = new GltfState();
+        var error = document.AppendFromScene(root, state);
+        if (error == Godot.Error.Ok) error = document.WriteToFilesystem(state, path);
+        if (error != Godot.Error.Ok) throw new IOException("Could not create the interchange GLB (" + error + ").");
+    }
+
+    // The native document owns editable motion. This second representation is
+    // a standard posed scene that other 3D applications can open immediately.
+    void WriteSceneInterchange(string file)
+    {
+        var scene = new Node3D { Name="GoPrevis Scene" };
+        try
+        {
+            void Attach(Node parent, Node3D child, string name, Transform3D transform)
+            {
+                child.Name = string.IsNullOrWhiteSpace(name) ? "Object" : name.ValidateNodeName();
+                child.Transform = transform;
+                parent.AddChild(child, true);
+                child.Owner = scene;
+            }
+            void CopyMesh(Node3D parent, MeshInstance3D original, Transform3D relative)
+            {
+                if (!original.IsVisibleInTree() || original.Mesh == null || (original.Layers & 1u) == 0) return;
+                var mesh = original.Mesh;
+                if (original.Skin != null && original.GetNodeOrNull<Skeleton3D>(original.Skeleton) != null)
+                    mesh = original.BakeMeshFromCurrentSkeletonPose() ?? throw new InvalidDataException("Cannot capture the posed mesh: " + original.Name);
+                var copy = new MeshInstance3D { Mesh=mesh };
+                for (int i=0; i<original.Mesh.GetSurfaceCount(); i++)
+                    copy.SetSurfaceOverrideMaterial(i, original.GetActiveMaterial(i));
+                Attach(parent, copy, original.Name, relative);
+            }
+            foreach (var entry in _entries.Where(e=>e.Node.IsVisibleInTree()))
+            {
+                var parent = new Node3D();
+                var origin = entry.Node.GlobalTransform;
+                Attach(scene, parent, entry.Data.Name, origin);
+                var inverse = origin.AffineInverse();
+                foreach (var node in Descendants(entry.Node))
+                {
+                    if (node is MeshInstance3D mesh) CopyMesh(parent, mesh, inverse * mesh.GlobalTransform);
+                    else if (node is Light3D light && light.IsVisibleInTree() && light.Duplicate() is Light3D copy)
+                        Attach(parent, copy, light.Name, inverse * light.GlobalTransform);
+                }
+            }
+            if (_sceneGround is {} ground) CopyMesh(scene, ground, ground.GlobalTransform);
+            float aspect = ProjectResolution.X / (float)ProjectResolution.Y;
+            foreach (var camera in _cameras)
+            {
+                var source = camera.Rig.ShotCamera;
+                var copy = new Camera3D { Near=source.Near, Far=source.Far, KeepAspect=Camera3D.KeepAspectEnum.Height,
+                    Fov=Mathf.RadToDeg(2 * Mathf.Atan(Mathf.Tan(Mathf.DegToRad(source.Fov)/2)/aspect)) };
+                Attach(scene, copy, camera.Name, source.GlobalTransform);
+            }
+            WriteGlb(scene,file);
+        }
+        finally { scene.Free(); }
+    }
+}

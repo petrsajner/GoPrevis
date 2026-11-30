@@ -13,10 +13,13 @@ public partial class GoPrevisApp
         var arguments=OS.GetCmdlineUserArgs();
         if(arguments.Contains("--demo=car-chase")){OpenCarChaseDemo();return;}
         var open=arguments.FirstOrDefault(value=>value.StartsWith("--open=",StringComparison.Ordinal));
-        if(open==null)return;
+        string? file = open == null ? OS.GetCmdlineUserArgs().Concat(OS.GetCmdlineArgs())
+            .FirstOrDefault(arg => !arg.StartsWith('-') && (arg.EndsWith(".goprevis", StringComparison.OrdinalIgnoreCase) || SceneArchive.IsArchive(arg)))
+            : open[7..];
+        if(file==null)return;
         try
         {
-            LoadProjectFromPath(open[7..]);SetTime(0);
+            LoadProjectFromPath(file);SetTime(0);
             if(arguments.Contains("--camera-view")){SelectCamera(_cameras.First(camera=>camera.Rig==_shot));if(!_pilot)TogglePilot();}
             else if(_selected?.Data.Path.Points.Count>0)ShowInspectorSection("Path");
         }

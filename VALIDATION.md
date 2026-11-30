@@ -1,3 +1,15 @@
+# GoPrevis 0.23.0 Alpha
+
+Verified on Windows x64 on 2026-11-30. The release executable and application assembly report version 0.23.0. The source build completed with zero warnings and errors. The existing smoke checks, 27 project file checks, 24 layout cases and 37 unsaved-change checks passed.
+
+**Windows installation.** The per-user setup installed the application, Start menu shortcuts, runtime, FFmpeg, MCP server and documentation in an isolated location. The installed application opened a plain project and a portable archive through the registered command forms, including paths containing spaces. An external client read each live scene using the installed MCP helper. Uninstall removed the installed program and its registrations and preserved the independent project. The setup is unsigned. Its SHA-256 is recorded beside the executable.
+
+**Scene archives.** Twelve targeted checks exercised the editable project and standard GLB snapshot, source deduplication, external glTF textures and buffers, camera media, BVH motion and native animal actions, relocation with original sources unavailable, missing-source failure, Save and Save As. A real palace project with 151 objects and five cameras was exported and reopened. Camera A was rendered before and after reopening, including the textured floor, runner, canopy and furnishings. The native scene preserves animation. The interchange GLB samples the export time.
+
+**Live MCP.** A separate stdio client connected to the exported Windows editor. It inspected scene and library data, imported an embedded GLB, applied a timed path and camera orbit, edited keys and received rendered PNGs. Checks covered playhead restoration, group Undo, failed batch rollback, stale revisions, explicit process selection and disconnection. Two simultaneously enabled windows required the client to select an instance. The client kept the selected instance identity until disconnection.
+
+Installation instructions, the archive layout and client configuration are in [Windows installation](docs/WINDOWS-INSTALLATION.md), [scene archives](docs/SCENE-ARCHIVE.md) and [MCP](docs/MCP.md). Local build evidence includes the build log, archive checks, before/after palace renders, installer acceptance report and MCP camera previews under `output/`.
+
 # GoPrevis 0.22.0 validation
 
 Prepared: **2026-10-31**. Native Windows verification completed **2026-10-30**, before the work was paused. The resumed packaging uses that same tested executable and application assembly; no application code changed after verification. English UI, Windows x64 alpha, project schema **14** and saved-animation format **1**.

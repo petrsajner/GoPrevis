@@ -1,4 +1,4 @@
-param([switch]$Test)
+param([switch]$Test, [switch]$Installer)
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 $env:DOTNET_ROOT = Join-Path $PSScriptRoot '.tools\dotnet'
@@ -18,7 +18,7 @@ if ($Test) {
     & $previsGodot --headless --path $PSScriptRoot -- --smoke-test
     if ($LASTEXITCODE -ne 0) { throw 'Headless smoke checks failed.' }
 }
-$previsOutput = Join-Path $PSScriptRoot 'build\GoPrevis-0.22.0-Windows'
+$previsOutput = Join-Path $PSScriptRoot 'build\GoPrevis-0.23.0-Windows'
 New-Item -ItemType Directory -Path $previsOutput -Force | Out-Null
 New-Item -ItemType Directory -Path (Join-Path $PSScriptRoot 'output') -Force | Out-Null
 $previsLog = Join-Path $PSScriptRoot 'output\export.log'
@@ -30,6 +30,7 @@ Copy-Item -LiteralPath 'docs\GoPrevis-User-Guide-EN.pdf' -Destination $previsOut
 $previsDocs = Join-Path $previsOutput 'docs'
 New-Item -ItemType Directory -Path $previsDocs -Force | Out-Null
 Copy-Item -LiteralPath 'docs\GoPrevis-User-Guide-EN.pdf', 'docs\ANIMATION-EDITOR.md' -Destination $previsDocs -Force
+Copy-Item -LiteralPath 'docs\MCP.md', 'docs\SCENE-ARCHIVE.md', 'docs\WINDOWS-INSTALLATION.md' -Destination $previsDocs -Force
 Copy-Item -LiteralPath 'docs\images' -Destination $previsDocs -Recurse -Force
 Copy-Item -LiteralPath 'examples' -Destination $previsOutput -Recurse -Force
 $previsBrandAssets=Join-Path $previsOutput 'assets'
@@ -51,4 +52,8 @@ New-Item -ItemType Directory -Path $previsVideoTools -Force | Out-Null
 Get-ChildItem -LiteralPath '.tools\ffmpeg' -File | Copy-Item -Destination $previsVideoTools -Force
 Copy-Item -LiteralPath 'tools\launchers\Open car chase demo.cmd' -Destination $previsOutput -Force
 Copy-Item -LiteralPath 'tools\launchers\Open city street demo.cmd', 'tools\launchers\Open smooth orbit demo.cmd' -Destination $previsOutput -Force
+$mcpOutput = Join-Path $previsOutput 'tools\mcp'
+& (Join-Path $env:DOTNET_ROOT 'dotnet.exe') publish 'tools\mcp\GoPrevis.Mcp.csproj' -c Release -r win-x64 --self-contained true -o $mcpOutput
+if ($LASTEXITCODE -ne 0) { throw 'MCP helper publish failed.' }
 Write-Output ('Built: ' + (Join-Path $previsOutput 'GoPrevis.exe'))
+if ($Installer) { & (Join-Path $PSScriptRoot 'build-installer.ps1') -ExportDir $previsOutput }

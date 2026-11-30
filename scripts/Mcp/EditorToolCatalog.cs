@@ -1,0 +1,83 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json.Nodes;
+
+namespace GoPrevis.Mcp;
+
+internal static class EditorToolCatalog
+{
+    static JsonObject Type(string name) => new() { ["type"] = name };
+    static JsonObject Text() => Type("string");
+    static JsonObject Number() => Type("number");
+    static JsonObject Fields(string required, params (string Name, JsonNode Schema)[] fields)
+    {
+        var properties = new JsonObject();
+        foreach (var field in fields) properties[field.Name] = field.Schema;
+        return new JsonObject {
+            ["type"] = "object", ["properties"] = properties, ["additionalProperties"] = false,
+            ["required"] = new JsonArray(required.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(v => (JsonNode?)JsonValue.Create(v)).ToArray())
+        };
+    }
+    static JsonObject Items(JsonNode item, int max) => new() { ["type"]="array", ["items"]=item, ["maxItems"]=max };
+    static JsonObject XYZ() => new() { ["type"]="array", ["items"]=Number(), ["minItems"]=3, ["maxItems"]=3 };
+    static JsonObject Edit(string op, string required, params (string,JsonNode)[] fields) =>
+        Fields("op id " + required, new (string,JsonNode)[]{("op",new JsonObject {["const"]=op}),("id",Text())}.Concat(fields).ToArray());
+    static JsonObject Points() => Items(Fields("time position", ("time",Number()), ("position",XYZ()), ("easing",Text())),128);
+    static JsonObject Operations()
+    {
+        var forms = new JsonArray(
+            Edit("add_object","assetId",("assetId",Text()),("name",Text()),("position",XYZ()),("rotation",XYZ()),("scale",XYZ())),
+            Edit("import_glb","file",("file",Text()),("name",Text()),("position",XYZ()),("rotation",XYZ()),("scale",XYZ())),
+            Edit("add_camera","",("name",Text()),("position",XYZ()),("rotation",XYZ()),("focalLength",Number())),
+            Edit("set_path","points",("points",Points()),("orientToPath",Type("boolean")),("timing",Text())),
+            Edit("add_motion","motionId start duration",("motionId",Text()),("start",Number()),("duration",Number()),("speed",Number()),("sourceIn",Number()),("blendIn",Number()),("loop",Type("boolean")),("inPlace",Type("boolean"))),
+            Edit("camera_follow","targetId",("targetId",Text()),("offset",XYZ()),("lookAtOffset",XYZ()),("smoothness",Number())),
+            Edit("set_property","path value",("path",Text()),("value",Number())),
+            Edit("key_property","path value time",("path",Text()),("value",Number()),("time",Number()),("easing",Text())),
+            Edit("camera_orbit","targetId radius duration",("targetId",Text()),("radius",Number()),("duration",Number()),("start",Number()),("degrees",Number()),("height",Number())),
+            Edit("camera_path","points",("points",Points()),("targetId",Text()),("aimPoints",Points()),("timing",Text())));
+        return Items(new JsonObject {["oneOf"]=forms},128);
+    }
+    static readonly Dictionary<string,JsonObject> EditSchemas = Operations()["items"]!["oneOf"]!.AsArray()
+        .Select(x => x!.AsObject()).ToDictionary(x => x["properties"]!["op"]!["const"]!.GetValue<string>());
+
+    internal static void ValidateEdit(JsonObject operation,string kind)
+    {
+        if(!EditSchemas.TryGetValue(kind,out var schema))throw new ArgumentException("Unknown edit operation: "+kind);
+        void ValidateFields(JsonObject value, JsonObject shape)
+        {
+            var allowed=shape["properties"]!.AsObject();
+            foreach(var field in value)
+                if(!allowed.ContainsKey(field.Key))throw new ArgumentException("Unknown "+kind+" field: "+field.Key);
+            foreach(var required in shape["required"]!.AsArray())
+            {
+                string key=required!.GetValue<string>();
+                if(value[key]==null)throw new ArgumentException(kind+" requires "+key+".");
+            }
+            foreach(var field in value)
+                if(field.Value is JsonArray array && allowed[field.Key]?["items"] is JsonObject item && item["properties"]!=null)
+                    foreach(var element in array)
+                        ValidateFields(element as JsonObject ?? throw new ArgumentException("Expected a path point."),item);
+        }
+        ValidateFields(operation,schema);
+    }
+    internal static JsonObject List()
+    {
+        var tools = new JsonArray();
+        void Add(string name,string description,JsonObject schema,bool readOnly)
+        {
+            tools.Add(new JsonObject { ["name"]=name, ["description"]=description, ["inputSchema"]=schema,
+                ["annotations"]=new JsonObject {["readOnlyHint"]=readOnly,["openWorldHint"]=false} });
+        }
+        Add("get_scene","Inspect the live document, including unsaved edits, selectedId, camera, playhead and evaluated world bounds in metres. Y up, camera forward -Z. Page objects with offset/limit. Use revision for edits.",Fields("",("query",Text()),("offset",Type("integer")),("limit",Type("integer"))),true);
+        Add("get_properties","Inspect a target's editable channel paths, units, limits, evaluated values and key counts. Use an object/camera ID, 'scene', or 'selected'.",Fields("id",("id",Text()),("query",Text()),("offset",Type("integer")),("limit",Type("integer"))),true);
+        Add("search_library","Find exact model, motion or pose IDs and compatible actor families in this editor.",Fields("kind query",("kind",Text()),("query",Text()),("family",Text())),true);
+        Add("apply_edits","Apply a batch to the live document in one Undo. Use structural operations first, then property operations. New IDs must be unique. Time is seconds, angles are degrees. Use paths for travel and camera_orbit for an orbit. Camera path/orbit replaces the camera travel controller. import_glb accepts a self-contained GLB inside the current project folder. set_property follows editor auto-key rules. key_property uses an exact path from get_properties. Edits stay unsaved.",Fields("expectedRevision operations",("expectedRevision",Text()),("operations",Operations())),false);
+        Add("preview_frame","Render the specified camera and time as a PNG image. Defaults to active camera at current time. Width 160–1280 px. The editor returns to its original time.",Fields("",("cameraId",Text()),("time",Number()),("width",Type("integer"))),true);
+        Add("select_item","Select an object or camera in the editor. Selecting a camera also makes it active.",Fields("id",("id",Text())),false);
+        Add("set_playhead","Stop playback and move the editor playhead to time in seconds.",Fields("time",("time",Number())),false);
+        Add("undo_edit","Undo the latest MCP batch if it is still the most recent edit. Pass its returned revision.",Fields("expectedRevision",("expectedRevision",Text())),false);
+        return new JsonObject {["tools"]=tools};
+    }
+}
