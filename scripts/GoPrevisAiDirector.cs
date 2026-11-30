@@ -18,7 +18,7 @@ public partial class GoPrevisApp
     Label _aiProgress=null!,_aiConnectionStatus=null!;
     RichTextLabel _aiResult=null!;
     Button _aiBuild=null!,_aiCancel=null!,_aiView=null!,_aiResume=null!;
-    LineEdit _aiCustomModel=null!,_aiKeyInput=null!;
+    LineEdit _aiKeyInput=null!;
     ProgressBar _aiActivity=null!;
     MenuButton _aiExamples=null!;
     CancellationTokenSource? _aiCancellation;
@@ -40,19 +40,22 @@ public partial class GoPrevisApp
     {
         if(_exportBusy)return;
         if(_aiDialog==null)BuildAiDirector();RefreshAiConnection();
-        _aiDialog!.Size=new Vector2I(650,700);
+        var size=new Vector2I(650,Math.Clamp((int)GetViewportRect().Size.Y-56,600,700));
+        _aiDialog!.Size=size;
         // Wrapped labels need their real width before AcceptDialog measures its minimum.
         for(int i=0;i<3;i++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
-        if(_aiShuttingDown||!IsInsideTree())return;_aiDialog.Size=new Vector2I(650,700);_aiDialog.PopupCentered(new Vector2I(650,700));FitAiDialogContent(_aiDialog);
+        if(_aiShuttingDown||!IsInsideTree())return;_aiDialog.Size=size;_aiDialog.PopupCentered(size);FitAiDialogContent(_aiDialog);
     }
     void BuildAiDirector()
     {
+        _=CurrentDirectorModels();
         _aiDialog=new AcceptDialog{Title="AI Director",Exclusive=true,Transient=true,Unresizable=false,WrapControls=false,MinSize=new Vector2I(620,600)};AddChild(_aiDialog);_aiDialog.GetOkButton().Hide();_aiDialog.CloseRequested+=()=>_aiCancellation?.Cancel();_aiDialog.Canceled+=()=>_aiCancellation?.Cancel();
         var panel=new VBoxContainer{CustomMinimumSize=new Vector2(610,575)};panel.AddThemeConstantOverride("separation",9);_aiDialog.AddChild(panel);
         var intro=Text("Optional AI assistance for building and editing shots. All manual tools and exports work without a key. Describe a shot below; AI uses your library and changes stay editable and undoable.",12,true);intro.CustomMinimumSize=new Vector2(600,0);intro.AutowrapMode=TextServer.AutowrapMode.WordSmart;panel.AddChild(intro);
-        _aiModelChoice=new OptionButton{SizeFlagsHorizontal=SizeFlags.ExpandFill};foreach(string model in new[]{"GPT-6 Luna · OpenRouter","GPT-6 Luna · OpenAI","Gemini 3.8 Flash · Google","Custom model · OpenRouter","GPT-6.1 Sol · OpenRouter (quality)"})_aiModelChoice.AddItem(model);
-        _aiModelChoice.Select(Math.Clamp(AiSettings.Selection,0,4));_aiModelChoice.ItemSelected+=index=>{AiSettings.Selection=(int)index;AiSettings.Save(AiSettingsPath);RefreshAiConnection();};panel.AddChild(Row(_aiModelChoice,Button("Connection…",OpenAiConnection)));
-        _aiCustomModel=new LineEdit{PlaceholderText="OpenRouter model ID",Text=AiSettings.CustomModel};_aiCustomModel.TextChanged+=text=>{AiSettings.CustomModel=text;RefreshAiConnection();};panel.AddChild(_aiCustomModel);
+        _aiModelChoice=NewDirectorModelChoice();
+        _aiBrowseModels=Button("Browse models…",()=>OpenAiModelBrowser(_aiDialog));
+        _aiBrowseModels.TooltipText="Search all compatible OpenRouter models by name.";
+        panel.AddChild(Row(_aiModelChoice,_aiBrowseModels,Button("Connection…",OpenAiConnection)));
         _aiConnectionStatus=Text("",11,true);panel.AddChild(_aiConnectionStatus);
         _aiModeChoice=new OptionButton();_aiModeChoice.AddItem("Edit current scene");_aiModeChoice.AddItem("New scene · replace current shot (Undo available)");panel.AddChild(_aiModeChoice);
         var examples=_aiExamples=new MenuButton{Text="Examples"};foreach(string title in new[]{"Car starts, turns and stops","Cafe with seated and walking people","Dog runs to a person"})examples.GetPopup().AddItem(title);examples.GetPopup().IdPressed+=index=>{_aiPrompt.Text=AiExamplePrompts[(int)index];_aiModeChoice.Select(1);};_aiReferencesButton=Button("References · 0",OpenAiReferences);panel.AddChild(Row(Text("Shot description",12,true),Space(),_aiReferencesButton,examples));
@@ -75,32 +78,48 @@ public partial class GoPrevisApp
     void RefreshAiConnection()
     {
         if(_aiDialog==null)return;
-        _aiCustomModel.Visible=AiSettings.Selection==3;
+        SynchronizeModelChoices();
         bool available=AiCredentials.Has(AiSettings.Provider,AiSettings.UseVividia);
-        _aiConnectionStatus.Text=available?"API key available · "+AiCredentials.Source(AiSettings.Provider,AiSettings.UseVividia):"No API key · open Connection to add your provider key";
-        _aiBuild.Disabled=_aiBusy||!available;
+        bool listed=AiSettings.Provider!="openrouter"||CurrentDirectorModels().Models.Any(model=>model.Id==AiSettings.Model);
+        _aiConnectionStatus.Text=!listed?"Model unavailable in this catalog · Browse models to refresh or choose another":
+            available?"API key available · "+AiCredentials.Source(AiSettings.Provider,AiSettings.UseVividia):"No API key · open Connection to add your provider key";
+        _aiBuild.Disabled=_aiBusy||!available||!listed;
+        RefreshModelConnectionPanel();
     }
-    void OpenAiConnection()=>RunSafeAsync(OpenAiConnectionAsync,"AI connection");
-    async Task OpenAiConnectionAsync()
+    void OpenAiConnection()=>RunSafeAsync(()=>OpenAiConnectionAsync(),"AI connection");
+    async Task OpenAiConnectionAsync(string? resumeProvider=null,string? resumeModel=null)
     {
         if(_aiBusy)return;
         if(_aiConnectionDialog!=null){_aiConnectionDialog.GetParent().RemoveChild(_aiConnectionDialog);_aiConnectionDialog.QueueFree();}
-        _aiConnectionDialog=new AcceptDialog{Title="AI connection · "+AiSettings.Provider,Exclusive=true,Transient=true,WrapControls=false,MinSize=new Vector2I(520,270)};_aiDialog!.AddChild(_aiConnectionDialog);_aiConnectionDialog.GetOkButton().Hide();
+        _resumeConnectionProvider=resumeProvider;_resumeConnectionModel=resumeModel;
+        _aiConnectionDialog=new AcceptDialog{Title="AI connection · "+ProviderLabel(ConnectionProvider),Exclusive=true,Transient=true,WrapControls=false,MinSize=new Vector2I(520,270)};_aiDialog!.AddChild(_aiConnectionDialog);_aiConnectionDialog.GetOkButton().Hide();
         var panel=new VBoxContainer{CustomMinimumSize=new Vector2(500,225)};panel.AddThemeConstantOverride("separation",10);_aiConnectionDialog.AddChild(panel);
+        if(resumeProvider==null)
+        {
+            _connectionModelChoice=NewDirectorModelChoice();
+            panel.AddChild(Row(_connectionModelChoice,Button("Browse models…",()=>OpenAiModelBrowser(_aiConnectionDialog))));
+        }
+        else
+        {
+            _connectionModelChoice=null;
+            var resumed=Text("Resume with "+resumeModel,12);resumed.ClipText=true;resumed.TooltipText=resumeModel;
+            panel.AddChild(resumed);
+        }
         var info=Text("Use your provider key. Keys stay on this computer and are excluded from saved projects and exports.",12,true);info.CustomMinimumSize=new Vector2(500,0);info.AutowrapMode=TextServer.AutowrapMode.WordSmart;panel.AddChild(info);
         _aiKeyInput=new LineEdit{Secret=true,PlaceholderText="API key · leave blank to keep the current connection"};panel.AddChild(_aiKeyInput);
         var budgetSpin=Spin(0,100,.25,(double)AiSettings.MaxEstimatedUsd);budgetSpin.TooltipText="Optional soft spend cap in USD per request (0 = unlimited).";
         var requestLimitSpin=Spin(0,500,1,AiSettings.MaxRequests);requestLimitSpin.TooltipText="Optional soft provider-request cap per session (0 = unlimited).";
         panel.AddChild(Row(Text("Soft budget ($ · 0=off)",11,true),budgetSpin,Text("Max req",11,true),requestLimitSpin));
         var connectionError=Text("",11,true);connectionError.AutowrapMode=TextServer.AutowrapMode.WordSmart;panel.AddChild(connectionError);
-        panel.AddChild(Button("Save connection",()=>{try{if(!string.IsNullOrWhiteSpace(_aiKeyInput.Text))AiCredentials.Save(AiSettings.Provider,_aiKeyInput.Text);_aiKeyInput.Text="";AiSettings.MaxEstimatedUsd=(decimal)budgetSpin.Value;AiSettings.MaxRequests=(int)requestLimitSpin.Value;AiSettings.Save(AiSettingsPath);RefreshAiConnection();_aiConnectionDialog.Hide();}catch(Exception error){connectionError.Text=error.Message;}}));
+        panel.AddChild(Button("Save connection",()=>{try{if(!string.IsNullOrWhiteSpace(_aiKeyInput.Text))AiCredentials.Save(ConnectionProvider,_aiKeyInput.Text);_aiKeyInput.Text="";AiSettings.MaxEstimatedUsd=(decimal)budgetSpin.Value;AiSettings.MaxRequests=(int)requestLimitSpin.Value;AiSettings.Save(AiSettingsPath);RefreshAiConnection();_aiConnectionDialog.Hide();}catch(Exception error){connectionError.Text=error.Message;}}));
         // Vividia's key, read where Vividia keeps it — offered when Vividia has one for this provider.
-        if(AiCredentials.VividiaHas(AiSettings.Provider)||AiSettings.UseVividia)
-            panel.AddChild(Button(AiSettings.UseVividia?"Stop using the Vividia key":"Use existing Vividia key",()=>{try{AiSettings.UseVividia=!AiSettings.UseVividia;AiSettings.Save(AiSettingsPath);RefreshAiConnection();_aiConnectionDialog.Hide();}catch(Exception error){connectionError.Text=error.Message;}}));
-        var price=Text(AiSettings.Provider=="gemini"?"Gemini 3.8 Flash · $0.75 input / $3.75 output per 1M tokens through Dec 31, 2026. Higher rates apply from Jan 1, 2027.":AiSettings.Selection==4?"GPT-6.1 Sol · $2 input / $10 output per 1M tokens. High reasoning; use when planning quality matters more than price.":AiSettings.Selection==3?"Custom model prices depend on the selected model. Actual token usage is reported after planning.":"GPT-6 Luna · $0.10 input / $0.50 output per 1M tokens. OpenRouter account fees may apply.",11,true);price.CustomMinimumSize=new Vector2(500,0);price.AutowrapMode=TextServer.AutowrapMode.WordSmart;panel.AddChild(price);
+        _vividiaConnectionButton=Button("",()=>{try{AiSettings.UseVividia=!AiSettings.UseVividia;AiSettings.Save(AiSettingsPath);RefreshAiConnection();_aiConnectionDialog.Hide();}catch(Exception error){connectionError.Text=error.Message;}});
+        panel.AddChild(_vividiaConnectionButton);
+        _aiModelPrice=Text("",11,true);_aiModelPrice.CustomMinimumSize=new Vector2(500,0);_aiModelPrice.AutowrapMode=TextServer.AutowrapMode.WordSmart;panel.AddChild(_aiModelPrice);
+        RefreshAiConnection();
         panel.AddChild(Button("Close",()=>{_aiKeyInput.Text="";_aiConnectionDialog.Hide();}));_aiConnectionDialog.CloseRequested+=()=>_aiKeyInput.Text="";_aiConnectionDialog.VisibilityChanged+=()=>{if(!_aiConnectionDialog.Visible)_aiKeyInput.Text="";};
-        _aiConnectionDialog.Size=new Vector2I(550,370);for(int i=0;i<3;i++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
-        if(_aiShuttingDown||!IsInsideTree())return;_aiConnectionDialog.Size=new Vector2I(550,370);_aiConnectionDialog.PopupCentered(new Vector2I(550,370));FitAiDialogContent(_aiConnectionDialog);
+        _aiConnectionDialog.Size=new Vector2I(550,400);for(int i=0;i<3;i++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+        if(_aiShuttingDown||!IsInsideTree())return;_aiConnectionDialog.Size=new Vector2I(550,400);_aiConnectionDialog.PopupCentered(new Vector2I(550,400));FitAiDialogContent(_aiConnectionDialog);
     }
     async Task<AiDirectorResult> RunAiDirector(string prompt,bool replace,AiDirectorConnection connection,CancellationToken cancellation,AiDirectorClient? service=null,AiGenerationSession? session=null)
     {
@@ -121,7 +140,12 @@ public partial class GoPrevisApp
         if(resume&&(_aiSession==null||_aiSession.Status=="Completed")){_aiResult.Text="There is no paused request to resume.";return;}
         string prompt=resume?_aiSession!.Prompt:_aiPrompt.Text.Trim();if(prompt==""){_aiResult.Text="Describe the shot first.";return;}
         string provider=resume?_aiSession!.Provider:AiSettings.Provider,model=resume?_aiSession!.Model:AiSettings.Model;
-        string? key=AiCredentials.Read(provider,AiSettings.UseVividia);if(key==null){OpenAiConnection();return;}
+        string? key=AiCredentials.Read(provider,AiSettings.UseVividia);
+        if(key==null)
+        {
+            await OpenAiConnectionAsync(resume?provider:null,resume?model:null);
+            return;
+        }
         if(resume&&_aiSession!.SceneSignature!=""&&StableAiSceneSignature()!=_aiSession.SceneSignature)
         {
             var starting=_aiSession.OriginalScene??JsonSerializer.Deserialize<ProjectData>(_aiSession.SceneSignature)??throw new InvalidOperationException("The saved starting scene is unavailable.");
@@ -138,7 +162,7 @@ public partial class GoPrevisApp
             }
             _aiSession=new(){Provider=provider,Model=model,Prompt=prompt,ReplaceScene=_aiModeChoice.Selected==1};
         }
-        _aiLastResult=null;_aiBusy=true;RefreshHistoryControls();_aiStarted=DateTime.UtcNow;_aiExamples.Disabled=true;_aiCustomModel.Editable=false;_aiCancellation=new();_aiBuild.Disabled=true;_aiModelChoice.Disabled=true;_aiModeChoice.Disabled=true;_aiPrompt.Editable=false;_aiCancel.Disabled=false;_aiActivity.Visible=true;_aiView.Disabled=true;_aiResult.Text="Planning your shot…";
+        _aiLastResult=null;_aiBusy=true;RefreshHistoryControls();_aiStarted=DateTime.UtcNow;_aiExamples.Disabled=true;_aiBrowseModels.Disabled=true;_aiCancellation=new();_aiBuild.Disabled=true;_aiModelChoice.Disabled=true;_aiModeChoice.Disabled=true;_aiPrompt.Editable=false;_aiCancel.Disabled=false;_aiActivity.Visible=true;_aiView.Disabled=true;_aiResult.Text="Planning your shot…";
         try
         {
             _aiResume.Disabled=true;AiSettings.Save(AiSettingsPath);var result=await RunAiDirector(prompt,_aiSession!.ReplaceScene,new(provider,model,key),_aiCancellation.Token,session:_aiSession);
@@ -148,6 +172,6 @@ public partial class GoPrevisApp
         }
         catch(OperationCanceledException){if(_aiShuttingDown)return;if(_aiSession!=null){_aiSession.Status="Paused";_aiSession.Save(AiSessionPath);}_aiResult.Text="Paused. Draft and completed provider work are saved. Resume continues the same request.\n"+(_aiSession==null?"":AiUsageText(_aiSession));_aiProgress.Text="Paused · scene unchanged";}
         catch(Exception error){if(_aiShuttingDown)return;if(_aiSession!=null){_aiSession.Status="Paused";_aiSession.Save(AiSessionPath);}_aiResult.Text="Request paused. "+error.Message+"\nSaved work is available through Resume.\n"+(_aiSession==null?"":AiUsageText(_aiSession));_aiProgress.Text="Paused · draft saved · scene unchanged";}
-        finally{_aiBusy=false;_aiCancellation?.Dispose();_aiCancellation=null;RefreshHistoryControls();if(!_aiShuttingDown){_aiExamples.Disabled=false;_aiCustomModel.Editable=true;_aiModelChoice.Disabled=false;_aiModeChoice.Disabled=false;_aiPrompt.Editable=true;_aiCancel.Disabled=true;_aiActivity.Visible=false;_aiResume.Disabled=_aiSession==null||_aiSession.Status=="Completed";RefreshAiConnection();}}
+        finally{_aiBusy=false;_aiCancellation?.Dispose();_aiCancellation=null;RefreshHistoryControls();if(!_aiShuttingDown){_aiExamples.Disabled=false;_aiBrowseModels.Disabled=false;_aiModelChoice.Disabled=false;_aiModeChoice.Disabled=false;_aiPrompt.Editable=true;_aiCancel.Disabled=true;_aiActivity.Visible=false;_aiResume.Disabled=_aiSession==null||_aiSession.Status=="Completed";RefreshAiConnection();}}
     }
 }

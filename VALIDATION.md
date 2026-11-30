@@ -1,3 +1,11 @@
+# GoPrevis 0.26.0 Alpha
+
+On Windows x64, the public OpenRouter directory returned 218 compatible interactive models, including all seven featured and budget choices. The bundled directory supports searching before the first network response. The catalog checks cover missing or corrupt caches, an unsuccessful refresh and metadata for image input, tool use, reasoning, context, output limits and pricing.
+
+The Godot model picker was exercised at 1100 × 700. Checks covered searching for Gemini 3.8 Flash, confirming its exact route, remembering the selection, cancelling, refreshing during a search and showing the connection for a paused request. The rendered dialog was inspected to check that the price, model identifier and action buttons fit below the list. Mock planning requests exercised each featured and budget model through the tool loop. Selection and credential tests used no paid generation requests.
+
+All 139 unit checks, 21 model picker checks, 61 AI Director checks, 20 reliability checks, nine credential isolation checks and the Windows build smoke suite passed.
+
 # GoPrevis 0.25.1 Alpha
 
 Verified on Windows x64 on 2026-11-30. With the AI host's stdin pipe held open, the previous helper remained alive after editor shutdown. In the new build both pinned and automatically selected sessions ended with exit code zero and closed their response streams. Closing one of two editor processes kept the other editor's connection usable. Closing the final editor also released waiting documentation helpers. A fresh stdio connection could still read the offline guide and cold-start another editor.

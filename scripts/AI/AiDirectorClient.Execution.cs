@@ -21,7 +21,7 @@ public sealed partial class AiDirectorClient
         if(string.IsNullOrWhiteSpace(connection.Key))throw new InvalidOperationException("Connect an API key first.");
         if(string.IsNullOrWhiteSpace(prompt))throw new ArgumentException("Describe the shot first.");
         if(connection.Provider is not("openrouter" or "openai" or "gemini"))throw new ArgumentException("Unknown AI provider.");
-        if(string.IsNullOrWhiteSpace(connection.Model)||connection.Model.Length>150||connection.Model.Any(char.IsWhiteSpace))throw new ArgumentException("Enter a valid model ID.");
+        if(!DirectorModelCatalog.IsValidModelId(connection.Model))throw new ArgumentException("Choose a model in AI Director.");
         session??=new();
         if(session.Provider!=""&&(session.Provider!=connection.Provider||session.Model!=connection.Model))throw new ArgumentException("Resume this session using its original provider and model.");
         session.Provider=connection.Provider;session.Model=connection.Model;session.Prompt=prompt;
@@ -36,8 +36,7 @@ public sealed partial class AiDirectorClient
             if(session.References.Count>0)AppendImages(session,session.References,new JsonArray(),false);
             Save();
         }
-        // Provider limits remain intrinsic. There is deliberately no application-wide token or turn ceiling.
-        int? completionMaximum=await CompletionMaximum(connection,cancellation);
+        var routerModel = connection.Provider == "openrouter" ? DirectorModelCatalog.Find(connection.Model) : null;
         int emptyTurns=0,repeatedErrors=0;string lastToolError="";
         while(true)
         {
@@ -55,12 +54,12 @@ public sealed partial class AiDirectorClient
                     throw new InvalidOperationException($"AI Director paused after {session.Requests} provider requests (limit: {maxRequests}). Raise the limit in Connection settings or click Resume to continue.");
                 }
                 progress("Planning · request "+(session.Requests+1)+" · "+session.InputTokens+" input / "+session.OutputTokens+" output tokens");
-                using var request=BuildRequest(connection,session.Chat,session.Responses,session.Gemini,completionMaximum);
+                using var request=BuildRequest(connection,session.Chat,session.Responses,session.Gemini,routerModel);
                 using var response=await _http.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,cancellation);
                 string text=await response.Content.ReadAsStringAsync(cancellation);
                 if(!response.IsSuccessStatusCode)throw new InvalidOperationException(SafeError(connection,text,(int)response.StatusCode));
                 var root=JsonNode.Parse(text)?.AsObject()??throw new InvalidOperationException("The provider returned an empty response. The saved session can be resumed.");
-                var usage=Usage(connection,root);bool firstRequest=session.Requests==0;session.Requests++;session.InputTokens+=usage.Input;session.OutputTokens+=usage.Output;
+                var usage=Usage(connection,root,routerModel);bool firstRequest=session.Requests==0;session.Requests++;session.InputTokens+=usage.Input;session.OutputTokens+=usage.Output;
                 if(usage.Cost.HasValue)session.EstimatedUsd=(session.EstimatedUsd??0m)+usage.Cost.Value;
                 else if(firstRequest)session.EstimatedUsd=null;
                 session.PendingResponse=root;session.ResponseAdded=false;session.NextTool=0;Save();
@@ -185,17 +184,5 @@ public sealed partial class AiDirectorClient
         }
         else
         {session.Chat.Add(new JsonObject{["role"]="user",["content"]=chat});session.Responses.Add(new JsonObject{["role"]="user",["content"]=responses});session.Gemini.Add(new JsonObject{["role"]="user",["parts"]=geminiResults.DeepClone()});}
-    }
-    async Task<int?> CompletionMaximum(AiDirectorConnection connection,CancellationToken cancellation)
-    {
-        if(connection.Model is "openai/gpt-6.1-sol" or "gpt-6.1-sol" or "openai/gpt-6-luna" or "gpt-6-luna")return 128000;
-        if(connection.Provider=="gemini")return 65536;
-        if(connection.Provider!="openrouter")return null;
-        try
-        {
-            using var response=await _http.GetAsync("https://openrouter.ai/api/v1/models",cancellation);response.EnsureSuccessStatusCode();var root=JsonNode.Parse(await response.Content.ReadAsStringAsync(cancellation));
-            var model=root?["data"]?.AsArray().FirstOrDefault(item=>item?["id"]?.GetValue<string>()==connection.Model);return model?["top_provider"]?["max_completion_tokens"]?.GetValue<int>();
-        }
-        catch(Exception error)when(error is HttpRequestException or JsonException or InvalidOperationException){return null;}
     }
 }

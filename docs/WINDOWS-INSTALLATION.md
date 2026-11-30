@@ -1,6 +1,6 @@
 # Installing GoPrevis on Windows
 
-1. Open **GoPrevis-0.25.1-Windows-x64-Setup.exe** on 64-bit Windows.
+1. Open **GoPrevis-0.26.0-Windows-x64-Setup.exe** on 64-bit Windows.
 2. Use the suggested installation folder, or choose a different folder in the installer. Select **Create a desktop shortcut** if you want one.
 3. Select **Install**, then **Launch GoPrevis**. Next time, open **GoPrevis** from the Windows Start menu.
 
@@ -11,6 +11,10 @@ Setup installs GoPrevis for your Windows account. It includes the Godot and .NET
 Double-click a **.goprevis** project or a **.goprevispack** scene archive in File Explorer. If Windows asks which app to use, choose **GoPrevis**. You can also use **File → Open project…** in GoPrevis.
 
 For a first look, open **examples\city-street-15s.goprevis** in your installation folder. Use **File → Save project as…** to make your own editable copy in Documents.
+
+## Choose an AI Director model
+
+Open **AI Director** and choose a model from **Featured** or **Budget**. Gemini 3.8 Flash is under **Budget**. To see other compatible OpenRouter models, click **Browse models…**, type part of the name, select a row and click **Use model**. The browser shows input and output prices per million tokens. Browsing uses the public catalog. To generate a shot, connect your own key through **Connection…**.
 
 ## Connect an MCP client
 

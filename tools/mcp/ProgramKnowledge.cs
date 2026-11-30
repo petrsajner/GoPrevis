@@ -223,7 +223,7 @@ internal static class ProgramKnowledge
             string title = chapter.Attribute("title")!.Value;
             string? notice = chapterId switch {
                 "install" or "build" or "troubleshooting" => "Current file support: GoPrevis can bundle glTF models with local textures and buffers. File → Export scene archive… creates one editable .goprevispack that includes its assets. See current/archive and current/installation for the current file and setup workflows.",
-                "ai" => "This chapter covers the optional AI Director inside the editor. External MCP clients use the live tools in get_program_guide and the agent/recipes walkthrough.",
+                "ai" => "Model selection in 0.26: AI Director defaults to GPT-6.2 Sol on OpenRouter. Featured alternatives are GPT-6.2 Astra, Claude Fable 5.2 and Gemini 4 Neon. Budget models are GPT-6 Luna, Claude Haiku 5.5 and Gemini 3.8 Flash. Use Browse models… to search by model name or provider and select an entry. The manual chapter below describes the earlier 0.22 picker. For external MCP agents, read agent/recipes.",
                 "welcome" => "Read current/connection for local agent access, current/installation for Windows Setup and current/archive for single-file scene transfer.",
                 _ => null
             };

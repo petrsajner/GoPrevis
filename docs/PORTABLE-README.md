@@ -1,4 +1,6 @@
-# GoPrevis 0.25.1 Alpha
+# GoPrevis 0.26.0 Alpha
+
+AI Director offers GPT-6.2 Astra, GPT-6.2 Sol, Claude Fable 5.2 and Gemini 4 Neon, with GPT-6 Luna, Claude Haiku 5.5 and Gemini 3.8 Flash under **Budget**. **Browse models…** opens a searchable OpenRouter directory. Select a model by name to use it for new requests.
 
 This is an alpha development build. Extract the complete archive and launch **GoPrevis.exe**. Keep the executable, PCK, runtime directory and tools together. Godot and the .NET SDK do not need to be installed.
 

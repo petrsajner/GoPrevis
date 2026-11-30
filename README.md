@@ -1,6 +1,8 @@
 # GoPrevis 0.22.0 Alpha - Fast 3D previs for AI video
 
-The **0.25.1 development build** exports complete animated shots to Blender, GLB and glTF. It closes GoPrevis MCP sessions with their editor and supports Windows upgrades while AI clients are open. [Animated 3D export](docs/ANIMATED-3D-EXPORT.md) · [Windows installation](docs/WINDOWS-INSTALLATION.md) · [MCP connection and tools](docs/MCP.md)
+The **0.26.0 development build** adds featured and budget AI Director models and a searchable OpenRouter model browser. Search by display name or provider and choose a result. GoPrevis selects the API identifier for you. [AI Director and model selection](TECHNICAL-REFERENCE.md#ai-director)
+
+The development build also exports complete animated shots to Blender, GLB and glTF and includes an MCP server for external agents. [Animated 3D export](docs/ANIMATED-3D-EXPORT.md) · [MCP connection and tools](docs/MCP.md) · [Windows installation](docs/WINDOWS-INSTALLATION.md)
 
 **GoPrevis 0.22.0 Alpha** introduces a full property-curve animation editor (**Dope sheet + Value & Speed Graph + Clips**), shared timeline time window & navigator, **Work Area (In/Out)** looping and partial export, After Effects property shortcuts, reusable editable actions (**My animations**), **Object & Bone Parenting**, **Auto-save & crash recovery**, **Rule of thirds / Safe frames** guides, quick orthographic views (`Numpad 7/1/3/5/0`), **Normal / Instance Mask / 16-bit Depth / Auto-fit Depth / All-cameras** export, and optional **AI Director soft budget limits**. See the [release notes](docs/releases/0.22.0.md), [animation editor guide](docs/ANIMATION-EDITOR.md) and the updated [44-page English PDF manual](docs/GoPrevis-User-Guide-EN.pdf).
 

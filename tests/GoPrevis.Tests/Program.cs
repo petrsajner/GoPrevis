@@ -36,7 +36,9 @@ internal static class Program
         Run("TimelineNavigationAndSetup", TestTimelineNavigationAndSetup);
         Run("WorkAreaAndPng16AndMasks", TestWorkAreaAndPng16AndMasks);
         Run("ParentingAndRecovery", TestParentingAndRecovery);
+        Run("AI model settings", TestDirectorModelSettings);
         await RunAsync("AiDirectorClient", TestAiDirectorClientAsync);
+        await RunAsync("DirectorModelCatalog", () => DirectorModelCatalogChecks.Run(Check));
 
         sw.Stop();
         Console.WriteLine($"GOPREVIS_UNIT_TESTS passed={_passed} failed={Failures.Count} elapsedMs={sw.ElapsedMilliseconds}");
@@ -400,17 +402,54 @@ internal static class Program
         finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
     }
 
+    static void TestDirectorModelSettings()
+    {
+        var dir = Directory.CreateTempSubdirectory("goprevis-model-settings-");
+        string path = Path.Combine(dir.FullName, "settings.json");
+        try
+        {
+            var defaults = AiConnectionSettings.Load(path);
+            Check(defaults.Provider == "openrouter" && defaults.Model == "openai/gpt-6.2-sol", "Fresh Director settings use GPT-6.2 Sol");
+            var expected = new[] {
+                ("openrouter", "openai/gpt-6-luna"), ("openai", "gpt-6-luna"), ("gemini", "gemini-3.8-flash"),
+                ("openrouter", "example/previous-choice"), ("openrouter", "openai/gpt-6.2-sol")
+            };
+            for (int i = 0; i < expected.Length; i++)
+            {
+                File.WriteAllText(path, JsonSerializer.Serialize(new { Selection = i, DefaultsRevision = 2,
+                    CustomModel = "example/previous-choice", UseVividia = true, MaxRequests = 9, MaxEstimatedUsd = .25m }));
+                var migrated = AiConnectionSettings.Load(path);
+                migrated.Save(path);
+                var saved = AiConnectionSettings.Load(path);
+                Check((saved.Provider, saved.Model) == expected[i] && saved.UseVividia && saved.MaxRequests == 9 &&
+                    saved.MaxEstimatedUsd == .25m && saved.CustomModel == "example/previous-choice", $"Legacy model choice {i} preserves route and ancillary settings");
+            }
+            File.WriteAllText(path, """{"Selection":0}""");
+            Check(AiConnectionSettings.Load(path).ProfileId == AiConnectionSettings.DefaultProfile, "Pre-revision automatic default upgrades to the current Sol");
+            defaults.SelectCustom("example/selected:free", "Example Vision Free");
+            defaults.Save(path);
+            var custom = AiConnectionSettings.Load(path);
+            Check(custom.IsCustom && custom.DisplayName == "Example Vision Free" && custom.Model == "example/selected:free", "Catalog choice retains its friendly name and exact routing ID after restart");
+            File.WriteAllText(path, """{"ProfileId":"example/retired:free"}""");
+            var retired = AiConnectionSettings.Load(path);
+            Check(retired.IsCustom && retired.Model == "example/retired:free", "Retired router presets preserve their exact original model choice");
+        }
+        finally { dir.Delete(true); }
+    }
+
     sealed class MockHandler : HttpMessageHandler
     {
         public required Func<int, JsonObject> Reply;
+        public JsonObject? LastBody;
         public int Calls;
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            LastBody = JsonNode.Parse(await request.Content!.ReadAsStringAsync(cancellationToken))!.AsObject();
             var payload = Reply(++Calls).ToJsonString();
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            return new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(payload, Encoding.UTF8, "application/json")
-            });
+            };
         }
     }
 
@@ -477,6 +516,41 @@ internal static class Program
                 "Test pricing", "{}", (_, _) => Task.FromResult("{\"valid\":true}"), _ => { }, _ => { },
                 CancellationToken.None);
             Check(result.Requests == 2 && result.EstimatedUsd is > 0, "AiDirectorClient calculates fallback pricing for gpt-6.1-sol");
+        }
+
+        var routerPresets = AiConnectionSettings.Presets.Where(preset => preset.Provider == "openrouter").ToList();
+        Check(routerPresets.Count == 7 && routerPresets.Count(preset => preset.IsBudget) == 3 &&
+              routerPresets.Any(preset => preset.IsBudget && preset.Model == "google/gemini-3.8-flash"), "OpenRouter offers four primary and three lower-cost presets, including Gemini 3.8 Flash");
+        var modelIds = routerPresets.Select(preset => preset.Model).Append(DirectorModelCatalog.Bundled.First(model => !model.SupportsReasoning).Id);
+        foreach (string id in modelIds)
+        {
+            var metadata = DirectorModelCatalog.Find(id) ?? throw new InvalidOperationException("Missing model in test directory: " + id);
+            var handler = new MockHandler { Reply = pricingHandler.Reply };
+            using var client = new AiDirectorClient(handler);
+            var result = await client.GenerateAsync(new("openrouter", id, "unit-test-only"), "Review a shot", "{}",
+                (_, _) => Task.FromResult("""{"valid":true}"""), _ => { }, _ => { }, CancellationToken.None);
+            var body = handler.LastBody!;
+            var maxField = metadata.SupportsMaxTokens ? "max_tokens" : "max_completion_tokens";
+            Check(body["model"]!.GetValue<string>() == id && result.Requests == 2, "Staged tools use the chosen OpenRouter ID: " + id);
+            Check(body["reasoning"]?["effort"]?.GetValue<string>() == (metadata.SupportsReasoning ? "high" : null) &&
+                (body["tools"]![0]!["function"]!["strict"]?.GetValue<bool>() ?? false) == metadata.SupportsStructuredOutputs,
+                "Tool and reasoning parameters follow model capabilities: " + id);
+            if (metadata.MaxCompletionTokens.HasValue && (metadata.SupportsMaxTokens || metadata.SupportsMaxCompletionTokens))
+                Check(body[maxField]?.GetValue<int>() == metadata.MaxCompletionTokens, "Requests use the provider output maximum: " + id);
+            Check(result.EstimatedUsd == (4000m * metadata.InputPerMillionUsd + 2000m * metadata.OutputPerMillionUsd) / 1_000_000m,
+                "Missing billed cost uses this model's catalog prices: " + id);
+        }
+        var unavailable = new MockHandler { Reply = pricingHandler.Reply };
+        using (var client = new AiDirectorClient(unavailable))
+        {
+            bool rejected = false;
+            try
+            {
+                await client.GenerateAsync(new("openrouter", "example/retired-model", "unit-test-only"), "Review a shot", "{}",
+                    (_, _) => Task.FromResult("{}"), _ => { }, _ => { }, CancellationToken.None);
+            }
+            catch (InvalidOperationException e) when (e.Message.Contains("catalog", StringComparison.Ordinal)) { rejected = true; }
+            Check(rejected && unavailable.Calls == 0, "Unavailable model offers catalog recovery before a paid request");
         }
 
         // Soft budget & request limit guards

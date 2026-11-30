@@ -4,7 +4,7 @@
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <Nullable>enable</Nullable>
     <RootNamespace>GoPrevis</RootNamespace>
-    <Version>0.25.1</Version>
+    <Version>0.26.0</Version>
     <Authors>Petr Sajner</Authors>
     <Copyright>Copyright © Petr Sajner 2026</Copyright>
     <AnalysisLevel>latest-recommended</AnalysisLevel>
@@ -13,6 +13,7 @@
     <DefineConstants Condition="'$(IncludeIntegrationTests)' == 'true'">$(DefineConstants);GOPREVIS_TESTS</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="scripts/AI/DirectorModelCatalogSnapshot.json" LogicalName="GoPrevis.AI.DirectorModelCatalogSnapshot.json" />
     <Compile Remove=".tools/**;build/**;output/**;tmp/**;tests/**;tools/**" />
     <Compile Include="tests/GodotIntegration/**/*.cs;tools/content/**/*.cs" Condition="'$(IncludeIntegrationTests)' == 'true'" />
   </ItemGroup>

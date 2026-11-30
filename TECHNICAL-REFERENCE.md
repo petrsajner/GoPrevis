@@ -51,7 +51,7 @@ Removing a motion preserves the actor's path, transforms and additive pose layer
 
 ## AI Director
 
-The default is **GPT-6.1 Sol / High through OpenRouter** (`openai/gpt-6.1-sol`), selected at the user's request. Alternatives remain GPT-6 Luna through OpenRouter or direct OpenAI Responses, native Google Gemini 3.8 Flash, and a custom OpenRouter model supporting tools and images.
+The default is **GPT-6.2 Sol / High through OpenRouter**. Featured alternatives are GPT-6.2 Astra, Claude Fable 5.2 and Gemini 4 Neon. Budget choices are GPT-6 Luna, Claude Haiku 5.5 and Gemini 3.8 Flash. Existing direct OpenAI and Google connections remain available. Choose **Browse models…** to search compatible OpenRouter models by display name, provider or model ID and select a result. AI Director stores the canonical model ID for later requests.
 
 Click **AI Director**, choose **New scene** or **Edit current scene**, describe the shot in Czech or English, and click **Build shot** (Ctrl+Enter). **View shot** enters the active camera; Space plays the timeline. A complete request is one Undo action. Subsequent prompts can modify the scene while preserving unrelated animation.
 
@@ -69,7 +69,7 @@ Use **Connection…** to enter your own provider API key. Windows stores it in G
 
 The model receives scene geometry rather than local source-file paths. It cannot execute scripts, choose arbitrary files, save projects, export files or alter credentials. Runtime failures preserve the scene/history and checkpointed draft. All committed content remains editable.
 
-Sol Standard rates are $2 input / $10 output per million tokens; Luna is $0.10/$0.50. Gemini 3.8 Flash is $0.75/$3.75 through December 31, 2026, then $1.50/$7.50. Caching and OpenRouter account fees affect actual billing. The UI reports provider-supplied usage/cost. See [OpenAI Sol](https://developers.openai.com/api/docs/models/gpt-6.1-sol), [Google pricing](https://ai.google.dev/gemini-api/docs/pricing#gemini-3.8-flash) and your provider records.
+The model browser displays available OpenRouter rates per million input and output tokens. The source and freshness of the directory matter when comparing prices. Cached pricing, provider routing and context tiers can affect the final bill. Browse the [provider's model directory](https://openrouter.ai/api/v1/models) for current metadata.
 
 **examples/city-street-15s.goprevis** is the actual Sol / High result from the supplied Czech street brief: four road lanes, opposing traffic, parked cars, pedestrians with walking dogs and connected leashes, trees and shop fronts. The camera pans, rises, crosses the street, descends beside the shop wall and finishes on the stationary couple's faces. Position path, aim path and framing remain editable. **Open city street demo.cmd** opens it directly; **city-street-preview.mp4** shows the complete shot. The director revised tree occlusion, storefronts and final framing through several real rendered previews. This run used 28 provider requests, 47526 output tokens and provider-reported usage of $0.9051937. Opening or playing the example makes no API call.
 

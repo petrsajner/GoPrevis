@@ -79,31 +79,47 @@ public sealed partial class AiDirectorClient:IDisposable
         ("apply_scene_plan","Commit a previously inspected valid proposal by its returned planId. The whole change is one Undo step.",()=>AiToolSchema.StringArgument("planId"))};
 
     static JsonObject ParseArguments(string text)=>JsonNode.Parse(text)?.AsObject()??throw new FormatException("The model returned invalid function arguments.");
-    static HttpRequestMessage BuildRequest(AiDirectorConnection c,JsonArray chat,JsonArray responses,JsonArray gemini,int? completionMaximum)
+    static HttpRequestMessage BuildRequest(AiDirectorConnection c,JsonArray chat,JsonArray responses,JsonArray gemini,DirectorCatalogModel? routerModel)
     {
         JsonObject body;string url;
         if(c.Provider=="openai")
         {
             url="https://api.openai.com/v1/responses";
             body=new(){["model"]=c.Model,["instructions"]=Instructions,["input"]=responses.DeepClone(),["store"]=false,["reasoning"]=new JsonObject{["effort"]="high"},["include"]=new JsonArray("reasoning.encrypted_content"),["tools"]=new JsonArray(Tools.Select(t=>(JsonNode)new JsonObject{["type"]="function",["name"]=t.Name,["description"]=t.Description,["strict"]=true,["parameters"]=t.Schema()}).ToArray())};
+            if (c.Model is "gpt-6-luna" or "gpt-6.1-sol") body["max_output_tokens"] = 128000;
         }
         else if(c.Provider=="gemini")
         {
             url="https://generativelanguage.googleapis.com/v1beta/models/"+Uri.EscapeDataString(c.Model)+":generateContent";
             body=new(){["systemInstruction"]=new JsonObject{["parts"]=new JsonArray(new JsonObject{["text"]=Instructions})},["contents"]=gemini.DeepClone(),["generationConfig"]=new JsonObject{["thinkingConfig"]=new JsonObject{["thinkingLevel"]="HIGH"}},["tools"]=new JsonArray(new JsonObject{["functionDeclarations"]=new JsonArray(Tools.Select(t=>(JsonNode)new JsonObject{["name"]=t.Name,["description"]=t.Description,["parametersJsonSchema"]=t.Schema()}).ToArray())})};
+            if (c.Model == "gemini-3.8-flash") body["generationConfig"]!["maxOutputTokens"] = 65536;
         }
         else
         {
             url="https://openrouter.ai/api/v1/chat/completions";
-            body=new(){["model"]=c.Model,["messages"]=chat.DeepClone(),["reasoning"]=new JsonObject{["effort"]="high"},["tools"]=new JsonArray(Tools.Select(t=>(JsonNode)new JsonObject{["type"]="function",["function"]=new JsonObject{["name"]=t.Name,["description"]=t.Description,["strict"]=true,["parameters"]=t.Schema()}}).ToArray())};
+            if (routerModel == null)
+                throw new InvalidOperationException("This OpenRouter model is unavailable in the AI Director catalog. Refresh the model list or choose another model.");
+            var declarations = new JsonArray();
+            foreach (var tool in Tools)
+            {
+                var function = new JsonObject { ["name"] = tool.Name, ["description"] = tool.Description, ["parameters"] = tool.Schema() };
+                if (routerModel.SupportsStructuredOutputs) function["strict"] = true;
+                declarations.Add(new JsonObject { ["type"] = "function", ["function"] = function });
+            }
+            body = new JsonObject { ["model"] = c.Model, ["messages"] = chat.DeepClone(), ["tools"] = declarations };
+            if (routerModel.SupportsReasoning) body["reasoning"] = new JsonObject { ["effort"] = "high" };
+            if (routerModel.MaxCompletionTokens is > 0 and int maximum)
+            {
+                if (routerModel.SupportsMaxTokens) body["max_tokens"] = maximum;
+                else if (routerModel.SupportsMaxCompletionTokens) body["max_completion_tokens"] = maximum;
+            }
         }
-        if(completionMaximum.HasValue){if(c.Provider=="gemini")body["generationConfig"]!["maxOutputTokens"]=completionMaximum.Value;else body[c.Provider=="openai"?"max_output_tokens":"max_tokens"]=completionMaximum.Value;}
         var request=new HttpRequestMessage(HttpMethod.Post,url){Content=new StringContent(body.ToJsonString(),Encoding.UTF8,"application/json")};
         if(c.Provider=="gemini")request.Headers.Add("x-goog-api-key",c.Key);else request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",c.Key);
         if(c.Provider=="openrouter"){request.Headers.Add("HTTP-Referer","https://github.com/petrsajner/GoPrevis");request.Headers.Add("X-Title","GoPrevis");}
         return request;
     }
-    static (long Input,long Output,decimal? Cost) Usage(AiDirectorConnection c,JsonObject root)
+    static (long Input,long Output,decimal? Cost) Usage(AiDirectorConnection c,JsonObject root,DirectorCatalogModel? routerModel)
     {
         var usage=root[c.Provider=="gemini"?"usageMetadata":"usage"];
         long Get(string name)=>usage?[name]?.GetValue<long>()??0;
@@ -111,8 +127,10 @@ public sealed partial class AiDirectorClient:IDisposable
         long output=c.Provider=="gemini"?Get("candidatesTokenCount")+Get("thoughtsTokenCount"):c.Provider=="openai"?Get("output_tokens"):Get("completion_tokens");
         decimal? cost=usage?["cost"]?.GetValue<decimal>();
         if(cost==null&&c.Provider=="gemini"&&c.Model=="gemini-3.8-flash")cost=(input*.75m+output*3.75m)*(DateTime.UtcNow.Year>=2027?2:1)/1_000_000;
-        if(cost==null&&c.Model is "gpt-6-luna" or "openai/gpt-6-luna")cost=(input*.1m+output*.5m)/1_000_000;
-        if(cost==null&&c.Model is "gpt-6.1-sol" or "openai/gpt-6.1-sol")cost=(input*2m+output*10m)/1_000_000;
+        if(cost==null&&c.Provider=="openai"&&c.Model=="gpt-6-luna")cost=(input*.1m+output*.5m)/1_000_000;
+        if(cost==null&&c.Provider=="openai"&&c.Model=="gpt-6.1-sol")cost=(input*2m+output*10m)/1_000_000;
+        if (cost == null && routerModel is { InputPerMillionUsd: decimal inputRate, OutputPerMillionUsd: decimal outputRate })
+            cost = (input * inputRate + output * outputRate) / 1_000_000m;
         return(input,output,cost);
     }
     static string SafeError(AiDirectorConnection c,string body,int status)
