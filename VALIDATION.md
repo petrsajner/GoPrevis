@@ -1,6 +1,6 @@
-# GoPrevis 0.28.0 Alpha
+# GoPrevis 0.29.0 Alpha
 
-The English user guide for this edition contains 53 pages and 28 chapters. Its clickable contents and PDF bookmarks were checked against the chapter titles and destinations, and all pages were rendered for layout review. The installed-layout MCP helper serves the same 28 manual chapters from the editable XML alongside six reference topics. The street workspace illustration was captured from the running 0.28.0 editor.
+The English user guide for this edition contains 57 pages and 28 chapters. Its clickable contents and PDF bookmarks were checked against the chapter titles and destinations. The installed-layout MCP helper serves the same 28 manual chapters from the editable XML alongside six reference topics. All workspace, Outliner, Pose, Camera and Export illustrations were captured from the modernized editor.
 
 The Windows Python component was exercised on Windows x64 using an isolated installation directory, a PATH limited to Windows System32, conflicting Python environment variables and an unavailable package index. It created a standard venv from its own CPython 3.14.10 base, loaded NumPy 2.5.5 and Pillow 13.0.0 from that venv and passed the OpenBLAS linear algebra and PNG roundtrip checks. Native dependency inspection found the loaded libraries in Windows or in the private distribution. The existing editor smoke suite passed.
 

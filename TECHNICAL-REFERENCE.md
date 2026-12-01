@@ -1,6 +1,6 @@
 # GoPrevis 0.22.0 — Animation, workflow and control passes
 
-See [Animation editor](docs/ANIMATION-EDITOR.md) for the property hierarchy, independent XYZ axes, value/speed graphs, interpolation handles, Work Area and playback-rate workflow, and [GoPrevis-User-Guide-EN.pdf](docs/GoPrevis-User-Guide-EN.pdf) for the English user guide for GoPrevis 0.28.0. New projects save as schema 14; existing grouped animation is preserved on load.
+See [Animation editor](docs/ANIMATION-EDITOR.md) for the property hierarchy, independent XYZ axes, value/speed graphs, interpolation handles, Work Area and playback-rate workflow, and [GoPrevis-User-Guide-EN.pdf](docs/GoPrevis-User-Guide-EN.pdf) for the English user guide for GoPrevis 0.29.0. New projects save as schema 14; existing grouped animation is preserved on load.
 
 ### Additions in 0.22.0 workflow update
 - **Work Area (`WorkAreaData`):** `B`/`N`/`Shift+B`/`Shift+N`, draggable navigator handles, seamless looped playback inside `[Start, End]`, Clips timeline shading, persistence/Undo, and automatic export-range selection.

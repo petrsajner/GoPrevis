@@ -1,6 +1,6 @@
 # GoPrevis 0.22.0 Alpha - Fast 3D previs for AI video
 
-The **0.28.0 development build** includes an offline Windows setup for GoPrevis's private Python environment. Setup can install or repair Python, NumPy and Pillow on a new workstation. AI Director and MCP agents can also scout behind the camera, examine imported scenery and build new geometry. [Windows workstation setup](docs/WINDOWS-INSTALLATION.md#python-environment) · [Agent workflows](docs/MCP-AGENT-GUIDE.md) · [AI Director](TECHNICAL-REFERENCE.md#ai-director)
+The **0.29.0 development build** introduces a modernized UX/UI across the entire editor (interactive 3D Compass, persistent Move/Rotate/Scale gizmos with World/Local & Snap alongside direct floor Arrange, GoPrevis/Blender/Maya navigation presets, C4D-style hierarchical SCENE Outliner with search and object locking, dedicated Scene & Lights tab, Pro Transport with red Auto key and Timecode/Frame toggle, `Ctrl+K` Command Palette, Workspace presets, 1-click Export presets, multi-selection, and Pose helpers) on top of the offline Windows Python setup, MCP server, and animated Blender/glTF export. [Windows workstation setup](docs/WINDOWS-INSTALLATION.md#python-environment) · [Agent workflows](docs/MCP-AGENT-GUIDE.md) · [AI Director](TECHNICAL-REFERENCE.md#ai-director)
 
 The development build also exports complete animated shots to Blender, GLB and glTF and includes an MCP server for external agents. [Animated 3D export](docs/ANIMATED-3D-EXPORT.md) · [MCP connection and tools](docs/MCP.md) · [Windows installation](docs/WINDOWS-INSTALLATION.md)
 
@@ -8,7 +8,7 @@ The development build also exports complete animated shots to Blender, GLB and g
 
 **Alpha release - under active development.** Features and workflows are still evolving. Feedback is welcome and will help shape the next versions.
 
-**[Download Windows x64 (`0.22.0`)](https://github.com/petrsajner/GoPrevis/releases/download/v0.22.0-alpha/GoPrevis-0.22.0-Windows.zip)** · [English PDF manual for 0.28.0](docs/GoPrevis-User-Guide-EN.pdf) · [Release notes](docs/releases/0.22.0.md) · [All releases](https://github.com/petrsajner/GoPrevis/releases)
+**[Download Windows x64 (`0.22.0`)](https://github.com/petrsajner/GoPrevis/releases/download/v0.22.0-alpha/GoPrevis-0.22.0-Windows.zip)** · [English PDF manual for 0.29.0](docs/GoPrevis-User-Guide-EN.pdf) · [Release notes](docs/releases/0.22.0.md) · [All releases](https://github.com/petrsajner/GoPrevis/releases)
 
 **Build the scene, direct the action and frame the shot.** GoPrevis is a simple, straightforward tool for quickly turning a shot idea into an editable 3D scene and a moving camera view.
 
