@@ -215,7 +215,7 @@ public partial class GoPrevisApp
         var scope=new AnimatedStateScope();bool previous=_propertyEvaluating;_propertyEvaluating=true;scope.Add(()=>_propertyEvaluating=previous);
         bool studioBase=_studioKeyBase;scope.Add(()=>_studioKeyBase=studioBase);
         if(!_sceneAnimation.Channels.Any()&&!_entries.Any(e=>e.Data.PropertyAnimation.Channels.Keys.Any(GeneralProperty))&&!_cameras.Any(c=>c.PropertyAnimation.Channels.Keys.Any(GeneralProperty)))
-        {if(visuals)foreach(var e in _entries){e.Node.Visible=e.Data.Visible&&e.Data.Appearance.Opacity>1e-6;if(ObjectAppearanceNeedsUpdate(e))ApplyObjectAppearance(e);}return scope;}
+        {if(visuals)foreach(var e in _entries){e.Node.Visible=IsEffectivelyVisible(e)&&e.Data.Appearance.Opacity>1e-6;if(ObjectAppearanceNeedsUpdate(e))ApplyObjectAppearance(e);}return scope;}
         foreach(var e in _entries)
         {
             if(e.Data.PropertyAnimation.Channels.Keys.Any(GeneralProperty))
@@ -237,7 +237,7 @@ public partial class GoPrevisApp
         if(visuals)
         {
             if(_sceneAnimation.Channels.Count>0)ApplySceneSettings(_sceneSettings);
-            foreach(var e in _entries){e.Node.Visible=e.Data.Visible&&e.Data.Appearance.Opacity>1e-6;if(e.Data.PropertyAnimation.Channels.Count>0||ObjectAppearanceNeedsUpdate(e)){ApplySceneLight(e);ApplyObjectAppearance(e);}}
+            foreach(var e in _entries){e.Node.Visible=IsEffectivelyVisible(e)&&e.Data.Appearance.Opacity>1e-6;if(e.Data.PropertyAnimation.Channels.Count>0||ObjectAppearanceNeedsUpdate(e)){ApplySceneLight(e);ApplyObjectAppearance(e);}}
         }
         return scope;
     }

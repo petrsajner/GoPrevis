@@ -35,7 +35,7 @@ public partial class GoPrevisApp
         var source=native.CaptureSourcePose();var edited=native.CaptureEvaluatedPose();var before=_animalGestureInitial??source;
         foreach(string bone in PoseCorrectionRuntime.ChangedBones(before,edited))_poseGestureBones.Add(bone);
         _poseGestureRoot|=PoseCorrectionRuntime.RootChanged(before,edited);
-        PoseCorrectionRuntime.WriteDifferences(_selected.Data.PoseCorrections,source,edited,_time,_poseGestureBones,_poseGestureRoot);
+        PoseCorrectionRuntime.WriteDifferences(_selected.Data.PoseCorrections,source,edited,_time,_poseGestureBones,_poseGestureRoot,addIdentityAtZero:ShouldAnchorPoseAtZero(_selected));
         SyncPropertyPoseEdits(_selected,_poseGestureBones,_poseGestureRoot);
         SetTime(_time);RefreshTimelineSize();UpdatePoseInspector();
     }
@@ -44,7 +44,7 @@ public partial class GoPrevisApp
         if(_selected?.NativeTrack is not {} native)return;
         ReleasePoseViewportDrag();EndPoseGesture();SetTime(_time);PushUndo();
         PoseCorrectionRuntime.WriteDifferences(_selected.Data.PoseCorrections,native.CaptureSourcePose(),native.CaptureEvaluatedPose(),_time,
-            channel=="All"?native.PoseBoneNames:channel=="Root"?Array.Empty<string>():new[]{channel},channel is "All" or "Root");
+            channel=="All"?native.PoseBoneNames:channel=="Root"?Array.Empty<string>():new[]{channel},channel is "All" or "Root",addIdentityAtZero:ShouldAnchorPoseAtZero(_selected));
         SyncPropertyPoseEdits(_selected,channel=="All"?native.PoseBoneNames:channel=="Root"?Array.Empty<string>():new[]{channel},channel is "All" or "Root");
         SetTime(_time);RefreshTimelineSize();UpdatePoseInspector();Status("Animal pose correction key added.");
     }
@@ -62,8 +62,10 @@ public partial class GoPrevisApp
         Vector3 rotation=native.GetPoseBoneRotationDegrees(_poseBone),position=native.GetPoseJointWorld(_poseBone);
         for(int i=0;i<3;i++){_poseRotationFields[i].Value=rotation[i];_poseRotationFields[i].Editable=_poseEditing;_posePositionFields[i].Value=position[i];_posePositionFields[i].Editable=_poseEditing;}
         _poseHipHeight.GetParent<Control>().Visible=false;_poseKeepFeet.Visible=false;_poseJointChoice.Disabled=false;
+        _poseAnchorZeroToggle.Disabled=false;_poseAnchorZeroToggle.ButtonPressed=ShouldAnchorPoseAtZero(_selected);
         _poseMoveButton.Disabled=!_poseEditing;_poseRotateButton.Disabled=!_poseEditing;_poseMoveButton.ButtonPressed=EffectivePoseTool=="Move";_poseRotateButton.ButtonPressed=EffectivePoseTool=="Rotate";
-        _poseKeyJoint.Disabled=false;_poseKeyAll.Disabled=false;_poseKeyJoint.Text=PoseCorrectionTimes(_selected,_poseBone).Any(t=>Math.Abs(t-_time)<.5/_fps)?"◆ Key joint":"◇ Key joint";
+        _poseKeyJoint.Disabled=false;_poseKeyAll.Disabled=false;_poseResetJointButton.Disabled=!_poseEditing;_poseResetFrameButton.Disabled=!_poseEditing;_poseMirrorButton.Disabled=!_poseEditing;_poseCopyButton.Disabled=false;_posePasteButton.Disabled=_poseClipboard==null||_poseClipboard.RigSignature!=CurrentPoseRigSignature(_selected);
+        _poseKeyJoint.Text=PoseCorrectionTimes(_selected,_poseBone).Any(t=>Math.Abs(t-_time)<.5/_fps)?"◆ Key joint":"◇ Key joint";
         if(_poseNameEntryId!=_selected.Data.Id){_poseNameEntryId=_selected.Data.Id;_poseSaveName.Text=_selected.Data.StaticPose?.Name??_selected.Data.Name+" pose";}
         _poseSaveButton.Disabled=string.IsNullOrWhiteSpace(_selected.Data.LibraryModelId);_poseSaveButton.TooltipText=_poseSaveButton.Disabled?"Saving requires a prepared library animal rig.":"Save this pose for this animal model.";
         _poseResetButton.Disabled=!_poseEditing;_poseDoneButton.Disabled=!_poseEditing;_refreshing=old;

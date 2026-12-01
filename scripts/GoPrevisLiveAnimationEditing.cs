@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 
 namespace GoPrevis;
@@ -55,13 +56,49 @@ public partial class GoPrevisApp
         {if(forceKeys||_autoKey||camera.Animation.Rotation.Count>0)TransformLayerRuntime.Upsert(camera.Animation.Rotation,_time,rotation);else camera.BaseRotation=rotation;}
         SetTime(_time);
     }
+    readonly List<(Button Button,string Path,bool Scene,bool ActiveCamera,bool Group)> _animatedParamButtons=new();
+
     Button AnimatedParameterKey(string path,bool scene=false,bool activeCamera=false,bool group=false)
     {
         var button=Button("◇",()=>
         {
             string id=scene?"scene":activeCamera?ActiveCameraId:_selectedCamera?.Id??_selected?.Data.Id??"scene";
-            var channels=AnimationBindings().Where(b=>b.TargetId==id&&(group?b.Path.StartsWith(path+"."):b.Path==path)).ToList();if(channels.Count==0)return;
-            PushUndo();foreach(var b in channels)PropertyCurveRuntime.Upsert(b.EnsureCurve(),_time,b.Read());SetTime(_time);
-        });button.CustomMinimumSize=new Vector2(21,22);button.TooltipText="Key "+path+" at the playhead";return button;
+            var channels=AnimationBindings(id).Where(b=>group?b.Path.StartsWith(path+"."):b.Path==path).ToList();if(channels.Count==0)return;
+            double tol=.5/Math.Max(1,_fps);
+            bool allKeyed=channels.All(b=>b.Curve()?.Keys.Any(k=>Math.Abs(k.Time-_time)<=tol)==true);
+            PushUndo();
+            if(allKeyed)
+            {
+                foreach(var b in channels)PropertyCurveRuntime.RemoveAtTime(b.EnsureCurve(),_time,tol);
+                Status($"Removed {path} key at {_time:0.###} s.");
+            }
+            else
+            {
+                foreach(var b in channels)PropertyCurveRuntime.Upsert(b.EnsureCurve(),_time,b.Read());
+                Status($"Keyed {path} at {_time:0.###} s.");
+            }
+            SetTime(_time);RefreshAnimatedProperties();
+        });
+        button.CustomMinimumSize=new Vector2(21,22);
+        button.TooltipText="Toggle key on "+path+" at the playhead (click gold ◆ to remove)";
+        _animatedParamButtons.Add((button,path,scene,activeCamera,group));
+        return button;
+    }
+
+    void RefreshAnimatedParameterKeyButtons()
+    {
+        if(_animatedParamButtons.Count==0)return;
+        double tol=.5/Math.Max(1,_fps);
+        for(int i=_animatedParamButtons.Count-1;i>=0;i--)
+        {
+            var item=_animatedParamButtons[i];
+            if(!GodotObject.IsInstanceValid(item.Button)){_animatedParamButtons.RemoveAt(i);continue;}
+            if(!item.Button.IsVisibleInTree())continue;
+            string id=item.Scene?"scene":item.ActiveCamera?ActiveCameraId:_selectedCamera?.Id??_selected?.Data.Id??"scene";
+            var channels=AnimationBindings(id).Where(b=>item.Group?b.Path.StartsWith(item.Path+"."):b.Path==item.Path).ToList();
+            bool keyed=channels.Count>0&&channels.All(b=>b.Curve()?.Keys.Any(k=>Math.Abs(k.Time-_time)<=tol)==true);
+            bool animated=channels.Any(b=>b.Curve()?.Keys.Count>0);
+            StyleKeyDiamondButton(item.Button,keyed,animated&&!keyed);
+        }
     }
 }

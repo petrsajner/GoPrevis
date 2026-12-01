@@ -80,6 +80,79 @@ public partial class GoPrevisApp
         _parentingHeader.ButtonPressed = _parentingExpanded;
     }
 
+    readonly HashSet<string> _isolatedIds = new(StringComparer.Ordinal);
+    bool IsSoloActive => _isolatedIds.Count > 0;
+
+    bool IsEffectivelyVisible(Entry entry)
+    {
+        if (!entry.Data.Visible) return false;
+        var seen = new HashSet<string>(StringComparer.Ordinal) { entry.Data.Id };
+        string? pid = entry.Data.Parent?.TargetId;
+        bool includedInSolo = !IsSoloActive || _isolatedIds.Contains(entry.Data.Id);
+        while (!string.IsNullOrEmpty(pid) && seen.Add(pid))
+        {
+            var parent = _entries.FirstOrDefault(e => e.Data.Id == pid);
+            if (parent == null) break;
+            if (!parent.Data.Visible) return false;
+            if (!includedInSolo && _isolatedIds.Contains(parent.Data.Id)) includedInSolo = true;
+            pid = parent.Data.Parent?.TargetId;
+        }
+        return includedInSolo;
+    }
+
+    bool IsEffectivelyLocked(Entry entry)
+    {
+        if (entry.Data.Locked) return true;
+        var seen = new HashSet<string>(StringComparer.Ordinal) { entry.Data.Id };
+        string? pid = entry.Data.Parent?.TargetId;
+        while (!string.IsNullOrEmpty(pid) && seen.Add(pid))
+        {
+            var parent = _entries.FirstOrDefault(e => e.Data.Id == pid);
+            if (parent == null) break;
+            if (parent.Data.Locked) return true;
+            pid = parent.Data.Parent?.TargetId;
+        }
+        return false;
+    }
+
+    void ApplyEffectiveVisibilityToAllEntries()
+    {
+        foreach (var e in _entries)
+            e.Node.Visible = IsEffectivelyVisible(e) && e.Data.Appearance.Opacity > 1e-6f;
+    }
+
+    internal void ToggleIsolateSelected()
+    {
+        var targets = SelectedEntries();
+        if (IsSoloActive)
+        {
+            // If user selected a different set and pressed Shift+H while soloing, switch solo or exit if matching/empty.
+            var targetIds = targets.Select(t => t.Data.Id).ToHashSet(StringComparer.Ordinal);
+            if (targetIds.Count == 0 || targetIds.SetEquals(_isolatedIds))
+            {
+                ExitIsolateMode();
+                return;
+            }
+        }
+        if (targets.Count == 0) { Status("Select one or more objects to isolate (Solo)."); return; }
+        _isolatedIds.Clear();
+        foreach (var t in targets) _isolatedIds.Add(t.Data.Id);
+        ApplyEffectiveVisibilityToAllEntries();
+        RefreshAllObjectLabels();
+        RefreshObjects();
+        Status($"Solo / Isolate active ({targets.Count} {(targets.Count == 1 ? "item" : "items")}) · Press Shift+H to restore scene.");
+    }
+
+    internal void ExitIsolateMode()
+    {
+        if (!IsSoloActive) return;
+        _isolatedIds.Clear();
+        ApplyEffectiveVisibilityToAllEntries();
+        RefreshAllObjectLabels();
+        RefreshObjects();
+        Status("Exited Solo / Isolate mode.");
+    }
+
     internal bool WouldCreateParentCycle(string childId, string? targetId)
     {
         if (string.IsNullOrEmpty(targetId)) return false;
@@ -160,6 +233,16 @@ public partial class GoPrevisApp
                 child.Data.Scale = Array3(relScale);
                 child.Node.Scale = relScale;
             }
+            // Account for any existing animation delta at the current playhead so attaching an already-animated child keeps its world pose.
+            var animPosDelta = AnimatedObjectManual(child, "Position", _time) - Vector(child.Data.Position);
+            offsetPos -= animPosDelta;
+            var animRotDelta = AnimatedObjectManual(child, "Rotation", _time) - Vector(child.Data.Rotation);
+            if (animRotDelta.LengthSquared() > 1e-6f)
+            {
+                var desiredLocalBasis = Basis.FromEuler(offsetRot * Mathf.Pi / 180f).Orthonormalized();
+                var animBasis = Basis.FromEuler(animRotDelta * Mathf.Pi / 180f).Orthonormalized();
+                offsetRot = (desiredLocalBasis * animBasis.Inverse()).Orthonormalized().GetEuler() * (180f / Mathf.Pi);
+            }
         }
         child.Data.Parent = new ObjectParentData
         {
@@ -192,6 +275,49 @@ public partial class GoPrevisApp
         RefreshObjects();
         RefreshProjectDirtyState();
         Status($"{child.Data.Name} detached to world space.");
+    }
+
+    bool TryComputeParentedManualValue(Entry entry, string group, Vector3 desiredWorld, out Vector3 manualValue)
+    {
+        manualValue = desiredWorld;
+        if (entry.Data.Parent is not { } parentData || string.IsNullOrEmpty(parentData.TargetId)) return false;
+        var target = _entries.FirstOrDefault(e => e.Data.Id == parentData.TargetId);
+        if (target == null) return false;
+        var anchor = ParentAnchorTransform(target, parentData.BoneName);
+        var parentScale = string.IsNullOrEmpty(parentData.BoneName) ? target.Node.GlobalBasis.Scale : Vector3.One;
+        if (group == "Position")
+        {
+            Vector3 local = parentData.InheritRotation ? anchor.AffineInverse() * desiredWorld : desiredWorld - anchor.Origin;
+            var desiredLocal = new Vector3(
+                Math.Abs(parentScale.X) > 1e-5f ? local.X / parentScale.X : local.X,
+                Math.Abs(parentScale.Y) > 1e-5f ? local.Y / parentScale.Y : local.Y,
+                Math.Abs(parentScale.Z) > 1e-5f ? local.Z / parentScale.Z : local.Z);
+            var deltaFromOffset = desiredLocal - Vector(parentData.OffsetPosition);
+            manualValue = Vector(entry.Data.Position) + deltaFromOffset;
+            return true;
+        }
+        if (group == "Rotation")
+        {
+            var worldBasis = Basis.FromEuler(desiredWorld * Mathf.Pi / 180f).Orthonormalized();
+            var desiredLocalBasis = parentData.InheritRotation ? (anchor.Basis.Inverse() * worldBasis).Orthonormalized() : worldBasis;
+            var baseLocalBasis = Basis.FromEuler(Vector(parentData.OffsetRotation) * Mathf.Pi / 180f).Orthonormalized();
+            var deltaLocalBasis = (baseLocalBasis.Inverse() * desiredLocalBasis).Orthonormalized();
+            var deltaLocalDeg = deltaLocalBasis.GetEuler() * (180f / Mathf.Pi);
+            var prevAnimDelta = AnimatedObjectManual(entry, "Rotation", _time) - Vector(entry.Data.Rotation);
+            for (int i = 0; i < 3; i++)
+                deltaLocalDeg[i] = prevAnimDelta[i] + Mathf.Wrap(deltaLocalDeg[i] - prevAnimDelta[i], -180f, 180f);
+            manualValue = Vector(entry.Data.Rotation) + deltaLocalDeg;
+            return true;
+        }
+        if (group == "Scale")
+        {
+            manualValue = new Vector3(
+                Math.Clamp(Math.Abs(parentScale.X) > 1e-5f ? desiredWorld.X / parentScale.X : desiredWorld.X, 0.05f, 1000f),
+                Math.Clamp(Math.Abs(parentScale.Y) > 1e-5f ? desiredWorld.Y / parentScale.Y : desiredWorld.Y, 0.05f, 1000f),
+                Math.Clamp(Math.Abs(parentScale.Z) > 1e-5f ? desiredWorld.Z / parentScale.Z : desiredWorld.Z, 0.05f, 1000f));
+            return true;
+        }
+        return false;
     }
 
     bool TryUpdateParentedChildTransform(Entry entry, string group, Vector3 desiredWorld)
@@ -275,6 +401,7 @@ public partial class GoPrevisApp
 
         foreach (var entry in _entries)
             if (entry.Data.Parent != null) Resolve(entry);
+        ApplyEffectiveVisibilityToAllEntries();
     }
 
     void UpdateParentingInspector()

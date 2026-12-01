@@ -55,8 +55,10 @@ public partial class PropertyGraphEditor : Control
     bool _gesture, _mouseInside, _altHeld;
     enum DragMode { None, Keys, InHandle, OutHandle, BoxScale, Marquee, Pan, Scrub }
     enum BoxHandle { None, Left, Right, Top, Bottom, TopLeft, TopRight, BottomLeft, BottomRight }
+    enum AxisLock { None, Time, Value }
     DragMode _drag;
     BoxHandle _activeBoxHandle, _hoverBoxHandle;
+    AxisLock _axisLock;
     double _boxMinT, _boxMaxT, _boxMinV, _boxMaxV;
     double _boxScaleReadoutT = 1, _boxScaleReadoutV = 1;
     string _activeIdentity = "", _activeKeyId = "";
@@ -74,7 +76,7 @@ public partial class PropertyGraphEditor : Control
         new("ef7373"), new("71cf91"), new("77aaff"), new("e6b85c"),
         new("d48cf0"), new("56d4d4"), new("f2936b"), new("a8d96c")
     };
-    static readonly string[] Presets = { "Linear", "Bezier", "Ease in/out", "Stop", "Hold", "Auto", "Flat" };
+    static readonly string[] Presets = { "Linear", "Bezier", "Ease in/out", "Ease in", "Ease out", "Stop", "Hold", "Auto", "Flat" };
     static List<PropertyKeyClipboard.Key> Clipboard => PropertyKeyClipboard.Items;
 
     sealed record KeySnapshot(double Time, double Value, string Interpolation,
@@ -602,6 +604,21 @@ public partial class PropertyGraphEditor : Control
             DrawColoredPolygon(new[] { new Vector2(playhead - 4, plot.Position.Y - 7), new Vector2(playhead + 4, plot.Position.Y - 7), new Vector2(playhead, plot.Position.Y) }, new Color("d9c8ff"));
         }
 
+        if (_drag == DragMode.Keys && _axisLock != AxisLock.None && ActiveKey() is { } lockedKey)
+        {
+            var pt = Point(lockedKey.Key.Time, SpeedMode ? KeySpeed(lockedKey) : lockedKey.Key.Value);
+            var guideColor = _axisLock == AxisLock.Time ? new Color("77aaff") : new Color("71cf91");
+            if (_axisLock == AxisLock.Time)
+                DrawLine(new Vector2(plot.Position.X, pt.Y), new Vector2(plot.End.X, pt.Y), new Color(guideColor.R, guideColor.G, guideColor.B, 0.55f), 1.3f);
+            else
+                DrawLine(new Vector2(pt.X, plot.Position.Y), new Vector2(pt.X, plot.End.Y), new Color(guideColor.R, guideColor.G, guideColor.B, 0.55f), 1.3f);
+            string badge = _axisLock == AxisLock.Time ? "LOCK TIME (Shift)" : "LOCK VALUE (Shift)";
+            var bPos = new Vector2(Math.Clamp(pt.X + 12, plot.Position.X + 6, plot.End.X - 130), Math.Clamp(pt.Y - 26, plot.Position.Y + 6, plot.End.Y - 22));
+            DrawRect(new Rect2(bPos, new Vector2(124, 19)), new Color(0.10f, 0.11f, 0.15f, 0.94f), true);
+            DrawRect(new Rect2(bPos, new Vector2(124, 19)), guideColor, false, 1.2f);
+            DrawString(font, bPos + new Vector2(6, 13), badge, fontSize: 10, modulate: guideColor.Lightened(0.25f));
+        }
+
         if (_drag == DragMode.Marquee)
         {
             DrawRect(_marquee, new Color(.55f, .45f, .92f, .15f));
@@ -609,10 +626,10 @@ public partial class PropertyGraphEditor : Control
         }
 
         string hint = SelectedKeyCount >= 2
-            ? $"{SelectedKeyCount} keys selected · Drag box handles to scale group (Alt = center) · Ctrl+C/V copy/paste · Del delete"
+            ? $"{SelectedKeyCount} keys · Box handles: scale (Alt=center) · Shift+drag: lock axis · F9: Easy Ease · Ctrl+X/C/V · Del"
             : SelectedKeyCount == 1
-                ? "1 key selected · Drag key / Bezier handles · Alt+Click curve: add key · Ctrl+C/V copy/paste · Right-click: easing"
-                : "Alt+Click curve: add key · Shift+click tree: multi-curve · Ctrl+A: select all · Wheel: zoom · Space+drag: pan · F: fit";
+                ? "1 key · Shift+drag: lock Time/Value · Alt+Click curve: add key · F9: Easy Ease · Ctrl+X/C/V · RMB: easing"
+                : "Alt+Click curve: add key · Shift+scrub: snap to key · Shift+click tree: multi-curve · Ctrl+A · F: fit";
         DrawString(font, new Vector2(8, Size.Y - 4), hint, fontSize: 10, modulate: _muted);
     }
 
@@ -816,9 +833,17 @@ public partial class PropertyGraphEditor : Control
         if (input is InputEventKey { Pressed: true, Echo: false } key)
         {
             if (key.CtrlPressed && key.Keycode == Key.C) { CopySelectedKeys(); AcceptEvent(); }
+            else if (key.CtrlPressed && key.Keycode == Key.X) { CutSelectedKeys(); AcceptEvent(); }
             else if (key.CtrlPressed && key.Keycode == Key.V) { PasteKeys(); AcceptEvent(); }
             else if (key.CtrlPressed && key.Keycode == Key.D) { DuplicateSelectedKeys(); AcceptEvent(); }
             else if (key.CtrlPressed && key.Keycode == Key.A) { SelectAllKeys(); AcceptEvent(); }
+            else if (key.Keycode == Key.F9)
+            {
+                string preset = key.ShiftPressed && key.CtrlPressed ? "Ease out" : key.ShiftPressed ? "Ease in" : "Ease in/out";
+                SetPreset(preset);
+                StatusMessage?.Invoke($"Applied {preset} ({(preset == "Ease in/out" ? "F9" : preset == "Ease in" ? "Shift+F9" : "Ctrl+Shift+F9")}).");
+                AcceptEvent();
+            }
             else if (key.Keycode == Key.Delete) { DeleteSelectedKeys(); AcceptEvent(); }
             else if (key.Keycode == Key.F) { FitCurves(); AcceptEvent(); }
             else if (key.Keycode == Key.Escape)
@@ -835,11 +860,11 @@ public partial class PropertyGraphEditor : Control
                     }
                     foreach (var curve in Channels.Select(c => c.Curve()).Where(c => c != null).Distinct())
                         curve!.Keys.Sort((a, b) => a.Time.CompareTo(b.Time));
-                    _drag = DragMode.None; _activeBoxHandle = BoxHandle.None; _gesture = false;
+                    _drag = DragMode.None; _activeBoxHandle = BoxHandle.None; _axisLock = AxisLock.None; _gesture = false;
                     if (hadGesture) CancelEdit?.Invoke();
                     NotifyChanged();
                 }
-                else { _drag = DragMode.None; _activeBoxHandle = BoxHandle.None; _gesture = false; QueueRedraw(); }
+                else { _drag = DragMode.None; _activeBoxHandle = BoxHandle.None; _axisLock = AxisLock.None; _gesture = false; QueueRedraw(); }
                 AcceptEvent();
             }
             return;
@@ -866,9 +891,9 @@ public partial class PropertyGraphEditor : Control
             ShowMenu(mouse.Position); QueueRedraw(); AcceptEvent(); return;
         }
         if (mouse.ButtonIndex != MouseButton.Left) return;
-        _gesture = false; _down = _last = mouse.Position;
+        _gesture = false; _axisLock = AxisLock.None; _down = _last = mouse.Position;
         if (mouse.Position.Y < Plot.Position.Y)
-        { _drag = DragMode.Scrub; Scrub?.Invoke(Snap(Seconds(mouse.Position.X))); AcceptEvent(); return; }
+        { _drag = DragMode.Scrub; Scrub?.Invoke(SnapScrubTime(mouse.Position.X, mouse.ShiftPressed)); AcceptEvent(); return; }
 
         // Priority 1: existing keyframe diamond
         var picked = HitKey(mouse.Position);
@@ -931,9 +956,26 @@ public partial class PropertyGraphEditor : Control
                 foreach (var key in AllKeys())
                     if (_marquee.HasPoint(Point(key.Key.Time, SpeedMode ? KeySpeed(key) : key.Key.Value))) _selected.Add(key.Identity);
             if (_gesture) MergeCollisions();
-            _drag = DragMode.None; _activeBoxHandle = BoxHandle.None; _gesture = false; SelectionChanged?.Invoke(); QueueRedraw();
+            _drag = DragMode.None; _activeBoxHandle = BoxHandle.None; _axisLock = AxisLock.None; _gesture = false; SelectionChanged?.Invoke(); QueueRedraw();
             GetViewport().SetInputAsHandled();
         }
+    }
+
+    double SnapScrubTime(float pointerX, bool shiftHeld)
+    {
+        double raw = Seconds(pointerX);
+        if (shiftHeld)
+        {
+            double bestTime = double.NaN;
+            float bestPx = 12f;
+            foreach (var k in AllKeys())
+            {
+                float d = Math.Abs(Point(k.Key.Time, 0).X - pointerX);
+                if (d < bestPx) { bestPx = d; bestTime = k.Key.Time; }
+            }
+            if (!double.IsNaN(bestTime)) return Math.Clamp(bestTime, 0, Duration);
+        }
+        return Snap(raw);
     }
 
     void UpdateDrag(Vector2 at, bool alt, bool shift)
@@ -944,7 +986,7 @@ public partial class PropertyGraphEditor : Control
             double panTime = -change.X / Plot.Size.X * (_timeTo - _timeFrom), panValue = change.Y / Plot.Size.Y * (_high - _low);
             PanTime(panTime); _low += panValue; _high += panValue; _last = at; QueueRedraw(); return;
         }
-        if (_drag == DragMode.Scrub) { Scrub?.Invoke(Snap(Seconds(at.X))); QueueRedraw(); return; }
+        if (_drag == DragMode.Scrub) { Scrub?.Invoke(SnapScrubTime(at.X, shift)); QueueRedraw(); return; }
         if (_drag == DragMode.Marquee)
         { _marquee = new Rect2(new Vector2(Math.Min(_down.X, at.X), Math.Min(_down.Y, at.Y)), new Vector2(Math.Abs(at.X - _down.X), Math.Abs(at.Y - _down.Y))); QueueRedraw(); return; }
         if (!_gesture && at.DistanceTo(_down) < 2) return;
@@ -962,13 +1004,22 @@ public partial class PropertyGraphEditor : Control
         }
         var keys = SelectedKeys().ToArray();
         if (keys.Length == 0) return;
+        if (shift)
+        {
+            if (_axisLock == AxisLock.None && at.DistanceTo(_down) >= 4f)
+                _axisLock = Math.Abs(at.X - _down.X) >= Math.Abs(at.Y - _down.Y) ? AxisLock.Time : AxisLock.Value;
+        }
+        else
+        {
+            _axisLock = AxisLock.None;
+        }
         double multiplier = alt ? .1 : 1;
-        double dt = (Seconds(at.X) - Seconds(_down.X)) * multiplier;
-        dt = GroupKeyRetiming.ResolveDelta(
+        double dt = _axisLock == AxisLock.Value ? 0 : (Seconds(at.X) - Seconds(_down.X)) * multiplier;
+        dt = _axisLock == AxisLock.Value ? 0 : GroupKeyRetiming.ResolveDelta(
             keys.Select(k => new KeyGroupPoint(k.Binding.Identity, k.Key.Id, _original[k.Identity].Time)),
             AllKeys().Select(k => new KeyGroupPoint(k.Binding.Identity, k.Key.Id, _original.TryGetValue(k.Identity, out var originalKey) ? originalKey.Time : k.Key.Time)),
             dt, Duration, Fps);
-        double dv = (Value(at.Y) - Value(_down.Y)) * multiplier;
+        double dv = _axisLock == AxisLock.Time ? 0 : (Value(at.Y) - Value(_down.Y)) * multiplier;
         bool changes = keys.Any(key =>
         {
             var original = _original[key.Identity];
@@ -1190,6 +1241,31 @@ public partial class PropertyGraphEditor : Control
         double first = selected.Min(k => k.Key.Time);
         foreach (var key in selected) Clipboard.Add(new(key.Binding.Identity, key.Binding.Path, key.Key.Time - first, PropertyCurveRuntime.Copy(key.Key)));
         StatusMessage?.Invoke($"Copied {selected.Length} key(s). Select any target parameter and press Ctrl+V to paste.");
+    }
+    public void CutSelectedKeys()
+    {
+        var selected = SelectedKeys().ToArray(); if (selected.Length == 0) return;
+        CopySelectedKeys();
+        DeleteSelectedKeys();
+        StatusMessage?.Invoke($"Cut {selected.Length} key(s) to clipboard.");
+    }
+    public void ToggleBrokenTangents()
+    {
+        var keys = SelectedKeys().ToArray(); if (keys.Length == 0) return;
+        bool breakAll = keys.Any(k => !k.Key.BrokenTangents);
+        BeginEdit?.Invoke(); MaterializeSelectedCurves();
+        foreach (var key in SelectedKeys().ToArray())
+        {
+            key.Key.BrokenTangents = breakAll;
+            if (!breakAll)
+            {
+                double slope = IntervalAfter(key) <= 0 ? key.Key.InSlope : IntervalBefore(key) <= 0
+                    ? key.Key.OutSlope : (key.Key.InSlope + key.Key.OutSlope) * .5;
+                SetSlope(key, IntervalAfter(key) <= 0, slope);
+            }
+        }
+        NotifyChanged();
+        StatusMessage?.Invoke(breakAll ? "Tangents broken (independent left/right handles)." : "Tangents unified.");
     }
     public void PasteKeys() => PasteClipboard(Time);
     public void DuplicateSelectedKeys()

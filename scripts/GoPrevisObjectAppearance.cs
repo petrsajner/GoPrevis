@@ -134,12 +134,33 @@ public partial class GoPrevisApp
         _objectAppearancePanel=new VBoxContainer();_objectAppearancePanel.AddThemeConstantOverride("separation",5);_inspector.AddChild(_objectAppearancePanel);
         _objectShowLabel=new CheckButton{Text="Show label"};_objectShowLabel.Toggled+=shown=>
         {
-            if(_refreshing)return;PushUndo();if(_selectedCamera is {} camera)camera.ShowLabel=shown;else if(_selected is {} entry){entry.Data.Appearance??=new();entry.Data.Appearance.ShowLabel=shown;}RefreshAllObjectLabels();
+            if(_refreshing)return;PushUndo();
+            if(_selectedCamera is {} camera)camera.ShowLabel=shown;
+            else if(_selected!=null)
+            {
+                foreach(var entry in SelectedEntries()){entry.Data.Appearance??=new();entry.Data.Appearance.ShowLabel=shown;}
+            }
+            RefreshAllObjectLabels();
         };_objectAppearancePanel.AddChild(_objectShowLabel);
         _objectMaterialHeader=Button("▾ Material",()=>{},true);_objectMaterialHeader.Alignment=HorizontalAlignment.Left;_objectMaterialHeader.ClipText=true;_objectMaterialHeader.AddThemeFontSizeOverride("font_size",11);_objectMaterialHeader.AddThemeStyleboxOverride("normal",CompactStyle(new Color("24232b"),6,4));_objectMaterialHeader.ButtonPressed=true;_objectAppearancePanel.AddChild(_objectMaterialHeader);
         _objectMaterialControls=new VBoxContainer();_objectMaterialControls.AddThemeConstantOverride("separation",4);_objectAppearancePanel.AddChild(_objectMaterialControls);
         _objectOpacity=Spin(0,100,.1,100);_objectOpacity.SizeFlagsHorizontal=SizeFlags.ExpandFill;
-        _objectOpacity.ValueChanged+=value=>{if(!_refreshing&&_selected!=null)AnimationBindings(_selected.Data.Id).First(b=>b.Path=="Opacity").Write?.Invoke(value/100);};
+        _objectOpacity.ValueChanged+=value=>
+        {
+            if(_refreshing||_selected==null)return;
+            var targets=SelectedEntries().Where(e=>!IsEditorHelperKind(e.Data.Kind)).ToList();
+            if(targets.Count<=1){var b=AnimationBindings(_selected.Data.Id).FirstOrDefault(x=>x.Path=="Opacity");b?.Write?.Invoke(value/100);return;}
+            PushUndo();
+            double norm=Math.Clamp(value/100,0,1);
+            foreach(var entry in targets)
+            {
+                var binding=AnimationBindings(entry.Data.Id).FirstOrDefault(x=>x.Path=="Opacity");
+                if(binding==null)continue;
+                if(_autoKey||binding.Curve()?.Keys.Count>0)PropertyCurveRuntime.Upsert(binding.EnsureCurve(),_time,norm);
+                else entry.Data.Appearance.Opacity=(float)norm;
+            }
+            SetTime(_time);RefreshAnimatedProperties();
+        };
         _objectMaterialControls.AddChild(Row(Text("Opacity",11,true),_objectOpacity,Text("%",11,true),AnimatedParameterKey("Opacity")));
         _objectMaterialHeader.Pressed+=()=>{_objectMaterialExpanded=!_objectMaterialExpanded;_objectMaterialControls.Visible=_objectMaterialExpanded;UpdateMaterialHeaderLabel();};
         _objectColor=new ColorPickerButton{EditAlpha=false,CustomMinimumSize=new Vector2(42,27)};_objectColorHex=new LineEdit{PlaceholderText="#RRGGBB",SizeFlagsHorizontal=SizeFlags.ExpandFill};_objectColorHex.TextSubmitted+=hex=>
@@ -160,23 +181,35 @@ public partial class GoPrevisApp
     {
         if(_selected==null)return;
         if(color is {} candidate&&(!float.IsFinite(candidate.R)||!float.IsFinite(candidate.G)||!float.IsFinite(candidate.B)))throw new FormatException("Object color must contain finite RGB values.");
-        PushUndo();_selected.Data.Appearance??=new();_selected.Data.Appearance.ColorOverride=color is {} chosen?new[]{Math.Clamp(chosen.R,0,1),Math.Clamp(chosen.G,0,1),Math.Clamp(chosen.B,0,1)}:null;ApplyObjectAppearance(_selected);UpdateObjectAppearanceInspector();
+        var targets=SelectedEntries().Where(e=>!IsEditorHelperKind(e.Data.Kind)).ToList();
+        if(targets.Count==0)return;
+        PushUndo();
+        foreach(var entry in targets)
+        {
+            entry.Data.Appearance??=new();
+            entry.Data.Appearance.ColorOverride=color is {} chosen?new[]{Math.Clamp(chosen.R,0,1),Math.Clamp(chosen.G,0,1),Math.Clamp(chosen.B,0,1)}:null;
+            ApplyObjectAppearance(entry);
+        }
+        UpdateObjectAppearanceInspector();
     }
     void UpdateObjectAppearanceInspector()
     {
         if(_objectAppearancePanel==null)return;bool old=_refreshing;_refreshing=true;bool item=_selected!=null,camera=_selectedCamera!=null;
         _objectAppearancePanel.Visible=_inspectorSection=="Object"&&(item||camera);_objectShowLabel.Disabled=!item&&!camera;_objectShowLabel.ButtonPressed=_selectedCamera?.ShowLabel??_selected?.Data.Appearance?.ShowLabel??true;
         _objectShowLabel.TooltipText=_sceneSettings.ObjectLabelsVisible?"Show this name in the working viewport. Labels are excluded from rendered exports.":"Global object labels are hidden in 3D scene settings.";
-        bool materialObject=item&&!IsEditorHelperKind(_selected!.Data.Kind);_objectMaterialHeader.Visible=materialObject;_objectMaterialControls.Visible=materialObject&&_objectMaterialExpanded;
-        if(item)
+        var targets=item?SelectedEntries():new List<Entry>();
+        var materialTargets=targets.Where(e=>!IsEditorHelperKind(e.Data.Kind)).ToList();
+        bool materialObject=materialTargets.Count>0;_objectMaterialHeader.Visible=materialObject;_objectMaterialControls.Visible=materialObject&&_objectMaterialExpanded;
+        if(materialObject)
         {
+            var lead=materialTargets.FirstOrDefault(e=>e==_selected)??materialTargets[0];
             if(_objectOpacity!=null)
             {
-                double opacity=Math.Clamp(PropertyCurveRuntime.Evaluate(_selected!.Data.PropertyAnimation.Channels.GetValueOrDefault("Opacity"),_time,_selected.Data.Appearance?.Opacity??1),0,1);
+                double opacity=Math.Clamp(PropertyCurveRuntime.Evaluate(lead.Data.PropertyAnimation.Channels.GetValueOrDefault("Opacity"),_time,lead.Data.Appearance?.Opacity??1),0,1);
                 _objectOpacity.Value=opacity*100;
             }
-            var color=AppearanceColor(_selected!.Data.Appearance??new());if(color==null){var mesh=Descendants(_selected.Node).OfType<MeshInstance3D>().FirstOrDefault(m=>m.Mesh!=null);color=mesh?.GetActiveMaterial(0) is BaseMaterial3D material?material.AlbedoColor:new Color("b8bcc8");}
-            _objectColor.Color=color.Value;_objectColorHex.Text="#"+color.Value.ToHtml(false);_objectOriginalColor.Disabled=_selected.Data.Appearance?.ColorOverride==null;
+            var color=AppearanceColor(lead.Data.Appearance??new());if(color==null){var mesh=Descendants(lead.Node).OfType<MeshInstance3D>().FirstOrDefault(m=>m.Mesh!=null);color=mesh?.GetActiveMaterial(0) is BaseMaterial3D material?material.AlbedoColor:new Color("b8bcc8");}
+            _objectColor.Color=color.Value;_objectColorHex.Text="#"+color.Value.ToHtml(false);_objectOriginalColor.Disabled=materialTargets.All(e=>e.Data.Appearance?.ColorOverride==null);
             UpdateMaterialHeaderLabel();
         }
         _refreshing=old;

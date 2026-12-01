@@ -9,7 +9,7 @@ namespace GoPrevis;
 
 public partial class GoPrevisApp
 {
-    bool _poseEditing,_poseGestureActive,_posePinFeet=true;
+    bool _poseEditing,_poseGestureActive,_posePinFeet=true,_poseAnchorZero=true,_poseAnchorZeroUserSet;
     string _poseBone="Head",_poseTool="Rotate",_poseSelectionId="",_poseNameEntryId="";
     PoseCorrectionAnimationData? _poseCorrectionBaseline;
     readonly Dictionary<string,StaticPoseData> _poseBaseSnapshots=new();
@@ -17,6 +17,13 @@ public partial class GoPrevisApp
     RiggedActor? _poseGestureActor;
     StaticPoseData? _poseGestureInitial;
     bool _poseGestureRoot;
+    sealed class PoseFrameClipboard
+    {
+        public string RigSignature="";
+        public Dictionary<string,float[]> BoneDeltas=new(StringComparer.Ordinal);
+        public float[]? RootDelta;
+    }
+    PoseFrameClipboard? _poseClipboard;
     Button _poseKeyJoint=null!,_poseKeyAll=null!;
     VBoxContainer _posePanel=null!,_posePreciseBox=null!;
     Button _poseToolbarButton=null!,_editPoseShortcut=null!,_poseStartButton=null!,_poseMoveButton=null!,_poseRotateButton=null!;
@@ -24,29 +31,71 @@ public partial class GoPrevisApp
     OptionButton _poseJointChoice=null!;
     readonly SpinBox[] _poseRotationFields=new SpinBox[3],_posePositionFields=new SpinBox[3];
     SpinBox _poseHipHeight=null!;
-    CheckButton _poseKeepFeet=null!;
+    CheckButton _poseKeepFeet=null!,_poseAnchorZeroToggle=null!;
     LineEdit _poseSaveName=null!;
-    Button _poseSaveButton=null!,_poseResetButton=null!,_poseDoneButton=null!,_poseResetJointButton=null!,_poseMirrorButton=null!;
+    Button _poseSaveButton=null!,_poseResetButton=null!,_poseDoneButton=null!,_poseResetJointButton=null!,_poseResetFrameButton=null!,_poseMirrorButton=null!,_poseCopyButton=null!,_posePasteButton=null!;
+
+    bool ShouldAnchorPoseAtZero(Entry? entry)
+    {
+        if(entry==null)return false;
+        if(!_poseAnchorZeroUserSet)return entry.Data.MotionClips.Count>0;
+        return _poseAnchorZero;
+    }
+
+    static string? FindMirrorBonePartner(string bone,IReadOnlyList<string> allBones)
+    {
+        var set=new HashSet<string>(allBones,StringComparer.Ordinal);
+        string? TrySwap(string candidate)=>candidate!=bone&&set.Contains(candidate)?candidate:null;
+        // 1. Left / Right prefix or substring (e.g. LeftHand, FrontLeftLeg, ThighLeft)
+        if(bone.Contains("Left",StringComparison.Ordinal))
+            if(TrySwap(bone.Replace("Left","Right",StringComparison.Ordinal)) is {} p)return p;
+        if(bone.Contains("Right",StringComparison.Ordinal))
+            if(TrySwap(bone.Replace("Right","Left",StringComparison.Ordinal)) is {} p)return p;
+        // 2. Suffixes: _L / _R, .L / .R, -L / -R, trailing L / R (e.g. FrontLowerLegL <-> FrontLowerLegR)
+        foreach(var (a,b) in new[]{("_L","_R"),("_l","_r"),(".L",".R"),(".l",".r"),("-L","-R"),("-l","-r"),("L","R")})
+        {
+            if(bone.EndsWith(a,StringComparison.Ordinal)&&bone.Length>a.Length)
+                if(TrySwap(bone[..^a.Length]+b) is {} p)return p;
+            if(bone.EndsWith(b,StringComparison.Ordinal)&&bone.Length>b.Length)
+                if(TrySwap(bone[..^b.Length]+a) is {} p)return p;
+        }
+        // 3. Prefixes: L_ / R_, L. / R., L- / R-
+        foreach(var (a,b) in new[]{("L_","R_"),("l_","r_"),("L.","R."),("L-","R-")})
+        {
+            if(bone.StartsWith(a,StringComparison.Ordinal))
+                if(TrySwap(b+bone[a.Length..]) is {} p)return p;
+            if(bone.StartsWith(b,StringComparison.Ordinal))
+                if(TrySwap(a+bone[b.Length..]) is {} p)return p;
+        }
+        return null;
+    }
 
     void BuildPoseInspector()
     {
         _posePanel=new VBoxContainer();_posePanel.AddThemeConstantOverride("separation",6);_inspector.AddChild(_posePanel);
-        _poseEditInfo=Text("Select a human figure.",11,true);_poseEditInfo.AutowrapMode=TextServer.AutowrapMode.WordSmart;_posePanel.AddChild(_poseEditInfo);
+        _poseEditInfo=Text("Select a human or animal figure.",11,true);_poseEditInfo.AutowrapMode=TextServer.AutowrapMode.WordSmart;_posePanel.AddChild(_poseEditInfo);
         _poseStartButton=Button("Edit pose",StartPoseEditing);_poseStartButton.TooltipText="Edit a keyed correction above the current motion. Source clips are preserved.";_posePanel.AddChild(_poseStartButton);
         _poseJointChoice=new OptionButton{FitToLongestItem=false,ClipText=true};_poseJointChoice.ItemSelected+=i=>{if(!_refreshing&&i>=0)SelectPoseBone(_poseJointChoice.GetItemMetadata((int)i).AsString());};_posePanel.AddChild(_poseJointChoice);
         _poseMoveButton=Button("Move",()=>SetPoseTool("Move"),true);_poseRotateButton=Button("Rotate",()=>SetPoseTool("Rotate"),true);_posePanel.AddChild(Row(_poseMoveButton,_poseRotateButton));
         _poseKeyJoint=Button("◇ Key joint",()=>CapturePoseCorrectionKey(_poseBone));_poseKeyAll=Button("◆ Key pose",()=>CapturePoseCorrectionKey("All"));_posePanel.AddChild(Row(_poseKeyJoint,_poseKeyAll));
         _poseResetJointButton=Button("↺ Reset joint",ResetSelectedPoseJoint);_poseResetJointButton.TooltipText="Reset only the selected bone's correction back to the source animation at this frame.";
-        _poseMirrorButton=Button("⇄ Mirror L/R",MirrorSelectedPoseLeftRight);_poseMirrorButton.TooltipText="Mirror pose corrections left-to-right across the character's limbs and spine.";
-        _posePanel.AddChild(Row(_poseResetJointButton,_poseMirrorButton));
+        _poseResetFrameButton=Button("↺ Reset frame",ResetPoseAtCurrentFrame);_poseResetFrameButton.TooltipText="Reset ALL pose corrections to neutral strictly at this frame, keeping other keyframes untouched.";
+        _posePanel.AddChild(Row(_poseResetJointButton,_poseResetFrameButton));
+        _poseMirrorButton=Button("⇄ Mirror L/R",MirrorSelectedPoseLeftRight);_poseMirrorButton.TooltipText="Mirror pose corrections left-to-right across limbs and spine (humanoids & animals).";
+        _poseCopyButton=Button("Copy pose",CopyPoseAtCurrentFrame);_poseCopyButton.TooltipText="Copy the current frame's pose corrections so you can paste them onto another frame.";
+        _posePasteButton=Button("Paste pose",PastePoseAtCurrentFrame);_posePasteButton.TooltipText="Paste the copied pose corrections onto the current frame.";
+        _posePanel.AddChild(Row(_poseCopyButton,_posePasteButton,_poseMirrorButton));
         var precise=Button("Precise values",()=>_posePreciseBox.Visible=!_posePreciseBox.Visible,true);_posePanel.AddChild(precise);_posePreciseBox=new VBoxContainer{Visible=false};_posePanel.AddChild(_posePreciseBox);
         _posePreciseBox.AddChild(Text("Rotation (local degrees)",11,true));_posePreciseBox.AddChild(PoseVectorFields(_poseRotationFields,-180,180,.1,axis=>EditPoseNumber(()=>{var value=SelectedPoseRotation();value[axis]=(float)_poseRotationFields[axis].Value;UpdatePoseBoneRotation(value);})));
         _posePositionLabel=Text("Target position (world metres)",11,true);_posePreciseBox.AddChild(_posePositionLabel);_posePreciseBox.AddChild(PoseVectorFields(_posePositionFields,-1000,1000,.001,axis=>EditPoseNumber(()=>{var value=SelectedPoseWorldPosition();value[axis]=(float)_posePositionFields[axis].Value;UpdatePoseEffectorWorld(_poseBone,value);})));
         _poseHipHeight=Spin(-1000,1000,.001,1);_poseHipHeight.ValueChanged+=v=>EditPoseNumber(()=>{var actor=(RiggedActor)_selected!.Node;var world=actor.GlobalTransform*actor.GetPoseJointPosition("Hips");world.Y=(float)v;UpdatePoseEffectorWorld("Hips",world);});_posePreciseBox.AddChild(Row(Text("Hip height (m)",11,true),_poseHipHeight));
         _poseKeepFeet=new CheckButton{Text="Keep feet in place",TooltipText="Keep both feet planted when moving the pelvis.",ButtonPressed=true};_poseKeepFeet.Toggled+=v=>_posePinFeet=v;_posePanel.AddChild(_poseKeepFeet);
+        _poseAnchorZeroToggle=new CheckButton{Text="Anchor neutral at 0s",TooltipText="When ON (default with motion clips), the first pose edit after 0s inserts a neutral key at 0s so the shot starts unchanged. Turn OFF for static or held pose edits.",ButtonPressed=true};
+        _poseAnchorZeroToggle.Toggled+=v=>{if(!_refreshing){_poseAnchorZero=v;_poseAnchorZeroUserSet=true;}};
+        _posePanel.AddChild(_poseAnchorZeroToggle);
         _posePanel.AddChild(new HSeparator());_poseSaveName=new LineEdit{PlaceholderText="Pose name"};_posePanel.AddChild(_poseSaveName);
         _poseSaveButton=Button("Save to My poses",()=>{try{SaveCapturedPose(string.IsNullOrWhiteSpace(_poseSaveName.Text)?DefaultPoseName():_poseSaveName.Text);}catch(Exception ex){Error(ex.Message);}});_posePanel.AddChild(_poseSaveButton);
-        _poseResetButton=Button("Reset edits",ResetManualPoseEdits);_poseDoneButton=Button("Done",()=>{StopPoseEditing();ShowInspectorSection("Object");});_posePanel.AddChild(Row(_poseResetButton,_poseDoneButton));
+        _poseResetButton=Button("Revert session",ResetManualPoseEdits);_poseResetButton.TooltipText="Revert all pose changes made since opening Edit pose.";_poseDoneButton=Button("Done",()=>{StopPoseEditing();ShowInspectorSection("Object");});_posePanel.AddChild(Row(_poseResetButton,_poseDoneButton));
         UpdatePoseInspector();ShowInspectorSection("Object");
     }
     HBoxContainer PoseVectorFields(SpinBox[] fields,double min,double max,double step,Action<int> change)
@@ -122,7 +171,7 @@ public partial class GoPrevisApp
         var edited=actor.GetPoseCorrectionEditSnapshot();var initial=_poseGestureInitial??source;
         foreach(string bone in PoseCorrectionRuntime.ChangedBones(initial,edited))_poseGestureBones.Add(bone);
         _poseGestureRoot|=PoseCorrectionRuntime.RootChanged(initial,edited);
-        PoseCorrectionRuntime.WriteDifferences(_selected.Data.PoseCorrections,source,edited,_time,_poseGestureBones,_poseGestureRoot);
+        PoseCorrectionRuntime.WriteDifferences(_selected.Data.PoseCorrections,source,edited,_time,_poseGestureBones,_poseGestureRoot,addIdentityAtZero:ShouldAnchorPoseAtZero(_selected));
         SyncPropertyPoseEdits(_selected,_poseGestureBones,_poseGestureRoot);
         SetTime(_time);RefreshTimelineSize();UpdatePoseInspector();
     }
@@ -132,10 +181,11 @@ public partial class GoPrevisApp
         if(_selected?.Node is not RiggedActor actor)return;ReleasePoseViewportDrag();EndPoseGesture();SetTime(_time);
         if(!_poseBaseSnapshots.TryGetValue(_selected.Data.Id,out var source))return;PushUndo();var displayed=actor.CaptureEvaluatedPose();
         var bones=channel=="All"?actor.PoseBoneNames:channel=="Root"?Array.Empty<string>():new[]{channel};
-        PoseCorrectionRuntime.WriteDifferences(_selected.Data.PoseCorrections,source,displayed,_time,bones,false);
+        bool anchorZero=ShouldAnchorPoseAtZero(_selected);
+        PoseCorrectionRuntime.WriteDifferences(_selected.Data.PoseCorrections,source,displayed,_time,bones,false,addIdentityAtZero:anchorZero);
         if(channel is "All" or "Root")
         {
-            var keys=_selected.Data.PoseCorrections.Root;if(keys.Count==0&&_time>0)TransformLayerRuntime.Upsert(keys,0,Vector3.Zero);
+            var keys=_selected.Data.PoseCorrections.Root;if(anchorZero&&keys.Count==0&&_time>0)TransformLayerRuntime.Upsert(keys,0,Vector3.Zero);
             TransformLayerRuntime.Upsert(keys,_time,PoseCorrectionRuntime.RootValue(displayed)-PoseCorrectionRuntime.RootValue(source));
         }
         SyncPropertyPoseEdits(_selected,bones,channel is "All" or "Root");
@@ -161,13 +211,97 @@ public partial class GoPrevisApp
         SetTime(_time);RefreshTimelineSize();UpdatePoseInspector();
         Status($"Reset {PoseBoneLabel(_poseBone)} to source pose at {_time:0.##} s.");
     }
-    void MirrorSelectedPoseLeftRight()
+    internal void ResetPoseAtCurrentFrame()
     {
-        if(_selected?.Node is not RiggedActor actor)
+        if(_selected==null||(_selected.Node is not RiggedActor&&_selected.NativeTrack==null))return;
+        IReadOnlyList<string> allBones=_selected.Node is RiggedActor actor?actor.PoseBoneNames:_selected.NativeTrack!.PoseBoneNames;
+        ReleasePoseViewportDrag();EndPoseGesture();
+        PushUndo();
+        var data=_selected.Data.PoseCorrections;
+        data.Bones??=new(StringComparer.Ordinal);
+        var touched=new List<string>();
+        foreach(string bone in allBones)
         {
-            Status("Left/Right mirroring is available for humanoid actors.");
+            if(data.Bones.TryGetValue(bone,out var keys)&&keys.Count>0)
+            {
+                PoseCorrectionRuntime.UpsertRotation(keys,_time,Quaternion.Identity);
+                touched.Add(bone);
+            }
+        }
+        bool hadRoot=data.Root.Count>0;
+        if(hadRoot)TransformLayerRuntime.Upsert(data.Root,_time,Vector3.Zero);
+        if(touched.Count==0&&!hadRoot){Status("Pose is already neutral at this frame.");return;}
+        SyncPropertyPoseEdits(_selected,touched,hadRoot);
+        SetTime(_time);RefreshTimelineSize();UpdatePoseInspector();
+        Status($"Reset {touched.Count} bone(s) to neutral strictly at {_time:0.##} s.");
+    }
+    string CurrentPoseRigSignature(Entry entry)
+        =>entry.Node is RiggedActor?"human":"animal:"+(string.IsNullOrEmpty(entry.Data.LibraryModelId)?entry.NativeTrack?.RootBoneName??"":entry.Data.LibraryModelId);
+    internal void CopyPoseAtCurrentFrame()
+    {
+        if(_selected==null||(_selected.Node is not RiggedActor&&_selected.NativeTrack==null))return;
+        IReadOnlyList<string> allBones=_selected.Node is RiggedActor actor?actor.PoseBoneNames:_selected.NativeTrack!.PoseBoneNames;
+        var data=_selected.Data.PoseCorrections;
+        var clip=new PoseFrameClipboard{RigSignature=CurrentPoseRigSignature(_selected)};
+        foreach(string bone in allBones)
+        {
+            var q=data.Bones.TryGetValue(bone,out var list)?PoseCorrectionRuntime.EvaluateRotation(list,_time):Quaternion.Identity;
+            clip.BoneDeltas[bone]=PoseCorrectionRuntime.Values(q);
+        }
+        if(_selected.Node is RiggedActor)
+            clip.RootDelta=Array3(PoseCorrectionRuntime.EvaluateRoot(data,_time));
+        _poseClipboard=clip;
+        UpdatePoseInspector();
+        Status($"Copied pose at {_time:0.##} s ({clip.BoneDeltas.Count} joints). Scrub to another frame and click Paste pose.");
+    }
+    internal void PastePoseAtCurrentFrame()
+    {
+        if(_selected==null||(_selected.Node is not RiggedActor&&_selected.NativeTrack==null))return;
+        if(_poseClipboard==null){Status("Copy a pose first before pasting.");return;}
+        if(_poseClipboard.RigSignature!=CurrentPoseRigSignature(_selected))
+        {
+            Status("Copied pose belongs to a different rig type and cannot be pasted here.");
             return;
         }
+        IReadOnlyList<string> allBones=_selected.Node is RiggedActor actor?actor.PoseBoneNames:_selected.NativeTrack!.PoseBoneNames;
+        ReleasePoseViewportDrag();EndPoseGesture();
+        PushUndo();
+        var data=_selected.Data.PoseCorrections;
+        data.Bones??=new(StringComparer.Ordinal);
+        static bool IsIdentity(Quaternion q)=>Math.Abs(q.W)>.99999f&&q.X*q.X+q.Y*q.Y+q.Z*q.Z<1e-8f;
+        var touched=new List<string>();
+        foreach(string bone in allBones)
+        {
+            if(!_poseClipboard.BoneDeltas.TryGetValue(bone,out var raw))continue;
+            var q=PoseCorrectionRuntime.ReadRotation(raw);
+            bool alreadyHas=data.Bones.TryGetValue(bone,out var list)&&list.Count>0;
+            if(!alreadyHas&&IsIdentity(q))continue;
+            if(!data.Bones.TryGetValue(bone,out var keys))data.Bones[bone]=keys=new();
+            PoseCorrectionRuntime.UpsertRotation(keys,_time,q);
+            touched.Add(bone);
+        }
+        bool wroteRoot=false;
+        if(_selected.Node is RiggedActor&&_poseClipboard.RootDelta!=null)
+        {
+            var r=Vector(_poseClipboard.RootDelta);
+            if(r.LengthSquared()>1e-8f||data.Root.Count>0)
+            {
+                TransformLayerRuntime.Upsert(data.Root,_time,r);
+                wroteRoot=true;
+            }
+        }
+        SyncPropertyPoseEdits(_selected,touched,wroteRoot);
+        SetTime(_time);RefreshTimelineSize();UpdatePoseInspector();
+        Status($"Pasted pose onto {_time:0.##} s ({touched.Count} joints).");
+    }
+    void MirrorSelectedPoseLeftRight()
+    {
+        if(_selected==null||(_selected.Node is not RiggedActor&&_selected.NativeTrack==null))
+        {
+            Status("Select a humanoid or animal rig to mirror its pose.");
+            return;
+        }
+        IReadOnlyList<string> allBones=_selected.Node is RiggedActor actor?actor.PoseBoneNames:_selected.NativeTrack!.PoseBoneNames;
         ReleasePoseViewportDrag();EndPoseGesture();
         PushUndo();
         var data=_selected.Data.PoseCorrections;
@@ -175,29 +309,19 @@ public partial class GoPrevisApp
         static Quaternion MirrorQuat(Quaternion q)=>new Quaternion(q.X,-q.Y,-q.Z,q.W).Normalized();
         static bool IsIdentity(Quaternion q)=>Math.Abs(q.W)>.99999f&&q.X*q.X+q.Y*q.Y+q.Z*q.Z<1e-8f;
         var current=new Dictionary<string,Quaternion>(StringComparer.Ordinal);
-        foreach(string bone in actor.PoseBoneNames)
+        foreach(string bone in allBones)
             current[bone]=data.Bones.TryGetValue(bone,out var list)?PoseCorrectionRuntime.EvaluateRotation(list,_time):Quaternion.Identity;
+        bool anchorZero=ShouldAnchorPoseAtZero(_selected);
         var touched=new List<string>();
-        foreach(string bone in actor.PoseBoneNames)
+        foreach(string bone in allBones)
         {
-            Quaternion next;
-            if(bone.StartsWith("Left",StringComparison.Ordinal))
-            {
-                string partner="Right"+bone[4..];
-                next=current.TryGetValue(partner,out var pq)?MirrorQuat(pq):Quaternion.Identity;
-            }
-            else if(bone.StartsWith("Right",StringComparison.Ordinal))
-            {
-                string partner="Left"+bone[5..];
-                next=current.TryGetValue(partner,out var pq)?MirrorQuat(pq):Quaternion.Identity;
-            }
-            else
-            {
-                next=MirrorQuat(current[bone]);
-            }
+            string? partner=FindMirrorBonePartner(bone,allBones);
+            Quaternion next=partner!=null&&current.TryGetValue(partner,out var pq)
+                ? MirrorQuat(pq)
+                : MirrorQuat(current[bone]);
             if(IsIdentity(current[bone])&&IsIdentity(next))continue;
             if(!data.Bones.TryGetValue(bone,out var keys))data.Bones[bone]=keys=new();
-            if(_time>PoseCorrectionRuntime.TimeTolerance&&keys.Count==0)PoseCorrectionRuntime.UpsertRotation(keys,0,Quaternion.Identity);
+            if(anchorZero&&_time>PoseCorrectionRuntime.TimeTolerance&&keys.Count==0)PoseCorrectionRuntime.UpsertRotation(keys,0,Quaternion.Identity);
             PoseCorrectionRuntime.UpsertRotation(keys,_time,next);
             touched.Add(bone);
         }
@@ -239,7 +363,8 @@ public partial class GoPrevisApp
         bool editable=human&&_poseEditing;
         for(int i=0;i<3;i++){_poseRotationFields[i].Value=rotation[i];_poseRotationFields[i].Editable=editable;_posePositionFields[i].Value=position[i];_posePositionFields[i].Editable=editable&&PoseCanMove(_poseBone);}
         _poseHipHeight.Value=hip;_poseHipHeight.Editable=editable;_poseKeepFeet.Disabled=!editable;_poseKeepFeet.ButtonPressed=_posePinFeet;
+        _poseAnchorZeroToggle.Disabled=!human;_poseAnchorZeroToggle.ButtonPressed=ShouldAnchorPoseAtZero(_selected);
         _poseJointChoice.Disabled=!human;_poseMoveButton.Disabled=!editable||!PoseCanMove(_poseBone);_poseRotateButton.Disabled=!editable;_poseMoveButton.ButtonPressed=EffectivePoseTool=="Move";_poseRotateButton.ButtonPressed=EffectivePoseTool=="Rotate";
-        _poseKeyJoint.Disabled=!human;_poseKeyAll.Disabled=!human;_poseResetJointButton.Disabled=!editable;_poseMirrorButton.Disabled=!editable;_poseKeyJoint.Text=human&&PoseCorrectionTimes(_selected!,_poseBone).Any(t=>Math.Abs(t-_time)<.5/_fps)?"◆ Key joint":"◇ Key joint";_poseSaveButton.Disabled=!human;_poseResetButton.Disabled=!editable;_poseDoneButton.Disabled=!editable;_refreshing=old;
+        _poseKeyJoint.Disabled=!human;_poseKeyAll.Disabled=!human;_poseResetJointButton.Disabled=!editable;_poseResetFrameButton.Disabled=!editable;_poseMirrorButton.Disabled=!editable;_poseCopyButton.Disabled=!human;_posePasteButton.Disabled=!human||_poseClipboard==null||(_selected!=null&&_poseClipboard.RigSignature!=CurrentPoseRigSignature(_selected));_poseKeyJoint.Text=human&&PoseCorrectionTimes(_selected!,_poseBone).Any(t=>Math.Abs(t-_time)<.5/_fps)?"◆ Key joint":"◇ Key joint";_poseSaveButton.Disabled=!human;_poseResetButton.Disabled=!editable;_poseDoneButton.Disabled=!editable;_refreshing=old;
     }
 }

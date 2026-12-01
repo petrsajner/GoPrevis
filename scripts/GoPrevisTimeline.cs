@@ -196,7 +196,30 @@ public partial class GoPrevisApp
                 try { App.RebuildTrack(_dragEntry); App._propertyEditBefore=null; App.SetTime(App._time); App.RefreshSequenceInspector(); }
                 catch (Exception ex) { App.Status(ex.Message); }
             }
-            else if (_scrubbing) App.SetTime(Snap(Seconds(x)));
+            else if (_scrubbing)
+            {
+                double t = Snap(Seconds(x));
+                if (Input.IsPhysicalKeyPressed(Key.Shift))
+                {
+                    double best = double.NaN; float bestPx = 12f;
+                    void Consider(double kt) { float d = Math.Abs(X(kt) - x); if (d < bestPx) { bestPx = d; best = kt; } }
+                    foreach (var row in Rows)
+                    {
+                        if (row.Kind is "Transform" or "Pose")
+                        {
+                            foreach (double kt in KeyTimes(row)) Consider(kt);
+                            foreach (double kt in Schema14KeyTimes(row)) Consider(kt);
+                        }
+                        else if (row.Kind == "Motion" && row.Object != null)
+                        {
+                            foreach (var clip in row.Object.Data.MotionClips) { Consider(clip.Start); Consider(clip.Start + clip.Duration); }
+                        }
+                    }
+                    if (App._workArea.Enabled) { Consider(App._workArea.Start); Consider(App._workArea.End); }
+                    if (!double.IsNaN(best)) t = Math.Clamp(best, 0, App._duration);
+                }
+                App.SetTime(t);
+            }
         }
 
         private void UpdateClipBlend(Entry entry,MotionClipData clip,bool retainFade=false)

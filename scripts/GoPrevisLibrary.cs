@@ -15,16 +15,37 @@ public partial class GoPrevisApp
     partial class SceneDropViewport:SubViewportContainer
     {
         public GoPrevisApp App=null!;
+        Vector2 _lastValidDropPos;
+        bool _hasLastValidDropPos;
+        Vector2 ResolveDropPos(Vector2 position)
+        {
+            bool Valid(Vector2 p)=>p.IsFinite()&&p.X>=-4f&&p.X<=Size.X+4f&&p.Y>=-4f&&p.Y<=Size.Y+4f;
+            if(Valid(position))return position;
+            if(_hasLastValidDropPos&&Valid(_lastValidDropPos))return _lastValidDropPos;
+            var local=GetLocalMousePosition();
+            if(Valid(local))return local;
+            return Size*.5f;
+        }
+        public override void _Input(InputEvent input)
+        {
+            if(input is InputEventMouse mouse)
+            {
+                var local=GetGlobalTransformWithCanvas().AffineInverse()*mouse.Position;
+                if(local.IsFinite()&&local.X>=-4f&&local.X<=Size.X+4f&&local.Y>=-4f&&local.Y<=Size.Y+4f)
+                {_lastValidDropPos=local;_hasLastValidDropPos=true;}
+            }
+        }
         public override void _Notification(int what)
         {
             if(what==(int)NotificationDragEnd||what==(int)NotificationMouseExit)
-                App.ClearViewportDropFeedback();
+            {_hasLastValidDropPos=false;App.ClearViewportDropFeedback();}
         }
         public override bool _CanDropData(Vector2 position,Variant data)
         {
             if(data.VariantType!=Variant.Type.Dictionary){App.ClearViewportDropFeedback();return false;}
             var d=data.AsGodotDictionary();
             if(!d.ContainsKey("goprevis_type")){App.ClearViewportDropFeedback();return false;}
+            position=ResolveDropPos(position);_lastValidDropPos=position;_hasLastValidDropPos=true;
             string type=d["goprevis_type"].AsString();
             string id=d["id"].AsString();
             var vpPos=App.ObjectGizmoToViewport(position);
@@ -59,6 +80,8 @@ public partial class GoPrevisApp
         }
         public override void _DropData(Vector2 position,Variant data)
         {
+            position=ResolveDropPos(position);
+            _hasLastValidDropPos=false;
             App.ClearViewportDropFeedback();
             var d=data.AsGodotDictionary();
             var vpPos=App.ObjectGizmoToViewport(position);

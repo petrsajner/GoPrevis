@@ -17,6 +17,105 @@ public partial class GoPrevisApp
     }
     LibraryPose? FindLibraryPose(string id)=>AllLibraryPoses.FirstOrDefault(p=>p.Id==id);
 
+    PopupMenu? _savedPoseContextMenu;
+    LibraryPose? _savedPoseContextTarget;
+
+    void ShowSavedPoseContextMenu(LibraryPose pose, Vector2 position)
+    {
+        if (pose.Category != "My poses" || _libraryGrid == null) return;
+        _savedPoseContextTarget = pose;
+        if (_savedPoseContextMenu == null)
+        {
+            _savedPoseContextMenu = new PopupMenu();
+            _savedPoseContextMenu.IdPressed += id =>
+            {
+                if (_savedPoseContextTarget is not { } target) return;
+                if (id == 0) DropPose(target.Id, _selected != null && CompatiblePose(_selected, target) ? _selected : null, new Vector3(0, SceneGroundHeight, 0));
+                else if (id == 1) OpenRenameSavedPoseDialog(target);
+                else if (id == 2) ConfirmDeleteSavedPose(target);
+            };
+            AddChild(_savedPoseContextMenu);
+        }
+        _savedPoseContextMenu.Clear();
+        _savedPoseContextMenu.AddItem("Apply pose", 0);
+        _savedPoseContextMenu.AddSeparator();
+        _savedPoseContextMenu.AddItem("Rename saved pose…", 1);
+        _savedPoseContextMenu.AddItem("Delete saved pose…", 2);
+        _savedPoseContextMenu.Position = (Vector2I)(_libraryGrid.GetScreenPosition() + position);
+        _savedPoseContextMenu.Popup();
+    }
+
+    internal void RenameSavedPose(LibraryPose pose, string newName)
+    {
+        string trimmed = newName.Trim();
+        if (string.IsNullOrEmpty(trimmed) || trimmed == pose.Name) return;
+        var updatedPoseData = System.Text.Json.JsonSerializer.Deserialize<StaticPoseData>(System.Text.Json.JsonSerializer.Serialize(pose.Pose))!;
+        updatedPoseData.Name = trimmed;
+        var updated = pose with { Name = trimmed, Pose = updatedPoseData };
+        SavedPoseLibrary.Save(updated);
+        int idx = _userPoses.FindIndex(p => p.Id == pose.Id);
+        if (idx >= 0) _userPoses[idx] = updated;
+        if (_category == "Poses") ShowCategory("Poses");
+        Status("Renamed saved pose to " + trimmed + ".");
+    }
+
+    void OpenRenameSavedPoseDialog(LibraryPose pose)
+    {
+        var dialog = new ConfirmationDialog { Title = "Rename saved pose", Exclusive = true, Transient = true, MinSize = new Vector2I(360, 120) };
+        var box = new VBoxContainer();
+        box.AddThemeConstantOverride("separation", 6);
+        box.AddChild(Text("Pose name", 12));
+        var input = new LineEdit { Text = pose.Name, SelectAllOnFocus = true, CustomMinimumSize = new Vector2(310, 30) };
+        box.AddChild(input);
+        dialog.AddChild(box);
+        AddChild(dialog);
+        bool handled = false;
+        void Apply()
+        {
+            if (handled) return;
+            handled = true;
+            try { RenameSavedPose(pose, input.Text); }
+            catch (Exception ex) { Error(ex.Message); }
+            dialog.QueueFree();
+        }
+        input.TextSubmitted += _ => Apply();
+        dialog.Confirmed += Apply;
+        dialog.Canceled += () => { if (!handled) { handled = true; dialog.QueueFree(); } };
+        dialog.PopupCentered(new Vector2I(380, 136));
+        input.GrabFocus();
+    }
+
+    internal void DeleteSavedPose(LibraryPose pose)
+    {
+        if (pose.Category != "My poses") return;
+        SavedPoseLibrary.Delete(pose.Id);
+        _userPoses.RemoveAll(p => p.Id == pose.Id);
+        _libraryIcons.Remove(pose.Id);
+        string key = "pose:" + pose.Id;
+        LibraryPrefs.Favorites.Remove(key);
+        LibraryPrefs.Recent.Remove(key);
+        foreach (var col in LibraryPrefs.Collections.Values) col.Remove(key);
+        SaveLibraryPreferences();
+        if (_category == "Poses") ShowCategory("Poses");
+        Status("Deleted saved pose: " + pose.Name + ".");
+    }
+
+    void ConfirmDeleteSavedPose(LibraryPose pose)
+    {
+        if (pose.Category != "My poses") return;
+        var dialog = new ConfirmationDialog
+        {
+            Title = "Delete saved pose",
+            DialogText = $"Permanently delete saved pose \"{pose.Name}\" from My poses?\nScenes that already applied this pose keep their embedded copy.",
+            Exclusive = true,
+            Transient = true
+        };
+        AddChild(dialog);
+        dialog.Confirmed += () => { try { DeleteSavedPose(pose); } catch (Exception ex) { Error(ex.Message); } dialog.QueueFree(); };
+        dialog.Canceled += () => dialog.QueueFree();
+        dialog.PopupCentered(new Vector2I(420, 140));
+    }
+
     void BuildPoseLibrary()
     {
         var poses=AllLibraryPoses.ToArray();

@@ -11,7 +11,7 @@ namespace GoPrevis;
 /// </summary>
 public static class PropertyCurveRuntime
 {
-    public static readonly string[] Modes = { "Linear", "Bezier", "Hold", "Ease in/out", "Stop", "Auto", "Flat" };
+    public static readonly string[] Modes = { "Linear", "Bezier", "Hold", "Ease in/out", "Ease in", "Ease out", "Stop", "Auto", "Flat" };
     public const double TimeTolerance = .000001;
 
     public static bool HasKeys(ScalarAnimationCurve? curve) => curve?.Enabled == true &&
@@ -162,7 +162,7 @@ public static class PropertyCurveRuntime
         if (key == null) return false;
         string mode = CanonicalMode(preset);
         key.Interpolation = mode;
-        if (mode is "Ease in/out" or "Stop" or "Flat") key.InSlope = key.OutSlope = 0;
+        if (mode is "Ease in/out" or "Ease in" or "Ease out" or "Stop" or "Flat") key.InSlope = key.OutSlope = 0;
         if (mode == "Flat") key.Interpolation = "Bezier";
         if (mode == "Auto")
         {
@@ -205,6 +205,8 @@ public static class PropertyCurveRuntime
         "bezier" or "bézier" or "curved" or "manual" => "Bezier",
         "hold" or "constant" or "step" => "Hold",
         "ease in/out" or "easy ease" or "ease" => "Ease in/out",
+        "ease in" or "easein" or "ease-in" => "Ease in",
+        "ease out" or "easeout" or "ease-out" => "Ease out",
         "stop" => "Stop", "auto" or "automatic" => "Auto", "flat" => "Flat",
         _ => "Linear"
     };
@@ -220,6 +222,13 @@ public static class PropertyCurveRuntime
             case "Hold": return velocity ? 0 : first.Value;
             case "Ease in/out":
                 return velocity ? delta / duration * 6 * t * (1 - t) : first.Value + delta * t * t * (3 - 2 * t);
+            case "Ease in":
+                return velocity ? delta / duration * 3 * t * t : first.Value + delta * t * t * t;
+            case "Ease out":
+            {
+                double u = 1 - t;
+                return velocity ? delta / duration * 3 * u * u : first.Value + delta * (1 - u * u * u);
+            }
             case "Stop":
                 return velocity ? delta / duration * 30 * t * t * (t - 1) * (t - 1)
                     : first.Value + delta * t * t * t * (t * (t * 6 - 15) + 10);
@@ -278,6 +287,8 @@ public static class PropertyCurveRuntime
         double F(double t) => CanonicalMode(first.Interpolation) switch
         {
             "Ease in/out" => t * t * t - .5 * t * t * t * t,
+            "Ease in" => .25 * t * t * t * t,
+            "Ease out" => t + .25 * Math.Pow(1 - t, 4) - .25,
             "Stop" => Math.Pow(t, 6) - 3 * Math.Pow(t, 5) + 2.5 * Math.Pow(t, 4),
             _ => .5 * t * t
         };

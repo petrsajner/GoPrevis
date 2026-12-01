@@ -11,12 +11,12 @@ public partial class GoPrevisApp
     LibraryPreferences LibraryPrefs=>_libraryPreferences??=LibraryPreferences.Load(LibraryPreferencesPath);
     string LibraryPreferencesPath=>ProjectSettings.GlobalizePath(DiagnosticRun?"res://output/test-settings/library-browser.json":"user://settings/library-browser.json");
     bool _libraryExpanded,_refreshingBrowser,_libraryFiltersOpen;
-    Button? _libraryExpandButton,_libraryFavorite,_libraryUseButton,_libraryFilterToggle,_libraryResetFilters;
+    Button? _libraryExpandButton,_libraryFavorite,_libraryUseButton,_libraryFilterToggle,_libraryResetFilters,_libraryRenamePoseButton,_libraryDeletePoseButton;
     LibraryAssetList? _libraryGrid;
     LineEdit? _librarySearch;
     OptionButton? _libraryGroup,_libraryFamily,_librarySource,_libraryScope,_librarySort;
     Label? _libraryCount,_libraryDetails;
-    HBoxContainer? _libraryDetailRow;
+    HBoxContainer? _libraryDetailRow,_libraryPoseManageRow;
     VBoxContainer? _libraryPreviewHost,_libraryFilterDrawer,_libraryActionBox;
     MenuButton? _libraryCollection;
     ContentCard[] _browserCatalog=Array.Empty<ContentCard>(),_browserResults=Array.Empty<ContentCard>();
@@ -143,7 +143,7 @@ public partial class GoPrevisApp
         _libraryGrid.AddThemeFontSizeOverride("font_size",10);
         _library.AddChild(_libraryGrid);_libraryGrid.Resized+=UpdateLibraryGridSize;UpdateLibraryGridSize();
         _libraryGrid.ItemSelected+=index=>SelectBrowserItem((int)index,true);_libraryGrid.ItemActivated+=index=>UseBrowserItem((int)index);
-        _libraryGrid.ItemClicked+=(index,position,button)=>{if(button==(long)MouseButton.Right){_libraryGrid.Select((int)index);SelectBrowserItem((int)index,true);if(_browserSelected?.Animation!=null)ShowAnimationLibraryContextMenu(position);else _libraryFavorite?.GrabFocus();}};
+        _libraryGrid.ItemClicked+=(index,position,button)=>{if(button==(long)MouseButton.Right){_libraryGrid.Select((int)index);SelectBrowserItem((int)index,true);if(_browserSelected?.Animation!=null)ShowAnimationLibraryContextMenu(position);else if(_browserSelected?.Pose is {Category:"My poses"} savedPose)ShowSavedPoseContextMenu(savedPose,position);else _libraryFavorite?.GrabFocus();}};
         _libraryScrollSaveDelay=new Timer{OneShot=true,WaitTime=.4};_library.AddChild(_libraryScrollSaveDelay);_libraryScrollSaveDelay.Timeout+=SaveLibraryPreferences;
         _libraryGrid.GetVScrollBar().ValueChanged+=value=>{if(_refreshingBrowser)return;state.Scroll=(int)value;_libraryScrollSaveDelay.Start();};
 
@@ -153,7 +153,13 @@ public partial class GoPrevisApp
         _libraryActionBox=new VBoxContainer{Visible=false};_libraryActionBox.AddThemeConstantOverride("separation",4);
         _libraryFavorite=Button("☆ Favorite",()=>{if(_browserSelected==null)return;LibraryPrefs.ToggleFavorite(BrowserKey(_browserSelected));SaveLibraryPreferences();PopulateLibraryBrowser(false);});
         _libraryCollection=new MenuButton{Text="Collection…",TooltipText="Add the selected item to a reusable collection"};RefreshLibraryCollections();_libraryCollection.GetPopup().IdPressed+=id=>AddBrowserItemToCollection((int)id);
-        _libraryActionBox.AddChild(Row(_libraryFavorite,_libraryCollection));_libraryUseButton=Button(section=="Motions"?"Apply motion / add actor":section=="Poses"?"Apply pose / add actor":"Add to scene",()=>{if(_browserSelected!=null)UseBrowserCard(_browserSelected);});_libraryActionBox.AddChild(_libraryUseButton);
+        _libraryActionBox.AddChild(Row(_libraryFavorite,_libraryCollection));
+        _libraryRenamePoseButton=Button("Rename",()=>{if(_browserSelected?.Pose is {Category:"My poses"} sp)OpenRenameSavedPoseDialog(sp);});
+        _libraryDeletePoseButton=Button("Delete",()=>{if(_browserSelected?.Pose is {Category:"My poses"} sp)ConfirmDeleteSavedPose(sp);});
+        _libraryPoseManageRow=Row(_libraryRenamePoseButton,_libraryDeletePoseButton);
+        _libraryPoseManageRow.Visible=false;
+        _libraryActionBox.AddChild(_libraryPoseManageRow);
+        _libraryUseButton=Button(section=="Motions"?"Apply motion / add actor":section=="Poses"?"Apply pose / add actor":"Add to scene",()=>{if(_browserSelected!=null)UseBrowserCard(_browserSelected);});_libraryActionBox.AddChild(_libraryUseButton);
         _library.AddChild(_libraryActionBox);
         _librarySearchDelay=new Timer{OneShot=true,WaitTime=.16};_library.AddChild(_librarySearchDelay);_librarySearchDelay.Timeout+=()=>PopulateLibraryBrowser(true);
         _librarySearch.TextChanged+=_=>{if(!_refreshingBrowser)_librarySearchDelay.Start();};foreach(var filter in new[]{_libraryScope,_libraryGroup,_libraryFamily,_librarySource,_librarySort})filter.ItemSelected+=_=>{if(!_refreshingBrowser)PopulateLibraryBrowser(true);};
@@ -228,6 +234,7 @@ public partial class GoPrevisApp
         _libraryDetails!.Text=item.Name+"\n"+BrowserCategory(item)+"\n"+BrowserSource(item)+(item.Animation is {} animation?"\n"+animation.Duration.ToString("0.##")+" s · "+AnimationTargetLabel(animation)+"\nEditable keys · replaces target animation":item.Motion!=null?"\n"+item.Motion.Duration.ToString("0.##")+" s · "+BrowserFamilyLabel(item.Motion.ActorFamily):"");
         if(_libraryUseButton!=null){_libraryUseButton.Disabled=false;_libraryUseButton.Text=item.Animation!=null?"Apply and edit animation":_category=="Motions"?"Apply motion / add actor":_category=="Poses"?"Apply pose / add actor":"Add to scene";}
         _libraryFavorite!.Disabled=false;_libraryFavorite.Text=LibraryPrefs.Favorites.Contains(key)?"★ Favorited":"☆ Favorite";_libraryCollection!.Disabled=false;
+        if(_libraryPoseManageRow!=null)_libraryPoseManageRow.Visible=item.Pose is {Category:"My poses"};
         ClearBrowserPreview();var preview=CreateContentCard(item);preview.CustomMinimumSize=new Vector2(82,102);_libraryPreviewHost!.AddChild(preview);if(item.Motion!=null)preview.EmitSignal(Control.SignalName.MouseEntered);if(save)SaveLibraryPreferences();
     }
     void UseBrowserItem(int index){if(index>=0&&index<_browserResults.Length)UseBrowserCard(_browserResults[index]);}
@@ -264,6 +271,18 @@ public partial class GoPrevisApp
             return new Godot.Collections.Dictionary{{"goprevis_type",item.Animation!=null?"animation":item.Pose!=null?"pose":item.Motion!=null?"motion":"asset"},{"id",item.Id},{"label",item.Name}};
         }
         public override void _GuiInput(InputEvent input)
-        {if(input is InputEventKey{Pressed:true,Keycode:Key.Delete}){AcceptEvent();App.Status("Library assets stay in the catalog. Use Favorites or collections to organize them.");}}
+        {
+            if(input is InputEventKey{Pressed:true,Keycode:Key.Delete})
+            {
+                AcceptEvent();
+                if(App._browserSelected?.Pose is {Category:"My poses"} savedPose)App.ConfirmDeleteSavedPose(savedPose);
+                else App.Status("Library assets stay in the catalog. Use Favorites or collections to organize them.");
+            }
+            else if(input is InputEventKey{Pressed:true,Keycode:Key.F2}&&App._browserSelected?.Pose is {Category:"My poses"} renamePose)
+            {
+                AcceptEvent();
+                App.OpenRenameSavedPoseDialog(renamePose);
+            }
+        }
     }
 }

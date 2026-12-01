@@ -8,7 +8,7 @@ namespace GoPrevis;
 /// <summary>Transient editor-only world transforms; the scene's animation layers remain authoritative.</summary>
 public partial class GoPrevisApp
 {
-    enum ObjectGizmoOperation { None, Move, ScreenMove, Scale, Rotate }
+    enum ObjectGizmoOperation { None, Move, PlanarMove, ScreenMove, Scale, UniformScale, Rotate }
     enum TransformToolMode { Arrange, Move, Rotate, Scale }
     ObjectGizmoOverlay? _objectGizmoOverlay;
     ObjectGizmoOperation _objectGizmoDrag,_objectGizmoHover;
@@ -18,7 +18,7 @@ public partial class GoPrevisApp
     bool _objectGizmoGestureStarted,_objectGizmoAxisValid,_objectGizmoPlaneValid,_objectGizmoRotationValid;
     Node3D? _objectGizmoNode;
     Vector2 _objectGizmoMouse;
-    Vector3 _objectGizmoOrigin,_objectGizmoAxisWorld,_objectGizmoPlaneNormal,_objectGizmoPlaneStart,_objectGizmoRotationStart;
+    Vector3 _objectGizmoOrigin,_objectGizmoAxisWorld,_objectGizmoPlaneU,_objectGizmoPlaneV,_objectGizmoPlaneNormal,_objectGizmoPlaneStart,_objectGizmoRotationStart;
     Transform3D _objectGizmoStartWorld,_objectGizmoStartLocal;
     float _objectGizmoLength,_objectGizmoAxisStart,_objectGizmoFine=1;
     string _objectGizmoReadout="";
@@ -28,7 +28,7 @@ public partial class GoPrevisApp
     bool ObjectGizmoAvailable=>!_poseEditing&&!_drawingPath&&ObjectGizmoTarget!=null&&SelectedGroupHasUnlocked;
     bool ObjectGizmoPersistentMode=>_transformTool!=TransformToolMode.Arrange;
     bool ObjectGizmoVisible=>ObjectGizmoAvailable&&(ObjectGizmoPersistentMode||_viewportShift||ObjectGizmoDragging);
-    bool ObjectGizmoOverlayVisible=>ObjectGizmoVisible||(HasMultiObjectSelection&&!_poseEditing&&!_drawingPath)||_viewportMarqueeActive||_viewportDropHovering;
+    bool ObjectGizmoOverlayVisible=>ObjectGizmoVisible||(HasMultiObjectSelection&&!_poseEditing&&!_drawingPath)||_viewportMarqueeActive||_viewportDropHovering||PathWaypointsEditable;
     bool ObjectGizmoShowMove=>_viewportShift||_transformTool==TransformToolMode.Move;
     bool ObjectGizmoShowRotate=>_viewportShift||_transformTool==TransformToolMode.Rotate;
     bool ObjectGizmoShowScale=>_viewportShift||_transformTool==TransformToolMode.Scale;
@@ -70,6 +70,42 @@ public partial class GoPrevisApp
     static float ObjectGizmoSegmentDistance(Vector2 p,Vector2 a,Vector2 b)
     {var d=b-a;float square=d.LengthSquared();return p.DistanceTo(square<.0001f?a:a+d*Math.Clamp((p-a).Dot(d)/square,0,1));}
 
+    static readonly string[] ObjectGizmoPlaneNames = { "YZ", "XZ", "XY" };
+
+    bool TryObjectGizmoPlaneQuad(Node3D target, Vector3 origin, float length, int normalAxis, out Vector2[] quad)
+    {
+        quad = Array.Empty<Vector2>();
+        var normal = ObjectGizmoActiveAxis(target, normalAxis);
+        // Hide plane square when viewed almost edge-on to avoid oblique-ray explosions.
+        if (Math.Abs(normal.Dot(_editorCamera.GlobalBasis.Z.Normalized())) < 0.18f) return false;
+        var u = ObjectGizmoActiveAxis(target, (normalAxis + 1) % 3) * length;
+        var v = ObjectGizmoActiveAxis(target, (normalAxis + 2) % 3) * length;
+        const float lo = 0.22f, hi = 0.42f;
+        if (!ObjectGizmoProject(origin + u * lo + v * lo, out var p0)
+            || !ObjectGizmoProject(origin + u * hi + v * lo, out var p1)
+            || !ObjectGizmoProject(origin + u * hi + v * hi, out var p2)
+            || !ObjectGizmoProject(origin + u * lo + v * hi, out var p3))
+            return false;
+        quad = new[] { p0, p1, p2, p3 };
+        return true;
+    }
+
+    static bool PointInQuad2D(Vector2 p, Vector2[] q)
+    {
+        if (q.Length != 4) return false;
+        bool hasPos = false, hasNeg = false;
+        for (int i = 0; i < 4; i++)
+        {
+            var a = q[i];
+            var b = q[(i + 1) % 4];
+            float cross = (b.X - a.X) * (p.Y - a.Y) - (b.Y - a.Y) * (p.X - a.X);
+            if (cross > 0f) hasPos = true;
+            else if (cross < 0f) hasNeg = true;
+            if (hasPos && hasNeg) return false;
+        }
+        return true;
+    }
+
     void DrawObjectGizmo(Control canvas)
     {
         bool multi=HasMultiObjectSelection;
@@ -90,6 +126,18 @@ public partial class GoPrevisApp
                         for(int i=1;i<ring.Length;i++)if(ring[i-1].HasValue&&ring[i].HasValue)canvas.DrawLine(ring[i-1]!.Value,ring[i]!.Value,color,active?2.8f:1.8f,true);
                     }
                 }
+                if(showMove)
+                {
+                    for(int plane=0;plane<3;plane++)
+                    {
+                        if(!TryObjectGizmoPlaneQuad(target,origin,length,plane,out var quad))continue;
+                        bool active=(_objectGizmoDrag==ObjectGizmoOperation.PlanarMove&&_objectGizmoAxis==plane)||(_objectGizmoHover==ObjectGizmoOperation.PlanarMove&&_objectGizmoHoverAxis==plane);
+                        var baseCol=active?new Color("ffdc62"):ObjectGizmoColors[plane];
+                        canvas.DrawColoredPolygon(quad,new Color(baseCol.R,baseCol.G,baseCol.B,active?0.42f:0.20f));
+                        var edgeCol=new Color(baseCol.R,baseCol.G,baseCol.B,active?0.98f:0.78f);
+                        for(int i=0;i<4;i++)canvas.DrawLine(quad[i],quad[(i+1)%4],edgeCol,active?1.8f:1.2f,true);
+                    }
+                }
                 for(int axis=0;axis<3;axis++)
                 {
                     var color=ObjectGizmoColors[axis];
@@ -104,19 +152,31 @@ public partial class GoPrevisApp
                     if(showScale&&ObjectGizmoProject(origin+ObjectGizmoScaleAxis(target,axis)*length*(showMove?.58f:.82f),out var cube))
                     {
                         var scaleAxisDir=cube-center;
-                        if(!showMove&&scaleAxisDir.Length()>15)canvas.DrawLine(center+scaleAxisDir.Normalized()*9,cube,ObjectGizmoScaleColor(axis),2.2f,true);
+                        if(!showMove&&scaleAxisDir.Length()>15)canvas.DrawLine(center+scaleAxisDir.Normalized()*11,cube,ObjectGizmoScaleColor(axis),2.2f,true);
                         bool active=(_objectGizmoDrag==ObjectGizmoOperation.Scale&&_objectGizmoAxis==axis)||(_objectGizmoHover==ObjectGizmoOperation.Scale&&_objectGizmoHoverAxis==axis);
                         float boxR=active?5.5f:4.5f;
                         canvas.DrawRect(new Rect2(cube-Vector2.One*(boxR+2),Vector2.One*(boxR*2+4)),new Color("15151b"));canvas.DrawRect(new Rect2(cube-Vector2.One*boxR,Vector2.One*(boxR*2)),ObjectGizmoScaleColor(axis));
                         if(!showMove&&scaleAxisDir.Length()>15)canvas.DrawString(ThemeDB.FallbackFont,cube+scaleAxisDir.Normalized()*12+new Vector2(-4,4),"XYZ"[axis].ToString(),fontSize:11,modulate:ObjectGizmoScaleColor(axis));
                     }
                 }
-                canvas.DrawCircle(center,6,new Color("19191f"));
-                canvas.DrawArc(center,6,0,Mathf.Tau,24,multi?new Color("ffdc62"):new Color("eee6fb"),multi?2.0f:1.5f,true);
+                if(showScale&&!showMove)
+                {
+                    bool uniformActive=_objectGizmoDrag==ObjectGizmoOperation.UniformScale||_objectGizmoHover==ObjectGizmoOperation.UniformScale;
+                    var uCol=uniformActive?new Color("ffdc62"):new Color("eee6fb");
+                    canvas.DrawCircle(center,10f,new Color(0.11f,0.11f,0.15f,0.85f));
+                    canvas.DrawArc(center,10f,0,Mathf.Tau,24,uCol,uniformActive?2.4f:1.6f,true);
+                    canvas.DrawRect(new Rect2(center-new Vector2(3.5f,3.5f),new Vector2(7f,7f)),uCol,true);
+                }
+                else
+                {
+                    bool screenActive=_objectGizmoDrag==ObjectGizmoOperation.ScreenMove||_objectGizmoHover==ObjectGizmoOperation.ScreenMove;
+                    canvas.DrawCircle(center,6,new Color("19191f"));
+                    canvas.DrawArc(center,6,0,Mathf.Tau,24,screenActive||multi?new Color("ffdc62"):new Color("eee6fb"),screenActive||multi?2.0f:1.5f,true);
+                }
                 if(multi)
                 {
-                    canvas.DrawArc(center,10,0,Mathf.Tau,24,new Color(1f,0.86f,0.38f,0.55f),1.2f,true);
-                    canvas.DrawCircle(center,2.2f,new Color("ffdc62"));
+                    canvas.DrawArc(center,13,0,Mathf.Tau,24,new Color(1f,0.86f,0.38f,0.55f),1.2f,true);
+                    if(!showScale||showMove)canvas.DrawCircle(center,2.2f,new Color("ffdc62"));
                 }
                 int groupCount=multi?SelectedEntries().Count:1;
                 string name=multi?$"Group ({groupCount} objects)":_selectedCamera?.Name??_selected?.Data.Name??"Object";
@@ -125,16 +185,25 @@ public partial class GoPrevisApp
                 canvas.DrawString(ThemeDB.FallbackFont,new Vector2(12,22),$"{name} · {modeLabel} ({spaceLabel})"+(multi?" · Shared pivot":"")+(_gizmoSnapEnabled?" · Snap":""),fontSize:12,modulate:new Color("e5dcf5"));
                 if(canvas.Size.X>=520f)
                 {
-                    string hint=_viewportShift?"Arrows: move · Cubes: scale · Rings: rotate · Ctrl: snap/uniform"
-                        :_transformTool==TransformToolMode.Move?"Arrows: XYZ · Body: slide on floor · Ctrl: snap · Alt: fine"
-                        :_transformTool==TransformToolMode.Rotate?"Rings: rotate · Ctrl: 15° snap · Alt: fine"
-                        :"Cubes: axis scale · Ctrl: uniform scale · Alt: fine";
+                    string hint=_viewportShift?"Arrows: move · Squares: plane · Cubes: scale · Rings: rotate · Esc: cancel"
+                        :_transformTool==TransformToolMode.Move?"Arrows: XYZ · Squares: XY/XZ/YZ plane · Center: screen · Ctrl: snap · Esc: cancel"
+                        :_transformTool==TransformToolMode.Rotate?"Rings: rotate · Ctrl: 15° snap · Alt: fine · Esc: cancel"
+                        :"Center ring: uniform scale · Cubes: axis scale · Alt: fine · Esc: cancel";
                     canvas.DrawString(ThemeDB.FallbackFont,new Vector2(12,40),hint,fontSize:10,modulate:new Color("b8b2c7"));
                 }
                 if(ObjectGizmoDragging&&!string.IsNullOrEmpty(_objectGizmoReadout))
                     canvas.DrawString(ThemeDB.FallbackFont,center+new Vector2(14,-16),_objectGizmoReadout,fontSize:12,modulate:new Color("ffdc62"));
                 else if(_objectGizmoHover!=ObjectGizmoOperation.None)
-                    canvas.DrawString(ThemeDB.FallbackFont,center+new Vector2(13,-14),_objectGizmoHover==ObjectGizmoOperation.ScreenMove?"Screen Move":_objectGizmoHover+" "+"XYZ"[_objectGizmoHoverAxis],fontSize:11,modulate:new Color("f2dba1"));
+                {
+                    string hoverText=_objectGizmoHover switch
+                    {
+                        ObjectGizmoOperation.ScreenMove=>"Screen Move",
+                        ObjectGizmoOperation.UniformScale=>"Uniform Scale",
+                        ObjectGizmoOperation.PlanarMove=>"Move "+ObjectGizmoPlaneNames[Math.Clamp(_objectGizmoHoverAxis,0,2)],
+                        _=>_objectGizmoHover+" "+"XYZ"[_objectGizmoHoverAxis]
+                    };
+                    canvas.DrawString(ThemeDB.FallbackFont,center+new Vector2(13,-14),hoverText,fontSize:11,modulate:new Color("f2dba1"));
+                }
             }
         }
         else if(multi&&!_poseEditing&&!_drawingPath)
@@ -158,6 +227,7 @@ public partial class GoPrevisApp
             if(canvas.Size.X>=520f)
                 canvas.DrawString(ThemeDB.FallbackFont,new Vector2(12,40),"Drag object to slide group · W Move · E Rotate · R Scale · F Frame group",fontSize:10,modulate:new Color("b8b2c7"));
         }
+        DrawPathWaypointHandles(canvas);
         DrawViewportMarquee(canvas);
         DrawViewportDropOverlay(canvas);
     }
@@ -178,12 +248,19 @@ public partial class GoPrevisApp
         if(ObjectGizmoTarget is not {} target)return(ObjectGizmoOperation.None,0);Vector3 origin=ObjectGizmoPivotWorld();if(!ObjectGizmoProject(origin,out var center))return(ObjectGizmoOperation.None,0);
         float length=ObjectGizmoWorldLength(origin);
         bool showMove=ObjectGizmoShowMove,showRotate=ObjectGizmoShowRotate,showScale=ObjectGizmoShowScale;
+        if(showScale&&!showMove&&point.DistanceTo(center)<12)return(ObjectGizmoOperation.UniformScale,0);
         if(showScale)
         {
             float scaleRatio=showMove?.58f:.82f;
             for(int axis=0;axis<3;axis++)if(ObjectGizmoProject(origin+ObjectGizmoScaleAxis(target,axis)*length*scaleRatio,out var cube)&&new Rect2(cube-Vector2.One*9,Vector2.One*18).HasPoint(point))return(ObjectGizmoOperation.Scale,axis);
         }
         if(showMove&&point.DistanceTo(center)<9)return(ObjectGizmoOperation.ScreenMove,0);
+        if(showMove)
+        {
+            for(int plane=0;plane<3;plane++)
+                if(TryObjectGizmoPlaneQuad(target,origin,length,plane,out var quad)&&PointInQuad2D(point,quad))
+                    return(ObjectGizmoOperation.PlanarMove,plane);
+        }
         if(showMove)
         {
             float nearest=8;int selected=-1;
@@ -213,6 +290,12 @@ public partial class GoPrevisApp
             if(!gizmoActive)return false;var hit=HitObjectGizmo(button.Position);if(hit.Kind==ObjectGizmoOperation.None)return false;
             ReleaseObjectGizmoDrag();_objectGizmoDrag=hit.Kind;_objectGizmoAxis=hit.Axis;_objectGizmoMouse=button.Position;_objectGizmoNode=ObjectGizmoTarget;_objectGizmoFine=button.AltPressed ? .2f : 1;_objectGizmoReadout="";
             SetPlaying(false);return true;
+        }
+        if(input is InputEventMouseButton {ButtonIndex:MouseButton.Right,Pressed:true}&&ObjectGizmoDragging)
+        {
+            CancelActiveTransformDrag();
+            _rmbMoved=true;_rmbPendingMenu=false;
+            return true;
         }
         if(input is InputEventMouseButton {ButtonIndex:MouseButton.Right or MouseButton.Middle,Pressed:true}){ReleaseObjectGizmoDrag();return false;}
         if(input is not InputEventMouseMotion motion)return false;
@@ -253,6 +336,28 @@ public partial class GoPrevisApp
                     else SetSelectedTransformFromGizmo("Scale",ObjectGizmoScaled(_objectGizmoStartLocal.Basis.Scale,_objectGizmoAxis,factor,motion.CtrlPressed));
                 }
             }
+            else if(_objectGizmoDrag==ObjectGizmoOperation.UniformScale)
+            {
+                float pixels=((motion.Position.X-_objectGizmoMouse.X)-(motion.Position.Y-_objectGizmoMouse.Y)*.5f)*_objectGizmoFine;
+                float factor=Math.Clamp(MathF.Exp(pixels/120f),0.05f,100f);
+                if(ObjectGizmoSnapActive(motion.CtrlPressed))factor=Math.Max(.05f,Mathf.Snapped(factor,.05f));
+                _objectGizmoReadout=$"Uniform ×{factor:0.##}";
+                if(groupMode)ApplyMultiGroupScale(Vector3.Right,factor,uniform:true);
+                else SetSelectedTransformFromGizmo("Scale",ObjectGizmoScaled(_objectGizmoStartLocal.Basis.Scale,0,factor,uniform:true));
+            }
+            else if(_objectGizmoDrag==ObjectGizmoOperation.PlanarMove)
+            {
+                if(!_objectGizmoPlaneValid||!ObjectGizmoPlanePoint(motion.Position,_objectGizmoOrigin,_objectGizmoPlaneNormal,out var point))return true;
+                var rawDelta=(point-_objectGizmoPlaneStart)*_objectGizmoFine;
+                float du=rawDelta.Dot(_objectGizmoPlaneU);
+                float dv=rawDelta.Dot(_objectGizmoPlaneV);
+                float snapStep=_gizmoSnapEnabled?.25f:.01f;
+                if(ObjectGizmoSnapActive(motion.CtrlPressed)){du=Mathf.Snapped(du,snapStep);dv=Mathf.Snapped(dv,snapStep);}
+                var delta=_objectGizmoPlaneU*du+_objectGizmoPlaneV*dv;
+                _objectGizmoReadout=$"{ObjectGizmoPlaneNames[Math.Clamp(_objectGizmoAxis,0,2)]} ({(du>=0?"+":"")}{du:0.##}, {(dv>=0?"+":"")}{dv:0.##}) m";
+                if(groupMode)ApplyMultiGroupTranslation(delta);
+                else SetObjectGizmoWorldPosition(_objectGizmoOrigin+delta);
+            }
             else if(_objectGizmoDrag==ObjectGizmoOperation.ScreenMove)
             {
                 if(!_objectGizmoPlaneValid||!ObjectGizmoPlanePoint(motion.Position,_objectGizmoOrigin,_objectGizmoPlaneNormal,out var point))return true;
@@ -285,7 +390,18 @@ public partial class GoPrevisApp
     {
         var target=_objectGizmoNode!;_objectGizmoStartLocal=target.Transform;_objectGizmoStartWorld=target.GlobalTransform;_objectGizmoOrigin=HasMultiObjectSelection&&_multiDragActive?_multiPivotStartWorld:target.GlobalPosition;_objectGizmoLength=ObjectGizmoWorldLength(_objectGizmoOrigin);
         _objectGizmoAxisWorld=_objectGizmoDrag==ObjectGizmoOperation.Scale?ObjectGizmoScaleAxis(target,_objectGizmoAxis):ObjectGizmoActiveAxis(target,_objectGizmoAxis);
-        _objectGizmoPlaneNormal=_editorCamera.GlobalBasis.Z.Normalized();_objectGizmoAxisValid=ObjectGizmoRayAxis(_objectGizmoMouse,_objectGizmoOrigin,_objectGizmoAxisWorld,out _objectGizmoAxisStart);
+        if(_objectGizmoDrag==ObjectGizmoOperation.PlanarMove)
+        {
+            _objectGizmoPlaneNormal=ObjectGizmoActiveAxis(target,_objectGizmoAxis);
+            _objectGizmoPlaneU=ObjectGizmoActiveAxis(target,(_objectGizmoAxis+1)%3);
+            _objectGizmoPlaneV=ObjectGizmoActiveAxis(target,(_objectGizmoAxis+2)%3);
+        }
+        else
+        {
+            _objectGizmoPlaneNormal=_editorCamera.GlobalBasis.Z.Normalized();
+            _objectGizmoPlaneU=Vector3.Right;_objectGizmoPlaneV=Vector3.Up;
+        }
+        _objectGizmoAxisValid=ObjectGizmoRayAxis(_objectGizmoMouse,_objectGizmoOrigin,_objectGizmoAxisWorld,out _objectGizmoAxisStart);
         _objectGizmoPlaneValid=ObjectGizmoPlanePoint(_objectGizmoMouse,_objectGizmoOrigin,_objectGizmoPlaneNormal,out _objectGizmoPlaneStart);
         _objectGizmoRotationValid=ObjectGizmoPlanePoint(_objectGizmoMouse,_objectGizmoOrigin,_objectGizmoAxisWorld,out var start)&&(start-_objectGizmoOrigin).LengthSquared()>.000001f;
         _objectGizmoRotationStart=_objectGizmoRotationValid?(start-_objectGizmoOrigin).Normalized():Vector3.Right;

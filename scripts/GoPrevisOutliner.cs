@@ -19,7 +19,7 @@ public partial class GoPrevisApp
     string _outlinerContextKey = "", _outlinerLastClickedKey = "";
 
     int OutlinerItemCount => _outlinerItems.Count;
-    bool SelectedTargetLocked => (_selected?.Data.Locked == true) || (_selectedCamera?.Locked == true);
+    bool SelectedTargetLocked => (_selected != null && IsEffectivelyLocked(_selected)) || (_selectedCamera?.Locked == true);
 
     Texture2D UiIcon(string kind, Color color, int size = 14)
     {
@@ -223,7 +223,9 @@ public partial class GoPrevisApp
         lockPopup.AddItem("Lock environment / static props", 0);
         lockPopup.AddItem("Unlock all scene items", 1);
         lockPopup.AddSeparator();
-        lockPopup.AddItem("Show all hidden objects", 2);
+        lockPopup.AddItem("Show all hidden objects (Alt+H)", 2);
+        lockPopup.AddItem("Solo / Isolate selected (Shift+H)", 3);
+        lockPopup.AddItem("Exit Solo / Isolate", 4);
         lockPopup.IdPressed += id =>
         {
             if (IsBusy) return;
@@ -232,6 +234,8 @@ public partial class GoPrevisApp
                 case 0: LockEnvironmentObjects(); break;
                 case 1: UnlockAllSceneItems(); break;
                 case 2: ShowAllHiddenObjects(); break;
+                case 3: ToggleIsolateSelected(); break;
+                case 4: ExitIsolateMode(); break;
             }
         };
         section.AddChild(Row(_outlinerHeaderLabel, _outlinerLockMenu));
@@ -341,16 +345,33 @@ public partial class GoPrevisApp
             var item = _outliner.CreateItem(parentItem);
             string label = entry.Data.Name;
             if (!string.IsNullOrEmpty(entry.Data.Parent?.BoneName)) label += $"  [{entry.Data.Parent.BoneName}]";
+            bool effVisible = IsEffectivelyVisible(entry);
+            bool effLocked = IsEffectivelyLocked(entry);
+            bool isSoloTarget = IsSoloActive && _isolatedIds.Contains(entry.Data.Id);
+            if (isSoloTarget) label += "  [SOLO]";
             item.SetText(0, label);
             item.SetMetadata(0, key);
             item.SetIcon(0, OutlinerTypeIcon(entry));
             item.SetTooltipText(0, OutlinerEntryTooltip(entry));
 
-            if (!entry.Data.Visible) item.SetCustomColor(0, new Color("747380"));
-            else if (entry.Data.Locked) item.SetCustomColor(0, new Color("b0a7ac"));
+            if (!effVisible) item.SetCustomColor(0, new Color("747380"));
+            else if (isSoloTarget) item.SetCustomColor(0, new Color("ffdf7a"));
+            else if (effLocked) item.SetCustomColor(0, new Color("b0a7ac"));
 
-            item.AddButton(0, entry.Data.Visible ? UiIcon("eye_on", new Color("8c8b99")) : UiIcon("eye_off", new Color("e0965c")), 0, false, entry.Data.Visible ? "Hide object" : "Show object");
-            item.AddButton(0, entry.Data.Locked ? UiIcon("lock_closed", new Color("ef817d")) : UiIcon("lock_open", new Color("555463")), 1, false, entry.Data.Locked ? "Unlock object" : "Lock object against accidental drag");
+            Texture2D eyeIcon = !entry.Data.Visible ? UiIcon("eye_off", new Color("e0965c"))
+                : !effVisible ? UiIcon("eye_off", new Color("6e6d7a"))
+                : UiIcon("eye_on", new Color("8c8b99"));
+            string eyeTip = !entry.Data.Visible ? "Show object (H)"
+                : !effVisible ? "Hidden by parent or Solo mode"
+                : "Hide object (H)";
+            Texture2D lockIcon = entry.Data.Locked ? UiIcon("lock_closed", new Color("ef817d"))
+                : effLocked ? UiIcon("lock_closed", new Color("8a6a6c"))
+                : UiIcon("lock_open", new Color("555463"));
+            string lockTip = entry.Data.Locked ? "Unlock object"
+                : effLocked ? "Locked by parent"
+                : "Lock object against accidental drag";
+            item.AddButton(0, eyeIcon, 0, false, eyeTip);
+            item.AddButton(0, lockIcon, 1, false, lockTip);
             item.Collapsed = !hasQuery && _outlinerCollapsedIds.Contains(key);
             _outlinerItems[key] = item;
 
@@ -383,7 +404,8 @@ public partial class GoPrevisApp
         if (_outlinerHeaderLabel != null)
         {
             int lockedCount = _entries.Count(e => e.Data.Locked) + _cameras.Count(c => c.Locked);
-            _outlinerHeaderLabel.Text = lockedCount > 0 ? $"SCENE OUTLINER · {_entries.Count + _cameras.Count} ({lockedCount} locked)" : $"SCENE OUTLINER · {_entries.Count + _cameras.Count}";
+            string suffix = IsSoloActive ? " · SOLO" : "";
+            _outlinerHeaderLabel.Text = lockedCount > 0 ? $"SCENE OUTLINER · {_entries.Count + _cameras.Count} ({lockedCount} locked){suffix}" : $"SCENE OUTLINER · {_entries.Count + _cameras.Count}{suffix}";
         }
 
         SyncOutlinerSelection(force: true);
@@ -555,7 +577,9 @@ public partial class GoPrevisApp
         var item = _outliner.GetItemAtPosition(position);
         if (item == null) return;
         _outlinerContextKey = item.GetMetadata(0).AsString();
-        SelectByOutlinerKey(_outlinerContextKey, additive: false);
+        // Keep existing multi-selection when right-clicking an already selected object.
+        if (!(_outlinerContextKey.StartsWith("obj:", StringComparison.Ordinal) && HasMultiObjectSelection && _multiSelectedIds.Contains(_outlinerContextKey[4..])))
+            SelectByOutlinerKey(_outlinerContextKey, additive: false);
         ShowOutlinerContextMenu(_outliner.GetScreenPosition() + position);
     }
 
@@ -572,7 +596,8 @@ public partial class GoPrevisApp
         _outlinerContextMenu.AddSeparator();
         _outlinerContextMenu.AddItem("Lock environment / static props", 103);
         _outlinerContextMenu.AddItem("Unlock all scene items", 104);
-        _outlinerContextMenu.AddItem("Show all hidden objects", 105);
+        _outlinerContextMenu.AddItem("Show all hidden objects (Alt+H)", 105);
+        if (IsSoloActive) _outlinerContextMenu.AddItem("Exit Solo / Isolate (Shift+H)", 107);
         _outlinerContextMenu.Position = (Vector2I)(_outliner.GetScreenPosition() + position);
         _outlinerContextMenu.Popup();
     }
@@ -587,26 +612,32 @@ public partial class GoPrevisApp
             ? _cameras.FirstOrDefault(c => c.Id == _outlinerContextKey[4..]) : null;
         if (entry == null && cam == null) return;
 
+        bool multi = entry != null && HasMultiObjectSelection && _multiSelectedIds.Contains(entry.Data.Id);
+        int multiCount = multi ? SelectedEntries().Count : 1;
+        string groupSuffix = multi ? $" ({multiCount})" : "";
+
         _outlinerContextMenu.AddItem("Frame (F)", 1);
         if (cam != null) _outlinerContextMenu.AddItem(_pilot && cam.Rig == _shot ? "Exit camera view (Numpad 0)" : "Enter camera view (Numpad 0)", 9);
-        _outlinerContextMenu.AddItem("Rename… (F2)", 2);
-        _outlinerContextMenu.AddItem("Duplicate (Ctrl+D)", 3);
+        if (!multi) _outlinerContextMenu.AddItem("Rename… (F2)", 2);
+        _outlinerContextMenu.AddItem("Duplicate" + groupSuffix + " (Ctrl+D)", 3);
         _outlinerContextMenu.AddSeparator();
         if (entry != null)
         {
-            _outlinerContextMenu.AddItem(entry.Data.Visible ? "Hide" : "Show", 4);
-            _outlinerContextMenu.AddItem(entry.Data.Locked ? "Unlock" : "Lock", 5);
+            _outlinerContextMenu.AddItem((entry.Data.Visible ? "Hide" : "Show") + groupSuffix + " (H)", 4);
+            _outlinerContextMenu.AddItem(IsSoloActive && _isolatedIds.Contains(entry.Data.Id) ? "Exit Solo / Isolate (Shift+H)" : "Solo / Isolate" + groupSuffix + " (Shift+H)", 11);
+            _outlinerContextMenu.AddItem((entry.Data.Locked ? "Unlock" : "Lock") + groupSuffix, 5);
             _outlinerContextMenu.AddItem("Place on ground", 6);
-            _outlinerContextMenu.AddItem("Group under Null (Ctrl+G)", 10);
-            if (entry.Data.Parent != null && !string.IsNullOrEmpty(entry.Data.Parent.TargetId))
-                _outlinerContextMenu.AddItem("Detach to World", 7);
+            _outlinerContextMenu.AddItem("Group under Null" + groupSuffix + " (Ctrl+G)", 10);
+            if ((multi && SelectedEntries().Any(e => e.Data.Parent != null && !string.IsNullOrEmpty(e.Data.Parent.TargetId)))
+                || (entry.Data.Parent != null && !string.IsNullOrEmpty(entry.Data.Parent.TargetId)))
+                _outlinerContextMenu.AddItem("Detach to World" + groupSuffix, 7);
         }
         else if (cam != null)
         {
             _outlinerContextMenu.AddItem(cam.Locked ? "Unlock" : "Lock", 5);
         }
         _outlinerContextMenu.AddSeparator();
-        _outlinerContextMenu.AddItem("Delete (Del)", 8);
+        _outlinerContextMenu.AddItem("Delete" + groupSuffix + " (Del)", 8);
 
         _outlinerContextMenu.Position = (Vector2I)screenPos;
         _outlinerContextMenu.Popup();
@@ -626,10 +657,23 @@ public partial class GoPrevisApp
                 else if (_selectedCamera != null) ToggleCameraLocked(_selectedCamera);
                 break;
             case 6: PlaceSelectedOnGround(); break;
-            case 7: if (_selected != null) DetachObjectParent(_selected, keepWorldPose: true); break;
+            case 7:
+                if (HasMultiObjectSelection)
+                {
+                    var attached = SelectedEntries().Where(e => e.Data.Parent != null && !string.IsNullOrEmpty(e.Data.Parent.TargetId)).ToList();
+                    if (attached.Count > 0)
+                    {
+                        PushUndo();
+                        foreach (var e in attached) DetachObjectParent(e, keepWorldPose: true, pushUndo: false);
+                        Status($"Detached {attached.Count} objects to world space.");
+                    }
+                }
+                else if (_selected != null) DetachObjectParent(_selected, keepWorldPose: true);
+                break;
             case 8: DeleteSelected(); break;
             case 9: TogglePilot(); break;
             case 10: GroupSelectedUnderNull(); break;
+            case 11: ToggleIsolateSelected(); break;
             case 100: AddSceneLight("point_light"); break;
             case 101: AddSceneLight("directional_light"); break;
             case 102: AddCameraFromView(false); break;
@@ -637,27 +681,40 @@ public partial class GoPrevisApp
             case 104: UnlockAllSceneItems(); break;
             case 105: ShowAllHiddenObjects(); break;
             case 106: AddNullHelper(); break;
+            case 107: ExitIsolateMode(); break;
         }
     }
 
     void ToggleObjectVisibility(Entry entry)
     {
+        var targets = HasMultiObjectSelection && _multiSelectedIds.Contains(entry.Data.Id)
+            ? SelectedEntries()
+            : new List<Entry> { entry };
+        bool nextVisible = !entry.Data.Visible;
         PushUndo();
-        entry.Data.Visible = !entry.Data.Visible;
-        entry.Node.Visible = entry.Data.Visible && entry.Data.Appearance.Opacity > 1e-6f;
+        foreach (var t in targets) t.Data.Visible = nextVisible;
+        ApplyEffectiveVisibilityToAllEntries();
         RefreshAllObjectLabels();
         RefreshObjects();
         RefreshProjectDirtyState();
-        Status(entry.Data.Name + (entry.Data.Visible ? " shown." : " hidden."));
+        Status(targets.Count > 1
+            ? $"{targets.Count} objects {(nextVisible ? "shown." : "hidden.")}"
+            : entry.Data.Name + (nextVisible ? " shown." : " hidden."));
     }
 
     void ToggleObjectLocked(Entry entry)
     {
+        var targets = HasMultiObjectSelection && _multiSelectedIds.Contains(entry.Data.Id)
+            ? SelectedEntries()
+            : new List<Entry> { entry };
+        bool nextLocked = !entry.Data.Locked;
         PushUndo();
-        entry.Data.Locked = !entry.Data.Locked;
+        foreach (var t in targets) t.Data.Locked = nextLocked;
         RefreshObjects();
         RefreshProjectDirtyState();
-        Status(entry.Data.Name + (entry.Data.Locked ? " locked (protected from viewport drags)." : " unlocked."));
+        Status(targets.Count > 1
+            ? $"{targets.Count} objects {(nextLocked ? "locked." : "unlocked.")}"
+            : entry.Data.Name + (nextLocked ? " locked (protected from viewport drags)." : " unlocked."));
     }
 
     void ToggleCameraLocked(CameraEntry camera)
@@ -711,13 +768,29 @@ public partial class GoPrevisApp
     void ShowAllHiddenObjects()
     {
         var hidden = _entries.Where(e => !e.Data.Visible).ToList();
-        if (hidden.Count == 0) { Status("All scene objects are already visible."); return; }
+        bool wasSolo = IsSoloActive;
+        if (hidden.Count == 0 && !wasSolo) { Status("All scene objects are already visible."); return; }
         PushUndo();
-        foreach (var e in hidden) { e.Data.Visible = true; e.Node.Visible = e.Data.Appearance.Opacity > 1e-6f; }
+        _isolatedIds.Clear();
+        foreach (var e in hidden) e.Data.Visible = true;
+        ApplyEffectiveVisibilityToAllEntries();
         RefreshAllObjectLabels();
         RefreshObjects();
         RefreshProjectDirtyState();
-        Status($"Shown {hidden.Count} hidden object{(hidden.Count == 1 ? "" : "s")}.");
+        Status(wasSolo && hidden.Count == 0
+            ? "Exited Solo mode — all objects visible."
+            : $"Shown {hidden.Count} hidden object{(hidden.Count == 1 ? "" : "s")}" + (wasSolo ? " and exited Solo mode." : "."));
+    }
+
+    void ReorderEntriesRelativeTo(IReadOnlyList<Entry> moved, Entry anchor, bool insertAfter)
+    {
+        if (moved.Count == 0 || moved.Contains(anchor)) return;
+        var movedSet = moved.Select(e => e.Data.Id).ToHashSet(StringComparer.Ordinal);
+        var orderedMoved = _entries.Where(e => movedSet.Contains(e.Data.Id)).ToList();
+        _entries.RemoveAll(e => movedSet.Contains(e.Data.Id));
+        int idx = _entries.IndexOf(anchor);
+        if (idx < 0) _entries.AddRange(orderedMoved);
+        else _entries.InsertRange(insertAfter ? idx + 1 : idx, orderedMoved);
     }
 
     void OpenRenameSelectedDialog()
@@ -760,16 +833,92 @@ public partial class GoPrevisApp
     partial class SceneOutlinerTree : Tree
     {
         public GoPrevisApp App = null!;
+        readonly List<string> _prePressMultiIds = new();
+        Vector2 _lastValidDropPos;
+        bool _hasLastValidDropPos;
+        internal string LastDropDiag = "";
+
+        Vector2 ResolveLocalDropPos(Vector2 atPosition)
+        {
+            bool Valid(Vector2 p) => p.IsFinite() && p.X >= -4f && p.X <= Size.X + 4f && p.Y >= -4f && p.Y <= Size.Y + 4f;
+            if (Valid(atPosition)) return atPosition;
+            if (_hasLastValidDropPos && Valid(_lastValidDropPos)) return _lastValidDropPos;
+            var mouseLocal = GetLocalMousePosition();
+            if (Valid(mouseLocal)) return mouseLocal;
+            return atPosition;
+        }
+
+        public override void _Input(InputEvent input)
+        {
+            if (input is InputEventMouse mouse)
+            {
+                var local = GetGlobalTransformWithCanvas().AffineInverse() * mouse.Position;
+                if (local.IsFinite() && local.X >= -4f && local.X <= Size.X + 4f && local.Y >= -4f && local.Y <= Size.Y + 4f)
+                {
+                    _lastValidDropPos = local;
+                    _hasLastValidDropPos = true;
+                }
+            }
+        }
 
         public override void _GuiInput(InputEvent input)
         {
+            if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left } mb)
+            {
+                if (mb.Pressed && !mb.CtrlPressed && !mb.ShiftPressed)
+                {
+                    _prePressMultiIds.Clear();
+                    var hitItem = GetItemAtPosition(mb.Position);
+                    if (hitItem != null && hitItem.GetMetadata(0).AsString() is string k && k.StartsWith("obj:", StringComparison.Ordinal))
+                    {
+                        string hitId = k[4..];
+                        if (App.HasMultiObjectSelection && App._multiSelectedIds.Contains(hitId))
+                        {
+                            foreach (var sel in App.SelectedEntries())
+                                if (!App.HasSelectedAncestor(sel)) _prePressMultiIds.Add(sel.Data.Id);
+                        }
+                    }
+                }
+                else if (!mb.Pressed && !GetViewport().GuiIsDragging())
+                {
+                    _prePressMultiIds.Clear();
+                }
+            }
             if (input is InputEventKey { Pressed: true, Echo: false } key)
             {
                 if (key.Keycode == Key.Space && !key.CtrlPressed && !key.AltPressed) { App.SetPlaying(!App._playing); AcceptEvent(); return; }
                 if (key.Keycode == Key.Delete) { App.DeleteSelected(); AcceptEvent(); return; }
                 if (key.Keycode == Key.F2) { App.OpenRenameSelectedDialog(); AcceptEvent(); return; }
                 if (key.Keycode == Key.F && !key.CtrlPressed && !key.AltPressed) { App.FrameSelected(); AcceptEvent(); return; }
+                if (key.Keycode == Key.G && key.CtrlPressed && !key.ShiftPressed && !key.AltPressed && App._selected != null) { App.GroupSelectedUnderNull(); AcceptEvent(); return; }
+                if (key.Keycode == Key.H && !key.CtrlPressed && !key.MetaPressed)
+                {
+                    if (key.ShiftPressed && !key.AltPressed) { App.ToggleIsolateSelected(); AcceptEvent(); return; }
+                    if (key.AltPressed && !key.ShiftPressed) { App.ShowAllHiddenObjects(); AcceptEvent(); return; }
+                    if (!key.ShiftPressed && !key.AltPressed && App._selected != null) { App.ToggleObjectVisibility(App._selected); AcceptEvent(); return; }
+                }
             }
+        }
+
+        List<string> CollectDraggedIds(Variant data)
+        {
+            var ids = new List<string>();
+            if (data.VariantType != Variant.Type.Dictionary) return ids;
+            var dict = data.AsGodotDictionary();
+            if (dict.ContainsKey("goprevis_outliner_ids"))
+            {
+                foreach (var item in dict["goprevis_outliner_ids"].AsGodotArray())
+                {
+                    string s = item.AsString();
+                    if (!string.IsNullOrEmpty(s) && !ids.Contains(s)) ids.Add(s);
+                }
+            }
+            if (ids.Count == 0 && dict.ContainsKey("goprevis_outliner_id"))
+            {
+                string single = dict["goprevis_outliner_id"].AsString();
+                if (!string.IsNullOrEmpty(single)) ids.Add(single);
+            }
+            return ids;
         }
 
         public override Variant _GetDragData(Vector2 atPosition)
@@ -781,52 +930,152 @@ public partial class GoPrevisApp
             string id = key[4..];
             var entry = App._entries.FirstOrDefault(e => e.Data.Id == id);
             if (entry == null) return default;
-            SetDragPreview(new Label { Text = "↳ " + entry.Data.Name });
-            return new Godot.Collections.Dictionary { { "goprevis_outliner_id", id } };
+
+            var draggedIds = new Godot.Collections.Array();
+            if (_prePressMultiIds.Count > 1 && _prePressMultiIds.Contains(id))
+            {
+                foreach (string mid in _prePressMultiIds) draggedIds.Add(mid);
+            }
+            else if (App.HasMultiObjectSelection && App._multiSelectedIds.Contains(id))
+            {
+                foreach (var sel in App.SelectedEntries())
+                {
+                    if (App.HasSelectedAncestor(sel)) continue;
+                    draggedIds.Add(sel.Data.Id);
+                }
+            }
+            if (draggedIds.Count == 0) draggedIds.Add(id);
+
+            string previewText = draggedIds.Count > 1 ? $"↳ {draggedIds.Count} objects" : "↳ " + entry.Data.Name;
+            var pill = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
+            var style = new StyleBoxFlat { BgColor = new Color("282633"), BorderColor = new Color("8c72d8") };
+            style.SetBorderWidthAll(1); style.SetCornerRadiusAll(5); style.SetContentMarginAll(4);
+            pill.AddThemeStyleboxOverride("panel", style);
+            var lbl = new Label { Text = previewText, MouseFilter = MouseFilterEnum.Ignore };
+            lbl.AddThemeFontSizeOverride("font_size", 11);
+            pill.AddChild(lbl);
+            SetDragPreview(pill);
+            LastDropDiag = $"getDrag(pos={atPosition},id={id},cnt={draggedIds.Count},pre={_prePressMultiIds.Count})";
+            return new Godot.Collections.Dictionary
+            {
+                { "goprevis_outliner_id", id },
+                { "goprevis_outliner_ids", draggedIds }
+            };
+        }
+
+        int ResolveDropSection(TreeItem? item, Vector2 atPosition)
+        {
+            if (item == null) return -100;
+            var rect = GetItemAreaRect(item);
+            if (rect.Size.Y > 1f)
+            {
+                float rel = (atPosition.Y + GetScroll().Y - rect.Position.Y) / rect.Size.Y;
+                if (rel < 0.22f) return -1;
+                if (rel > 0.78f) return 1;
+                return 0;
+            }
+            int godotSec = GetDropSectionAtPosition(atPosition);
+            return godotSec is -1 or 0 or 1 ? godotSec : 0;
         }
 
         public override bool _CanDropData(Vector2 atPosition, Variant data)
         {
-            if (data.VariantType != Variant.Type.Dictionary) return false;
-            var dict = data.AsGodotDictionary();
-            if (!dict.ContainsKey("goprevis_outliner_id")) return false;
-            string draggedId = dict["goprevis_outliner_id"].AsString();
-            var targetItem = GetItemAtPosition(atPosition);
+            var draggedIds = CollectDraggedIds(data);
+            if (draggedIds.Count == 0) return false;
+            var pos = ResolveLocalDropPos(atPosition);
+            if (pos.IsFinite() && pos.X >= -4f && pos.X <= Size.X + 4f && pos.Y >= -4f && pos.Y <= Size.Y + 4f)
+            {
+                _lastValidDropPos = pos;
+                _hasLastValidDropPos = true;
+            }
+            var targetItem = GetItemAtPosition(pos);
             if (targetItem == null) return true; // Drop onto empty space => detach to World
             string targetKey = targetItem.GetMetadata(0).AsString();
             if (!targetKey.StartsWith("obj:", StringComparison.Ordinal)) return true; // Drop near camera section => detach
             string targetId = targetKey[4..];
-            return targetId != draggedId && !App.WouldCreateParentCycle(draggedId, targetId);
+            int section = ResolveDropSection(targetItem, pos);
+            if (section == 0)
+                return draggedIds.Any(id => id != targetId && !App.WouldCreateParentCycle(id, targetId));
+            // Dropping between siblings (section -1 or 1): target's parent (or World) becomes the new parent.
+            var targetEntry = App._entries.FirstOrDefault(e => e.Data.Id == targetId);
+            string? siblingParent = targetEntry?.Data.Parent?.TargetId;
+            if (string.IsNullOrEmpty(siblingParent)) return true;
+            return draggedIds.Any(id => id != siblingParent && !App.WouldCreateParentCycle(id, siblingParent));
         }
 
         public override void _DropData(Vector2 atPosition, Variant data)
         {
-            if (data.VariantType != Variant.Type.Dictionary) return;
-            var dict = data.AsGodotDictionary();
-            if (!dict.ContainsKey("goprevis_outliner_id")) return;
-            string draggedId = dict["goprevis_outliner_id"].AsString();
-            var dragged = App._entries.FirstOrDefault(e => e.Data.Id == draggedId);
-            if (dragged == null) return;
-            var targetItem = GetItemAtPosition(atPosition);
-            int section = targetItem != null ? GetDropSectionAtPosition(atPosition) : -100;
-            if (targetItem != null && section == 0)
+            _prePressMultiIds.Clear();
+            var draggedIds = CollectDraggedIds(data);
+            if (draggedIds.Count == 0) return;
+            var draggedEntries = draggedIds
+                .Select(id => App._entries.FirstOrDefault(e => e.Data.Id == id))
+                .Where(e => e != null)
+                .Cast<Entry>()
+                .ToList();
+            if (draggedEntries.Count == 0) return;
+
+            var pos = ResolveLocalDropPos(atPosition);
+            _hasLastValidDropPos = false;
+            var targetItem = GetItemAtPosition(pos);
+            int section = ResolveDropSection(targetItem, pos);
+            LastDropDiag += $" -> drop(raw={atPosition},pos={pos},drag={draggedEntries.Count},target={targetItem?.GetMetadata(0).AsString() ?? "<null>"},sec={section})";
+            if (targetItem != null)
             {
                 string targetKey = targetItem.GetMetadata(0).AsString();
                 if (targetKey.StartsWith("obj:", StringComparison.Ordinal))
                 {
                     string targetId = targetKey[4..];
-                    if (targetId != draggedId && !App.WouldCreateParentCycle(draggedId, targetId))
+                    var targetEntry = App._entries.FirstOrDefault(e => e.Data.Id == targetId);
+                    if (section == 0 && targetEntry != null)
                     {
-                        App.AttachObjectParent(dragged, targetId, "", keepWorldPose: true);
-                        App.Select(dragged);
-                        return;
+                        var valid = draggedEntries.Where(e => e.Data.Id != targetId && !App.WouldCreateParentCycle(e.Data.Id, targetId)).ToList();
+                        if (valid.Count > 0)
+                        {
+                            App.PushUndo();
+                            foreach (var e in valid) App.AttachObjectParent(e, targetId, "", keepWorldPose: true, pushUndo: false);
+                            App.SelectEntries(valid, valid.Count > 1 ? $"Attached {valid.Count} objects to {targetEntry.Data.Name}." : null);
+                            return;
+                        }
+                    }
+                    else if ((section == -1 || section == 1) && targetEntry != null)
+                    {
+                        string? newParentId = targetEntry.Data.Parent?.TargetId;
+                        var valid = draggedEntries
+                            .Where(e => e.Data.Id != targetId && (string.IsNullOrEmpty(newParentId) || (e.Data.Id != newParentId && !App.WouldCreateParentCycle(e.Data.Id, newParentId))))
+                            .ToList();
+                        if (valid.Count > 0)
+                        {
+                            App.PushUndo();
+                            foreach (var e in valid)
+                            {
+                                string? curParent = e.Data.Parent?.TargetId;
+                                if (string.IsNullOrEmpty(newParentId))
+                                {
+                                    if (!string.IsNullOrEmpty(curParent)) App.DetachObjectParent(e, keepWorldPose: true, pushUndo: false);
+                                }
+                                else if (curParent != newParentId)
+                                {
+                                    App.AttachObjectParent(e, newParentId, "", keepWorldPose: true, pushUndo: false);
+                                }
+                            }
+                            App.ReorderEntriesRelativeTo(valid, targetEntry, insertAfter: section == 1);
+                            App.RefreshObjects();
+                            App.RefreshTimelineSize();
+                            App.RefreshProjectDirtyState();
+                            App.SelectEntries(valid, valid.Count > 1 ? $"Reordered {valid.Count} objects." : $"Moved {valid[0].Data.Name}.");
+                            return;
+                        }
                     }
                 }
             }
-            if (dragged.Data.Parent != null)
+
+            var attached = draggedEntries.Where(e => e.Data.Parent != null).ToList();
+            if (attached.Count > 0)
             {
-                App.DetachObjectParent(dragged, keepWorldPose: true);
-                App.Select(dragged);
+                App.PushUndo();
+                foreach (var e in attached) App.DetachObjectParent(e, keepWorldPose: true, pushUndo: false);
+                App.SelectEntries(attached, attached.Count > 1 ? $"Detached {attached.Count} objects to world space." : null);
             }
         }
     }

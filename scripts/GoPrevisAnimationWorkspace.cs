@@ -18,6 +18,7 @@ public partial class GoPrevisApp
     Button? _animationFit, _animationExpandButton, _animationKeyButton;
     HBoxContainer? _animationToolbarMain, _animationToolbarSecondary;
     Control? _animationToolbarSpacer, _animationKeyControls;
+    Button? _animationBreakTangentsButton;
     SpinBox? _animationSelectedTime, _animationSelectedValue, _animationSelectedSpeed;
     Label? _animationSelectedKeyInfo;
     bool _refreshingAnimationKeyFields;
@@ -76,8 +77,8 @@ public partial class GoPrevisApp
         var key=Button("◇ Key",()=>KeyAnimationChannels(ActiveAnimationChannels));_animationKeyButton=key;key.TooltipText="Key selected properties at the playhead (K). Each XYZ axis is an independent channel.";toolbar.AddChild(key);
         _animationGraphKind=new OptionButton();_animationGraphKind.AddItem("Value graph");_animationGraphKind.AddItem("Speed graph");_animationGraphKind.ItemSelected+=i=>{if(_animationGraph!=null){_animationGraph.SpeedMode=i==1;_animationGraph.FitValues();}};toolbar.AddChild(_animationGraphKind);
         _animationPreset=new OptionButton{TooltipText="Apply interpolation to selected keys"};_animationPreset.AddItem("Interpolation…");
-        foreach(string preset in new[]{"Linear","Bezier","Hold","Ease in/out","Stop","Auto","Flat"})_animationPreset.AddItem(preset);
-        _animationPreset.ItemSelected+=i=>{if(i<=0)return;string preset=_animationPreset.GetItemText((int)i);if(_animationWorkspaceMode=="Graph")_animationGraph?.SetPreset(preset);else _animationDope?.ApplySelectedPreset(preset);_animationPreset.Select(0);};toolbar.AddChild(_animationPreset);
+        foreach(string preset in new[]{"Linear","Bezier","Hold","Ease in/out","Ease in","Ease out","Stop","Auto","Flat"})_animationPreset.AddItem(preset);
+        _animationPreset.ItemSelected+=i=>{if(i<=0)return;string preset=_animationPreset.GetItemText((int)i);ApplyActiveAnimationPreset(preset);_animationPreset.Select(0);};toolbar.AddChild(_animationPreset);
         var fitMenu=new MenuButton{Text="Fit ⌄",TooltipText="Fit shot time, selected keys, or graph vertical scale",FocusMode=FocusModeEnum.None};
         fitMenu.AddThemeFontSizeOverride("font_size",11);
         fitMenu.AddThemeStyleboxOverride("normal",CompactStyle(new Color("222228"),6,4));
@@ -110,34 +111,74 @@ public partial class GoPrevisApp
         timelinePane.AddChild(workspace);SetAnimationWorkspaceMode("Dope sheet");
     }
 
+    void ApplyActiveAnimationPreset(string preset)
+    {
+        if(_animationWorkspaceMode=="Graph")_animationGraph?.SetPreset(preset);
+        else _animationDope?.ApplySelectedPreset(preset);
+        RefreshAnimationKeyFields();
+    }
+
     Control BuildAnimationKeyControls()
     {
-        _animationSelectedKeyInfo=Text("Select a graph key",10,true);_animationSelectedKeyInfo.CustomMinimumSize=new Vector2(150,0);_animationSelectedKeyInfo.ClipText=true;
-        _animationSelectedTime=Spin(0,MaxSceneDuration,1.0/Math.Max(1,_fps),0);_animationSelectedTime.CustomMinimumSize=new Vector2(88,0);
-        _animationSelectedValue=Spin(-1e9,1e9,.001,0);_animationSelectedValue.CustomMinimumSize=new Vector2(98,0);
-        _animationSelectedSpeed=Spin(-1e9,1e9,.001,0);_animationSelectedSpeed.CustomMinimumSize=new Vector2(98,0);
+        _animationSelectedKeyInfo=Text("Select a key",10,true);_animationSelectedKeyInfo.CustomMinimumSize=new Vector2(118,0);_animationSelectedKeyInfo.ClipText=true;
+        _animationSelectedTime=Spin(0,MaxSceneDuration,1.0/Math.Max(1,_fps),0);_animationSelectedTime.CustomMinimumSize=new Vector2(78,0);
+        _animationSelectedValue=Spin(-1e9,1e9,.001,0);_animationSelectedValue.CustomMinimumSize=new Vector2(86,0);
+        _animationSelectedSpeed=Spin(-1e9,1e9,.001,0);_animationSelectedSpeed.CustomMinimumSize=new Vector2(82,0);
         _animationSelectedTime.TooltipText="Time of the first selected key. Changing it retimes the selection while preserving spacing.";
         _animationSelectedValue.TooltipText="Value at the selected key. Changing it adjusts the selected value keys.";
         _animationSelectedSpeed.TooltipText="Signed rate at the selected key in parameter units per second. Editing it shapes the neighbouring curve tangents.";
-        _animationSelectedTime.ValueChanged+=v=>{if(!_refreshingAnimationKeyFields)_animationGraph?.SetSelectedTime(v);};
-        _animationSelectedValue.ValueChanged+=v=>{if(!_refreshingAnimationKeyFields)_animationGraph?.SetSelectedValue(v);};
-        _animationSelectedSpeed.ValueChanged+=v=>{if(!_refreshingAnimationKeyFields)_animationGraph?.SetSelectedSpeed(v);};
-        var row=Row(_animationSelectedKeyInfo,Text("Time",10,true),_animationSelectedTime,Text("s",10,true),Text("Value",10,true),_animationSelectedValue,Text("Speed",10,true),_animationSelectedSpeed,Text("units/s",10,true),Space());row.AddThemeConstantOverride("separation",5);
+        _animationSelectedTime.ValueChanged+=v=>{if(_refreshingAnimationKeyFields)return;if(_animationWorkspaceMode=="Graph")_animationGraph?.SetSelectedTime(v);else _animationDope?.SetSelectedTime(v);};
+        _animationSelectedValue.ValueChanged+=v=>{if(_refreshingAnimationKeyFields)return;if(_animationWorkspaceMode=="Graph")_animationGraph?.SetSelectedValue(v);else _animationDope?.SetSelectedValue(v);};
+        _animationSelectedSpeed.ValueChanged+=v=>{if(!_refreshingAnimationKeyFields&&_animationWorkspaceMode=="Graph")_animationGraph?.SetSelectedSpeed(v);};
+
+        var tinyStyle=CompactStyle(new Color("262630"),5,2);
+        var tinyHover=CompactStyle(new Color("363544"),5,2);
+        Button PresetBtn(string label,string preset,string tip)
+        {
+            var b=Button(label,()=>ApplyActiveAnimationPreset(preset));
+            b.TooltipText=tip;b.AddThemeFontSizeOverride("font_size",10);
+            b.AddThemeStyleboxOverride("normal",tinyStyle);b.AddThemeStyleboxOverride("hover",tinyHover);
+            return b;
+        }
+        _animationBreakTangentsButton=Button("Brk",()=>_animationGraph?.ToggleBrokenTangents());
+        _animationBreakTangentsButton.TooltipText="Break or unify Bezier tangent handles on selected graph keys";
+        _animationBreakTangentsButton.AddThemeFontSizeOverride("font_size",10);
+        _animationBreakTangentsButton.AddThemeStyleboxOverride("normal",tinyStyle);
+        _animationBreakTangentsButton.AddThemeStyleboxOverride("hover",tinyHover);
+
+        var row=Row(
+            _animationSelectedKeyInfo,
+            Text("T",10,true),_animationSelectedTime,Text("s",10,true),
+            Text("Val",10,true),_animationSelectedValue,
+            Text("Spd",10,true),_animationSelectedSpeed,
+            PresetBtn("Lin","Linear","Linear interpolation"),
+            PresetBtn("Auto","Auto","Auto smooth Bezier tangent"),
+            PresetBtn("Ease","Ease in/out","Easy Ease In/Out (F9)"),
+            PresetBtn("In","Ease in","Ease In — slow start (Shift+F9)"),
+            PresetBtn("Out","Ease out","Ease Out — slow stop (Ctrl+Shift+F9)"),
+            PresetBtn("Hold","Hold","Hold / stepped keyframe"),
+            _animationBreakTangentsButton,
+            Space());
+        row.AddThemeConstantOverride("separation",4);
         return CompactPanel(row,5,1);
     }
     void RefreshAnimationKeyFields()
     {
         if(_animationGraph==null||_animationSelectedTime==null||_animationSelectedValue==null||_animationSelectedSpeed==null||_animationSelectedKeyInfo==null)return;
-        int count=_animationGraph.SelectedKeyCount;_animationSelectedKeyInfo.Text=count==0?"Select a graph key":count==1?"Selected key":count+" selected keys";
-        if(_animationKeyControls!=null)_animationKeyControls.Visible=_animationWorkspaceMode=="Graph"&&count>0;
+        bool inGraph=_animationWorkspaceMode=="Graph";
+        int count=inGraph?_animationGraph.SelectedKeyCount:(_animationDope?.SelectedKeyCount??0);
+        _animationSelectedKeyInfo.Text=count==0?"Select a key":count==1?"1 selected key":count+" selected keys";
+        if(_animationKeyControls!=null)_animationKeyControls.Visible=_animationWorkspaceMode!="Clips"&&count>0;
+        if(_animationBreakTangentsButton!=null)_animationBreakTangentsButton.Visible=inGraph;
         _refreshingAnimationKeyFields=true;
         try
         {
             _animationSelectedTime.Step=1.0/Math.Max(1,_fps);_animationSelectedTime.MaxValue=_duration;
-            _animationSelectedTime.Editable=_animationSelectedValue.Editable=_animationSelectedSpeed.Editable=count>0;
-            _animationSelectedTime.Value=_animationGraph.SelectedTime??0;
-            _animationSelectedValue.Value=_animationGraph.SelectedValue??0;
-            _animationSelectedSpeed.Value=_animationGraph.SelectedSpeed??0;
+            _animationSelectedTime.Editable=_animationSelectedValue.Editable=count>0;
+            _animationSelectedSpeed.Editable=inGraph&&count>0;
+            _animationSelectedTime.Value=inGraph?(_animationGraph.SelectedTime??0):(_animationDope?.SelectedTime??0);
+            _animationSelectedValue.Value=inGraph?(_animationGraph.SelectedValue??0):(_animationDope?.SelectedValue??0);
+            _animationSelectedSpeed.Value=inGraph?(_animationGraph.SelectedSpeed??0):0;
         }
         finally{_refreshingAnimationKeyFields=false;}
     }
@@ -168,7 +209,7 @@ public partial class GoPrevisApp
         if(_animationLegacyPanel!=null)_animationLegacyPanel.Visible=mode=="Clips";
         if(_animationDopePanel!=null)_animationDopePanel.Visible=mode=="Dope sheet";
         if(_animationGraphPanel!=null)_animationGraphPanel.Visible=mode=="Graph";
-        if(_animationKeyControls!=null)_animationKeyControls.Visible=mode=="Graph"&&(_animationGraph?.SelectedKeyCount??0)>0;
+        if(_animationKeyControls!=null)_animationKeyControls.Visible=mode!="Clips"&&((mode=="Graph"?_animationGraph?.SelectedKeyCount:_animationDope?.SelectedKeyCount)??0)>0;
         if(_animationGraphKind!=null)_animationGraphKind.Visible=mode=="Graph";
         foreach(var control in new Control?[]{_animationSearch,_animationAnimatedOnly,_animationSelectedOnly,_animationPinnedOnly,_animationExpandButton,_animationKeyButton})if(control!=null)control.Visible=mode!="Clips";
         if(_animationPreset!=null)_animationPreset.Visible=mode!="Clips";
@@ -324,6 +365,25 @@ public partial class GoPrevisApp
         StopHistoryPlayback();PushUndo();foreach(var binding in channels)PropertyCurveRuntime.Upsert(binding.EnsureCurve(),_time,binding.Read());AnimationWorkspaceChanged();
         Status("Keyed "+channels.Count+" independent parameter(s) at "+_time.ToString("0.###",CultureInfo.InvariantCulture)+" s.");
     }
+    void ToggleKeyAnimationChannel(AnimationChannelBinding binding)
+    {
+        double tol=.5/Math.Max(1,_fps);
+        var curve=binding.Curve();
+        bool keyedNow=curve!=null&&curve.Keys.Any(k=>Math.Abs(k.Time-_time)<=tol);
+        StopHistoryPlayback();PushUndo();
+        if(keyedNow)
+        {
+            PropertyCurveRuntime.RemoveAtTime(binding.EnsureCurve(),_time,tol);
+            AnimationWorkspaceChanged();
+            Status($"Removed key on {binding.TargetName} · {binding.Group} / {binding.Label} at {_time:0.###} s.");
+        }
+        else
+        {
+            PropertyCurveRuntime.Upsert(binding.EnsureCurve(),_time,binding.Read());
+            AnimationWorkspaceChanged();
+            Status($"Keyed {binding.TargetName} · {binding.Group} / {binding.Label} at {_time:0.###} s.");
+        }
+    }
 
     internal bool HandleAnimationWorkspaceShortcut(InputEventKey key)
     {
@@ -331,6 +391,13 @@ public partial class GoPrevisApp
         var focus=GetViewport().GuiGetFocusOwner();bool inside=focus!=null&&(_animationWorkspace==focus||_animationWorkspace.IsAncestorOf(focus));
         if(!inside||focus is LineEdit or TextEdit)return false;
         if(!key.CtrlPressed&&!key.AltPressed&&!key.MetaPressed&&key.Keycode==Key.K){KeyAnimationChannels(ActiveAnimationChannels);return true;}
+        if(key.Keycode==Key.F9)
+        {
+            string preset=key.ShiftPressed&&key.CtrlPressed?"Ease out":key.ShiftPressed?"Ease in":"Ease in/out";
+            ApplyActiveAnimationPreset(preset);
+            Status($"Applied {preset} ({(preset=="Ease in/out"?"F9":preset=="Ease in"?"Shift+F9":"Ctrl+Shift+F9")}).");
+            return true;
+        }
         if(key.Keycode==Key.Delete)
         {
             if(_animationWorkspaceMode=="Graph")
@@ -345,6 +412,12 @@ public partial class GoPrevisApp
             {
                 if(_animationWorkspaceMode=="Graph"&&_animationGraph?.SelectedKeyCount>0)_animationGraph.CopySelectedKeys();
                 else _animationDope?.CopySelection();
+                return true;
+            }
+            if(key.Keycode==Key.X)
+            {
+                if(_animationWorkspaceMode=="Graph"&&_animationGraph?.SelectedKeyCount>0)_animationGraph.CutSelectedKeys();
+                else _animationDope?.CutSelection();
                 return true;
             }
             if(key.Keycode==Key.V)
@@ -380,6 +453,8 @@ public partial class GoPrevisApp
         readonly HashSet<(string Channel,string Key)> _keys=new();
         readonly Dictionary<string,ScalarAnimationCurve> _dragOriginal=new(StringComparer.Ordinal);
         Vector2 _dragFrom,_marqueeTo,_panLast;bool _dragging,_mutation,_marquee,_scrubbing,_panning;
+        int _scaleDrag; // -1 = left handle, +1 = right handle, 0 = normal move
+        double _scaleMinT,_scaleMaxT,_scaleAnchorT,_scaleDraggedEdgeT,_scaleReadout=1;
         HashSet<(string Channel,string Key)> _marqueeBase=new();
         PopupMenu? _menu;double _menuTime;
         readonly Dictionary<string,PrecisionSpinBox> _valueEditors=new(StringComparer.Ordinal);
@@ -412,6 +487,49 @@ public partial class GoPrevisApp
         internal SpinBox? ValueEditor(string identity)=>_valueEditors.GetValueOrDefault(identity);
         internal SpinBox? GetInlineValueEditor(string identity)=>ValueEditor(identity);
         internal int SelectedKeyCount=>SelectedKeys().Count;
+        internal double? SelectedTime=>SelectedKeys().FirstOrDefault().Key?.Time;
+        internal double? SelectedValue=>SelectedKeys().FirstOrDefault().Key?.Value;
+        internal void SetSelectedTime(double time)
+        {
+            var keys=SelectedKeys();if(keys.Count==0||!double.IsFinite(time))return;
+            var all=App._animationRows.Where(r=>!r.IsGroup).SelectMany(RowKeys).Select(k=>new KeyGroupPoint(k.Channel.Identity,k.Key.Id,k.Key.Time)).ToArray();
+            double delta=GroupKeyRetiming.ResolveDelta(keys.Select(k=>new KeyGroupPoint(k.Channel.Identity,k.Key.Id,k.Key.Time)),all,time-keys[0].Key.Time,App._duration,App._fps);
+            if(Math.Abs(delta)<1e-9)return;
+            App.StopHistoryPlayback();App.PushUndo();
+            foreach(var item in keys){var curve=item.Channel.EnsureCurve();var k=curve.Keys.FirstOrDefault(x=>x.Id==item.Key.Id);if(k!=null){k.Time+=delta;curve.Keys.Sort((a,b)=>a.Time.CompareTo(b.Time));}}
+            App.AnimationWorkspaceChanged();QueueRedraw();
+        }
+        internal void SetSelectedValue(double value)
+        {
+            var keys=SelectedKeys();if(keys.Count==0||!double.IsFinite(value))return;
+            App.StopHistoryPlayback();App.PushUndo();
+            foreach(var item in keys){var curve=item.Channel.EnsureCurve();var k=curve.Keys.FirstOrDefault(x=>x.Id==item.Key.Id);if(k!=null)k.Value=ClampBindingValue(item.Channel,value);}
+            App.AnimationWorkspaceChanged();QueueRedraw();
+        }
+        bool TrySelectedSpan(out double minT,out double maxT)
+        {
+            minT=double.PositiveInfinity;maxT=double.NegativeInfinity;
+            var keys=SelectedKeys();
+            if(keys.Count<2)return false;
+            foreach(var item in keys){if(item.Key.Time<minT)minT=item.Key.Time;if(item.Key.Time>maxT)maxT=item.Key.Time;}
+            return double.IsFinite(minT)&&double.IsFinite(maxT)&&maxT-minT>1e-4;
+        }
+        double SnapScrubTime(float pointerX,bool shiftHeld)
+        {
+            double raw=Time(pointerX);
+            if(shiftHeld)
+            {
+                double bestTime=double.NaN;float bestPx=12f;
+                foreach(var row in App._animationRows.Where(r=>!r.IsGroup))
+                    foreach(var k in RowKeys(row))
+                    {
+                        float d=Math.Abs(X(k.Key.Time)-pointerX);
+                        if(d<bestPx){bestPx=d;bestTime=k.Key.Time;}
+                    }
+                if(!double.IsNaN(bestTime))return Math.Clamp(bestTime,0,App._duration);
+            }
+            return Snap(raw);
+        }
         internal Rect2 GroupRowRect(string targetId,int depth=0)
         {int i=App._animationRows.FindIndex(row=>row.TargetId==targetId&&row.IsGroup&&row.Depth==depth);return i<0?new():new Rect2(0,Top+i*RowHeight,Size.X,RowHeight);}
         internal Rect2 ValueRect(string identity)
@@ -575,6 +693,26 @@ public partial class GoPrevisApp
             {
                 int ticks=TrackWidth>900?10:6;
                 for(int i=0;i<=ticks;i++){float x=Left+TrackWidth*i/ticks;DrawLine(new(x,header+Top),new(x,height),new Color("35333e"));DrawString(font,new(Math.Min(x,Size.X-60),header+16),TimelineTimeText.Label(_viewStart+(End-_viewStart)*i/ticks,End-_viewStart),fontSize:10,modulate:App._muted);}
+                if(TrySelectedSpan(out double spanMin,out double spanMax))
+                {
+                    float x0=Math.Clamp(X(spanMin),Left,Left+TrackWidth);
+                    float x1=Math.Clamp(X(spanMax),Left,Left+TrackWidth);
+                    var gold=_scaleDrag!=0?new Color("ffdc62"):new Color(0.94f,0.78f,0.49f,0.85f);
+                    DrawRect(new Rect2(x0,header+Top-5,Math.Max(2,x1-x0),4),new Color(gold.R,gold.G,gold.B,0.32f),true);
+                    DrawLine(new(x0,header+Top-3),new(x1,header+Top-3),gold,1.8f);
+                    DrawRect(new Rect2(x0-4,header+Top-7,8,8),_scaleDrag==-1?new Color("ffdc62"):new Color("1e1d26"),true);
+                    DrawRect(new Rect2(x0-4,header+Top-7,8,8),gold,false,1.3f);
+                    DrawRect(new Rect2(x1-4,header+Top-7,8,8),_scaleDrag==1?new Color("ffdc62"):new Color("1e1d26"),true);
+                    DrawRect(new Rect2(x1-4,header+Top-7,8,8),gold,false,1.3f);
+                    if(_scaleDrag!=0)
+                    {
+                        string badge=$"Retime ×{_scaleReadout:0.##}";
+                        var bp=new Vector2(Math.Clamp((x0+x1)*.5f-36,Left+4,Size.X-92),header+Top+3);
+                        DrawRect(new Rect2(bp,new Vector2(84,18)),new Color(0.10f,0.11f,0.15f,0.94f),true);
+                        DrawRect(new Rect2(bp,new Vector2(84,18)),new Color("ffdc62"),false,1f);
+                        DrawString(font,bp+new Vector2(6,13),badge,fontSize:10,modulate:new Color("ffdc62"));
+                    }
+                }
                 float head=X(App._time);if(head>=Left&&head<=Left+TrackWidth){DrawLine(new(head,header),new(head,height),new Color("e9dcff"),1.5f);DrawColoredPolygon(new[]{new Vector2(head-4,header+Top-7),new Vector2(head+4,header+Top-7),new Vector2(head,header+Top)},new Color("e9dcff"));}
             }
             if(_marquee&&_dragFrom.DistanceTo(_marqueeTo)>3){var r=new Rect2(_dragFrom.Min(_marqueeTo),(_marqueeTo-_dragFrom).Abs());DrawRect(r,new Color(.7f,.6f,.94f,.13f));DrawRect(r,App._accent,false);}
@@ -586,9 +724,9 @@ public partial class GoPrevisApp
             var keys=RowKeys(row).Where(k=>Math.Abs(X(k.Key.Time)-x)<8).OrderBy(k=>Math.Abs(X(k.Key.Time)-x)).ToArray();
             return keys.Length==0?new():keys.Where(k=>At(k.Key.Time,keys[0].Key.Time)).ToList();
         }
-        void BeginSelectedDrag(Vector2 at)
+        void BeginSelectedDrag(Vector2 at,int scaleHandle=0,double anchorT=0,double draggedEdgeT=0,double minT=0,double maxT=0)
         {
-            _dragging=true;_mutation=false;_dragFrom=at;_dragOriginal.Clear();
+            _dragging=true;_mutation=false;_dragFrom=at;_scaleDrag=scaleHandle;_scaleAnchorT=anchorT;_scaleDraggedEdgeT=draggedEdgeT;_scaleMinT=minT;_scaleMaxT=maxT;_scaleReadout=1;_dragOriginal.Clear();
             foreach(string id in _keys.Select(k=>k.Channel).Distinct())if(App._animationChannelMap.TryGetValue(id,out var c)&&c.Curve() is {} curve)_dragOriginal[id]=PropertyCurveRuntime.Copy(curve);
         }
         public override void _GuiInput(InputEvent input)
@@ -605,7 +743,18 @@ public partial class GoPrevisApp
             if(!HierarchyOnly&&(b.ButtonIndex==MouseButton.Middle||b.ButtonIndex==MouseButton.Left&&App.AnimationNavigationSpaceHeld))
             {_panning=true;_panLast=b.Position;App.MarkAnimationNavigationPan();GrabFocus();AcceptEvent();return;}
             if(b.ButtonIndex is not(MouseButton.Left or MouseButton.Right))return;
-            GrabFocus();int index=RowAt(b.Position);if(b.Position.Y<HeaderOffset+Top){if(!HierarchyOnly&&b.Position.X>=Left){_scrubbing=true;App.StopHistoryPlayback();App.SetTime(Snap(Time(b.Position.X)));AcceptEvent();}return;}
+            GrabFocus();int index=RowAt(b.Position);
+            if(!HierarchyOnly&&b.ButtonIndex==MouseButton.Left&&b.Position.X>=Left&&TrySelectedSpan(out double spMin,out double spMax))
+            {
+                float handleY=HeaderOffset+Top-3;
+                if(Math.Abs(b.Position.Y-handleY)<=9f)
+                {
+                    float x0=X(spMin),x1=X(spMax);
+                    if(Math.Abs(b.Position.X-x0)<=9f){BeginSelectedDrag(b.Position,-1,spMax,spMin,spMin,spMax);QueueRedraw();AcceptEvent();return;}
+                    if(Math.Abs(b.Position.X-x1)<=9f){BeginSelectedDrag(b.Position,1,spMin,spMax,spMin,spMax);QueueRedraw();AcceptEvent();return;}
+                }
+            }
+            if(b.Position.Y<HeaderOffset+Top){if(!HierarchyOnly&&b.Position.X>=Left){_scrubbing=true;App.StopHistoryPlayback();App.SetTime(SnapScrubTime(b.Position.X,b.ShiftPressed));AcceptEvent();}return;}
             if(index>=App._animationRows.Count)return;var row=App._animationRows[index];bool add=b.CtrlPressed||b.ShiftPressed;
             if(b.Position.X<Left||HierarchyOnly)
             {
@@ -616,18 +765,24 @@ public partial class GoPrevisApp
                 {
                     var c=Channels(row).First();if(!App._animationPinnedChannels.Add(c.Identity))App._animationPinnedChannels.Remove(c.Identity);App.ExpandAnimationChannel(c);App._animationStructureHash=0;App.RefreshAnimationWorkspace();
                 }
-                else if(!row.IsGroup&&b.Position.X>=Left-43)App.KeyAnimationChannels(Channels(row).ToList());
+                else if(!row.IsGroup&&b.Position.X>=Left-43)App.ToggleKeyAnimationChannel(Channels(row).First());
                 else{_keys.Clear();App.SelectAnimationChannels(row,add);}
-                QueueRedraw();AcceptEvent();return;
+                App.RefreshAnimationKeyFields();QueueRedraw();AcceptEvent();return;
             }
             var hit=HitKeys(row,b.Position.X);
             if(b.ButtonIndex==MouseButton.Right)
             {
                 if(hit.Count>0&&!hit.Any(k=>_keys.Contains((k.Channel.Identity,k.Key.Id)))){_keys.Clear();foreach(var k in hit)_keys.Add((k.Channel.Identity,k.Key.Id));}
-                App.SelectAnimationChannels(row,add);ShowMenu(b.Position);AcceptEvent();return;
+                App.SelectAnimationChannels(row,add);ShowMenu(b.Position);App.RefreshAnimationKeyFields();AcceptEvent();return;
             }
             if(hit.Count>0)
             {
+                if(b.DoubleClick&&!add&&!b.AltPressed)
+                {
+                    _keys.Clear();foreach(var k in hit)_keys.Add((k.Channel.Identity,k.Key.Id));
+                    App.StopHistoryPlayback();App.SetTime(hit[0].Key.Time);
+                    App.RefreshAnimationKeyFields();QueueRedraw();AcceptEvent();return;
+                }
                 bool selected=hit.Any(k=>_keys.Contains((k.Channel.Identity,k.Key.Id)));
                 bool allSelected=hit.All(k=>_keys.Contains((k.Channel.Identity,k.Key.Id)));
                 if(b.CtrlPressed&&allSelected){foreach(var k in hit)_keys.Remove((k.Channel.Identity,k.Key.Id));}
@@ -637,12 +792,19 @@ public partial class GoPrevisApp
                     // An existing selection is a group: pressing one of its keys must
                     // not replace it, including a collapsed summary with mixed keys.
                     if(add||!selected)foreach(var k in hit){_keys.Add((k.Channel.Identity,k.Key.Id));App._animationSelectedChannels.Add(k.Channel.Identity);}
-                    App.RefreshAnimationWorkspace();BeginSelectedDrag(b.Position);
+                    App.RefreshAnimationWorkspace();
+                    if(b.AltPressed&&TrySelectedSpan(out double altMin,out double altMax))
+                    {
+                        double hitT=hit[0].Key.Time;
+                        bool nearLeft=Math.Abs(hitT-altMin)<Math.Abs(hitT-altMax);
+                        BeginSelectedDrag(b.Position,nearLeft?-1:1,nearLeft?altMax:altMin,nearLeft?altMin:altMax,altMin,altMax);
+                    }
+                    else BeginSelectedDrag(b.Position);
                 }
             }
             else if(b.DoubleClick){App.SetTime(Snap(Time(b.Position.X)));App.KeyAnimationChannels(Channels(row).ToList());}
             else{_marquee=true;_dragFrom=_marqueeTo=b.Position;_marqueeBase=add?new(_keys):new();_keys.Clear();_keys.UnionWith(_marqueeBase);}
-            QueueRedraw();AcceptEvent();
+            App.RefreshAnimationKeyFields();QueueRedraw();AcceptEvent();
         }
         public override void _Input(InputEvent input)
         {
@@ -652,16 +814,46 @@ public partial class GoPrevisApp
                 if(input is InputEventMouseButton{Pressed:false,ButtonIndex:MouseButton.Left or MouseButton.Middle}){_panning=false;GetViewport().SetInputAsHandled();return;}
             }
             if(!_dragging&&!_marquee&&!_scrubbing)return;
-            if(input is InputEventMouseButton{ButtonIndex:MouseButton.Left,Pressed:false}){_dragging=_marquee=_scrubbing=false;_dragOriginal.Clear();QueueRedraw();return;}
+            if(input is InputEventMouseButton{ButtonIndex:MouseButton.Left,Pressed:false}){_dragging=_marquee=_scrubbing=false;_scaleDrag=0;_dragOriginal.Clear();App.RefreshAnimationKeyFields();QueueRedraw();return;}
             if(input is not InputEventMouseMotion motion)return;var at=GetGlobalTransformWithCanvas().AffineInverse()*motion.Position;
-            if(_scrubbing){App.SetTime(Snap(Time(at.X)));GetViewport().SetInputAsHandled();return;}
+            if(_scrubbing){App.SetTime(SnapScrubTime(at.X,motion.ShiftPressed));GetViewport().SetInputAsHandled();return;}
             if(_marquee)
             {
                 _marqueeTo=at;_keys.Clear();_keys.UnionWith(_marqueeBase);var rect=new Rect2(_dragFrom.Min(at),(at-_dragFrom).Abs());
                 for(int i=0;i<App._animationRows.Count;i++)foreach(var item in RowKeys(App._animationRows[i]))if(rect.HasPoint(new Vector2(X(item.Key.Time),Top+i*RowHeight+12)))_keys.Add((item.Channel.Identity,item.Key.Id));
-                foreach(var item in _keys)App._animationSelectedChannels.Add(item.Channel);App.RefreshAnimationWorkspace();QueueRedraw();GetViewport().SetInputAsHandled();return;
+                foreach(var item in _keys)App._animationSelectedChannels.Add(item.Channel);App.RefreshAnimationWorkspace();App.RefreshAnimationKeyFields();QueueRedraw();GetViewport().SetInputAsHandled();return;
             }
             if(!_mutation&&Math.Abs(at.X-_dragFrom.X)<3)return;
+            if(_scaleDrag!=0)
+            {
+                double startDist=_scaleDraggedEdgeT-_scaleAnchorT;
+                if(Math.Abs(startDist)<1e-6)return;
+                double deltaT=(at.X-_dragFrom.X)/TrackWidth*(End-_viewStart);
+                double sT=Math.Clamp((startDist+deltaT)/startDist,0.05,50.0);
+                // Keep scaled keys within [0, Duration]
+                foreach(var pair in _dragOriginal)
+                    foreach(var orig in pair.Value.Keys.Where(k=>_keys.Contains((pair.Key,k.Id))))
+                    {
+                        double rel=orig.Time-_scaleAnchorT;
+                        if(rel>1e-9&&_scaleAnchorT+rel*sT>App._duration)sT=Math.Min(sT,Math.Max(0.05,(App._duration-_scaleAnchorT)/rel));
+                        if(rel<-1e-9&&_scaleAnchorT+rel*sT<0)sT=Math.Min(sT,Math.Max(0.05,-_scaleAnchorT/rel));
+                    }
+                if(!_mutation&&Math.Abs(sT-1.0)<1e-4)return;
+                if(!_mutation){App.StopHistoryPlayback();App.PushUndo();_mutation=true;}
+                _scaleReadout=sT;
+                foreach(var pair in _dragOriginal)
+                {
+                    if(!App._animationChannelMap.TryGetValue(pair.Key,out var binding))continue;
+                    var curve=binding.EnsureCurve();curve.Keys.Clear();curve.Keys.AddRange(PropertyCurveRuntime.Copy(pair.Value).Keys);
+                    foreach(var k in curve.Keys.Where(k=>_keys.Contains((pair.Key,k.Id))))
+                    {
+                        k.Time=Snap(Math.Clamp(_scaleAnchorT+(k.Time-_scaleAnchorT)*sT,0,App._duration));
+                        if(k.Interpolation=="Bezier"&&Math.Abs(sT)>1e-6){k.InSlope/=sT;k.OutSlope/=sT;}
+                    }
+                    curve.Keys.Sort((a,b)=>a.Time.CompareTo(b.Time));
+                }
+                App.AnimationWorkspaceChanged();QueueRedraw();GetViewport().SetInputAsHandled();return;
+            }
             var originals=_dragOriginal.SelectMany(pair=>pair.Value.Keys.Where(k=>_keys.Contains((pair.Key,k.Id))).Select(k=>new KeyGroupPoint(pair.Key,k.Id,k.Time))).ToArray();if(originals.Length==0)return;
             var all=_dragOriginal.SelectMany(pair=>pair.Value.Keys.Select(k=>new KeyGroupPoint(pair.Key,k.Id,k.Time))).ToArray();
             double desiredDelta=(at.X-_dragFrom.X)/TrackWidth*(End-_viewStart);
@@ -709,6 +901,13 @@ public partial class GoPrevisApp
             var keys=SelectedKeys();if(keys.Count==0)return;_clipboard.Clear();double first=keys.Min(k=>k.Key.Time);
             foreach(var item in keys)_clipboard.Add(new(item.Channel.Identity,item.Channel.Path,item.Key.Time-first,CloneKey(item.Key)));
             App.Status($"Copied {keys.Count} animation key(s).");
+        }
+        public void CutSelection()
+        {
+            var keys=SelectedKeys();if(keys.Count==0)return;
+            CopySelection();
+            DeleteSelection();
+            App.Status($"Cut {keys.Count} animation key(s).");
         }
         public void PasteSelection()
         {
@@ -769,9 +968,10 @@ public partial class GoPrevisApp
         }
         void ShowMenu(Vector2 at)
         {
+            string[] presets={"Linear","Bezier","Hold","Ease in/out","Ease in","Ease out","Stop","Auto","Flat"};
             _menuTime=HierarchyOnly?App._time:Snap(Time(at.X));
-            if(_menu==null){_menu=new PopupMenu();AddChild(_menu);_menu.IdPressed+=id=>{if(id==0){App.SetTime(_menuTime);App.KeyAnimationChannels(App.ActiveAnimationChannels);}else if(id==1)DeleteSelection();else if(id==2)CopySelection();else if(id==3)PasteSelection();else if(id>=10)ApplySelectedPreset(new[]{"Linear","Bezier","Hold","Ease in/out","Stop","Auto","Flat"}[id-10]);};}
-            _menu.Clear();_menu.AddItem("Add key at this time",0);_menu.AddItem("Delete selected animation",1);_menu.AddItem("Copy keys",2);_menu.AddItem("Paste keys at playhead",3);_menu.AddSeparator();int n=10;foreach(string preset in new[]{"Linear","Bezier","Hold","Ease in/out","Stop","Auto","Flat"})_menu.AddItem(preset,n++);
+            if(_menu==null){_menu=new PopupMenu();AddChild(_menu);_menu.IdPressed+=id=>{if(id==0){App.SetTime(_menuTime);App.KeyAnimationChannels(App.ActiveAnimationChannels);}else if(id==1)DeleteSelection();else if(id==2)CopySelection();else if(id==3)PasteSelection();else if(id==4)CutSelection();else if(id>=10)ApplySelectedPreset(presets[id-10]);};}
+            _menu.Clear();_menu.AddItem("Add key at this time",0);_menu.AddItem("Delete selected animation",1);_menu.AddItem("Cut keys (Ctrl+X)",4);_menu.AddItem("Copy keys (Ctrl+C)",2);_menu.AddItem("Paste keys at playhead (Ctrl+V)",3);_menu.AddSeparator();int n=10;foreach(string preset in presets)_menu.AddItem(preset,n++);
             _menu.Position=(Vector2I)(GetViewport().GuiEmbedSubwindows?GetGlobalTransformWithCanvas()*at:GetScreenTransform()*at);_menu.Popup();
         }
     }

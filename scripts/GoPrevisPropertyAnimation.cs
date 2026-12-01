@@ -49,8 +49,14 @@ public partial class GoPrevisApp
     }
     void KeyAnimationBinding(AnimationChannelBinding binding)
     {
-        if(_exportBusy||_aiBusy)return;PushUndo();PropertyCurveRuntime.Upsert(binding.EnsureCurve(),_time,binding.Read());
-        SetTime(_time);RefreshAnimatedProperties();Status(binding.TargetName+" · "+binding.Group+" / "+binding.Label+" keyed.");
+        if(_exportBusy||_aiBusy)return;
+        double tol=.5/Math.Max(1,_fps);
+        bool keyedNow=binding.Curve()?.Keys.Any(k=>Math.Abs(k.Time-_time)<=tol)==true;
+        PushUndo();
+        if(keyedNow)PropertyCurveRuntime.RemoveAtTime(binding.EnsureCurve(),_time,tol);
+        else PropertyCurveRuntime.Upsert(binding.EnsureCurve(),_time,binding.Read());
+        SetTime(_time);RefreshAnimatedProperties();
+        Status(binding.TargetName+" · "+binding.Group+" / "+binding.Label+(keyedNow?" key removed.":" keyed."));
     }
     IEnumerable<AnimationChannelBinding> BindVector(string id,string name,string group,string prefix,PropertyAnimationData data,
         Func<float[]> read,Action<float[]> write,string unit="",double min=-10000,double max=10000,bool color=false)

@@ -40,8 +40,14 @@ public partial class GoPrevisApp
     OptionButton _pathKeyChoice=null!;
     SpinBox _pathKeyTime=null!;
     int _selectedPathPoint;
+    int _draggingPathPoint=-1,_hoverPathPoint=-1;
+    bool _pathDragGestureStarted,_pathInsertHover;
+    Vector2 _pathDragStartMouse,_pathInsertScreenPos;
+    Vector3 _pathDragStartWorld,_pathInsertWorldPos;
+    int _pathInsertSegment=-1;
     string _inspectorSection="Object";
     Button _drawPathButton=null!;
+    Button? _pathInsertPointButton,_pathDeletePointButton;
     string _selectedClipId="";
     bool _drawingPath;
     Entry? _pathEntry;
@@ -124,7 +130,10 @@ public partial class GoPrevisApp
         _facePath=new CheckButton{Text="Face travel direction"};_facePath.Toggled+=v=>EditPath(p=>p.OrientToPath=v);_inspector.AddChild(_facePath);
         _inspector.AddChild(Text("PATH KEYFRAMES",12,true));_pathKeyChoice=new OptionButton{FitToLongestItem=false,ClipText=true};_pathKeyChoice.ItemSelected+=i=>{if(!_refreshing&&_selected!=null)SelectPathKey(_selected,(int)i);};_inspector.AddChild(_pathKeyChoice);
         _pathKeyTime=Spin(0,MaxSceneDuration,1.0/_fps,0);Field("Arrival time (s)",_pathKeyTime);_pathKeyTime.ValueChanged+=v=>{if(!_refreshing&&_selected!=null)SetPathKeyTime(_selected,_selectedPathPoint,v,true);};
-        _inspector.AddChild(Text("Drag the diamond keys on the Path track to change arrival times.",11,true));
+        _pathInsertPointButton=Button("+ Insert point",InsertPathWaypointAfterSelected);_pathInsertPointButton.TooltipText="Insert a midpoint waypoint after the selected point (or Alt+Click any path segment in 3D).";
+        _pathDeletePointButton=Button("Remove point",DeleteSelectedPathWaypoint);_pathDeletePointButton.TooltipText="Delete the selected waypoint from the path (keeps at least 2 points).";
+        _inspector.AddChild(Row(_pathInsertPointButton,_pathDeletePointButton));
+        _inspector.AddChild(Text("3D viewport: drag waypoint circles to move (Shift = height, Ctrl = snap) · Alt+Click segment to insert.",10,true));
         ShowInspectorSection("Object");
     }
     void ShowInspectorSection(string section)
@@ -151,6 +160,8 @@ public partial class GoPrevisApp
         var path=entry?.Data.Path;_pathInfo.Text=path?.Points.Count>0?$"{path.Points.Count} points · {ActorPathRuntime.Length(path):0.00} m\nPath controls travel; transform keys add manual corrections.":"No path drawn. Click Draw path, place ground points, then Finish.";
         _usePath.ButtonPressed=path?.Enabled??false;_facePath.ButtonPressed=path?.OrientToPath??true;_pathStart.Value=path?.Start??0;_pathDuration.Value=path?.Duration??_duration;
         _pathKeyChoice.Clear();if(path!=null){var times=ActorPathRuntime.PointTimes(path);_selectedPathPoint=Math.Clamp(_selectedPathPoint,0,Math.Max(0,path.Points.Count-1));for(int i=0;i<times.Length;i++)_pathKeyChoice.AddItem($"Point {i+1} · {path.Start+times[i]:0.##} s");if(times.Length>0){_pathKeyChoice.Select(_selectedPathPoint);_pathKeyTime.Value=path.Start+times[_selectedPathPoint];}}_pathKeyTime.Editable=path?.Points.Count>1;
+        if(_pathInsertPointButton!=null)_pathInsertPointButton.Disabled=entry==null||path?.Points.Count<2;
+        if(_pathDeletePointButton!=null)_pathDeletePointButton.Disabled=entry==null||path?.Points.Count<=2;
         _usePath.Disabled=entry==null||path?.Points.Count<2;_drawPathButton.ButtonPressed=_drawingPath;
         _refreshing=old;
         ShowInspectorSection(_inspectorSection);
@@ -198,7 +209,226 @@ public partial class GoPrevisApp
         _pathEntry=null;_pathBackup=null;RefreshTimelineSize();SetTime(_time);ShowInspectorSection("Path");RefreshSequenceInspector();
     }
     void CancelDrawingPath(){if(!_drawingPath)return;if(_pathEntry!=null)_pathEntry.Data.Path=_pathBackup??new();_drawingPath=false;_drawPathButton.ButtonPressed=false;_pathEntry=null;_pathBackup=null;SetTime(_time);RefreshSequenceInspector();Status("Path drawing cancelled.");}
-    void ClearSelectedPath(){if(_selected==null)return;PushUndo();_selected.Data.Path=new ActorPathData{Duration=_duration};SetTime(_time);RefreshSequenceInspector();}
+    void ClearSelectedPath(){if(_selected==null)return;ReleasePathWaypointDrag();PushUndo();_selected.Data.Path=new ActorPathData{Duration=_duration};SetTime(_time);RefreshSequenceInspector();}
+
+    bool PathWaypointsEditable=>!_drawingPath&&!_poseEditing&&_selected!=null&&!IsEffectivelyLocked(_selected)&&_selected.Data.Path.Points.Count>=2;
+    bool PathWaypointDragging=>_draggingPathPoint>=0;
+
+    void InsertPathWaypoint(Entry entry,int afterIndex,Vector3 worldPos,bool pushUndo=true)
+    {
+        var path=entry.Data.Path;
+        if(path.Points.Count<2)return;
+        int idx=Math.Clamp(afterIndex,0,path.Points.Count-2);
+        if(pushUndo)PushUndo();
+        var times=ActorPathRuntime.PointTimes(path).ToList();
+        double midTime=(times[idx]+times[idx+1])*.5;
+        path.Points.Insert(idx+1,Array3(worldPos));
+        times.Insert(idx+1,midTime);
+        path.PointTimes=times;
+        _selectedPathPoint=idx+1;
+        SetTime(_time);DrawPaths();RefreshTimelineSize();RefreshSequenceInspector();
+        Status($"Inserted path waypoint {idx+2} ({path.Points.Count} points total).");
+    }
+
+    internal void InsertPathWaypointAfterSelected()
+    {
+        if(_selected==null||_selected.Data.Path.Points.Count<2)return;
+        var path=_selected.Data.Path;
+        int idx=Math.Clamp(_selectedPathPoint,0,path.Points.Count-2);
+        var a=Vector(path.Points[idx]);
+        var b=Vector(path.Points[idx+1]);
+        InsertPathWaypoint(_selected,idx,(a+b)*.5f,pushUndo:true);
+    }
+
+    void DeletePathWaypoint(Entry entry,int index,bool pushUndo=true)
+    {
+        var path=entry.Data.Path;
+        if(path.Points.Count<=2){Status("A path needs at least 2 points — click Clear to remove the path.");return;}
+        if(index<0||index>=path.Points.Count)return;
+        if(pushUndo)PushUndo();
+        var times=ActorPathRuntime.PointTimes(path).ToList();
+        path.Points.RemoveAt(index);
+        if(index<times.Count)times.RemoveAt(index);
+        if(times.Count>=2)
+        {
+            times[0]=0;
+            path.Duration=Math.Max(1.0/Math.Max(1,_fps),times[^1]);
+            path.PointTimes=times;
+        }
+        _selectedPathPoint=Math.Clamp(index,0,path.Points.Count-1);
+        SetTime(_time);DrawPaths();RefreshTimelineSize();RefreshSequenceInspector();
+        Status($"Removed path waypoint ({path.Points.Count} points remaining).");
+    }
+
+    internal void DeleteSelectedPathWaypoint()
+    {
+        if(_selected==null)return;
+        DeletePathWaypoint(_selected,_selectedPathPoint,pushUndo:true);
+    }
+
+    void ReleasePathWaypointDrag()
+    {
+        _draggingPathPoint=-1;
+        _pathDragGestureStarted=false;
+    }
+
+    internal bool CancelPathWaypointDrag()
+    {
+        if(!PathWaypointDragging)return false;
+        bool hadGesture=_pathDragGestureStarted;
+        int idx=_draggingPathPoint;
+        var orig=_pathDragStartWorld;
+        ReleasePathWaypointDrag();
+        if(hadGesture&&_selected!=null&&idx>=0&&idx<_selected.Data.Path.Points.Count)
+        {
+            _selected.Data.Path.Points[idx]=Array3(orig);
+            _documentStore.DiscardLastUndo();
+            SetTime(_time);DrawPaths();RefreshSequenceInspector();
+        }
+        Status("Path waypoint edit cancelled.");
+        return true;
+    }
+
+    int HitPathWaypoint(Vector2 screenPoint)
+    {
+        if(!PathWaypointsEditable||_selected==null)return -1;
+        var pts=_selected.Data.Path.Points;
+        int best=-1;float bestDist=13f;
+        for(int i=0;i<pts.Count;i++)
+        {
+            if(!ObjectGizmoProject(Vector(pts[i])+Vector3.Up*.04f,out var p))continue;
+            float d=p.DistanceTo(screenPoint);
+            if(d<bestDist){bestDist=d;best=i;}
+        }
+        return best;
+    }
+
+    bool TryHitPathSegment(Vector2 screenPoint,out int segmentIndex,out Vector3 worldPoint,out Vector2 projectedPoint)
+    {
+        segmentIndex=-1;worldPoint=Vector3.Zero;projectedPoint=Vector2.Zero;
+        if(!PathWaypointsEditable||_selected==null)return false;
+        var pts=_selected.Data.Path.Points;
+        float bestDist=12f;
+        for(int i=0;i<pts.Count-1;i++)
+        {
+            var aW=Vector(pts[i]);var bW=Vector(pts[i+1]);
+            if(!ObjectGizmoProject(aW+Vector3.Up*.04f,out var a2)||!ObjectGizmoProject(bW+Vector3.Up*.04f,out var b2))continue;
+            var seg=b2-a2;float lenSq=seg.LengthSquared();if(lenSq<4f)continue;
+            float t=Math.Clamp((screenPoint-a2).Dot(seg)/lenSq,0.05f,0.95f);
+            var closest2=a2+seg*t;
+            float d=closest2.DistanceTo(screenPoint);
+            if(d<bestDist)
+            {
+                bestDist=d;segmentIndex=i;
+                worldPoint=aW.Lerp(bW,t);
+                projectedPoint=closest2;
+            }
+        }
+        return segmentIndex>=0;
+    }
+
+    bool HandlePathWaypointInput(InputEvent input)
+    {
+        if(!PathWaypointsEditable){ReleasePathWaypointDrag();_hoverPathPoint=-1;_pathInsertHover=false;return false;}
+        if(input is InputEventMouseButton{ButtonIndex:MouseButton.Right,Pressed:true}&&PathWaypointDragging)
+        {
+            CancelPathWaypointDrag();
+            _rmbMoved=true;_rmbPendingMenu=false;
+            return true;
+        }
+        if(input is InputEventMouseButton{ButtonIndex:MouseButton.Left} button)
+        {
+            if(!button.Pressed)
+            {
+                if(PathWaypointDragging){ReleasePathWaypointDrag();return true;}
+                return false;
+            }
+            int hitIdx=HitPathWaypoint(button.Position);
+            if(hitIdx>=0)
+            {
+                _selectedPathPoint=hitIdx;
+                _draggingPathPoint=hitIdx;
+                _pathDragGestureStarted=false;
+                _pathDragStartMouse=button.Position;
+                _pathDragStartWorld=Vector(_selected!.Data.Path.Points[hitIdx]);
+                SetPlaying(false);
+                RefreshSequenceInspector();
+                _objectGizmoOverlay?.QueueRedraw();
+                return true;
+            }
+            if(button.AltPressed&&TryHitPathSegment(button.Position,out int segIdx,out var insertWorld,out _))
+            {
+                InsertPathWaypoint(_selected!,segIdx,insertWorld,pushUndo:true);
+                _objectGizmoOverlay?.QueueRedraw();
+                return true;
+            }
+            return false;
+        }
+        if(input is not InputEventMouseMotion motion)return false;
+        if(!PathWaypointDragging)
+        {
+            _hoverPathPoint=HitPathWaypoint(motion.Position);
+            _pathInsertHover=_hoverPathPoint<0&&motion.AltPressed&&TryHitPathSegment(motion.Position,out _pathInsertSegment,out _pathInsertWorldPos,out _pathInsertScreenPos);
+            return false;
+        }
+        if(_selected==null||_draggingPathPoint<0||_draggingPathPoint>=_selected.Data.Path.Points.Count){ReleasePathWaypointDrag();return true;}
+        if(!_pathDragGestureStarted)
+        {
+            if(motion.Position.DistanceTo(_pathDragStartMouse)<2.5f)return true;
+            PushUndo();_pathDragGestureStarted=true;
+        }
+        Vector3 nextPos=_pathDragStartWorld;
+        if(motion.ShiftPressed)
+        {
+            // Shift+drag adjusts waypoint height cleanly along world Y
+            float dy=-(motion.Position.Y-_pathDragStartMouse.Y)*0.02f;
+            if(motion.CtrlPressed||_gizmoSnapEnabled)dy=Mathf.Snapped(dy,.25f);
+            nextPos.Y=_pathDragStartWorld.Y+dy;
+        }
+        else if(ObjectGizmoPlanePoint(motion.Position,_pathDragStartWorld,Vector3.Up,out var planePt))
+        {
+            nextPos=new Vector3(planePt.X,_pathDragStartWorld.Y,planePt.Z);
+            if(ObjectGizmoSnapActive(motion.CtrlPressed))
+            {
+                float step=_gizmoSnapEnabled?.25f:.1f;
+                nextPos.X=Mathf.Snapped(nextPos.X,step);
+                nextPos.Z=Mathf.Snapped(nextPos.Z,step);
+            }
+        }
+        _selected.Data.Path.Points[_draggingPathPoint]=Array3(nextPos);
+        SetTime(_time);DrawPaths();RefreshSequenceInspector();
+        Status($"Path point {_draggingPathPoint+1}: ({nextPos.X:0.##}, {nextPos.Y:0.##}, {nextPos.Z:0.##}) m · Shift: height · Esc: cancel");
+        return true;
+    }
+
+    void DrawPathWaypointHandles(Control canvas)
+    {
+        if(!PathWaypointsEditable||_selected==null)return;
+        var pts=_selected.Data.Path.Points;
+        var font=ThemeDB.FallbackFont;
+        for(int i=0;i<pts.Count;i++)
+        {
+            if(!ObjectGizmoProject(Vector(pts[i])+Vector3.Up*.04f,out var p))continue;
+            bool dragging=i==_draggingPathPoint;
+            bool selected=i==_selectedPathPoint;
+            bool hovered=i==_hoverPathPoint;
+            float r=dragging?9f:selected||hovered?7.5f:6f;
+            var fill=dragging?new Color("ffdc62"):selected?new Color("d9b8ff"):hovered?Colors.White:new Color("8f7cd4");
+            canvas.DrawCircle(p,r+2f,new Color(0.09f,0.09f,0.12f,0.92f));
+            canvas.DrawCircle(p,r,fill);
+            string num=(i+1).ToString();
+            canvas.DrawString(font,p+new Vector2(num.Length>1?-6f:-3.2f,3.5f),num,fontSize:10,modulate:new Color("13121a"));
+        }
+        if(_pathInsertHover)
+        {
+            var p=_pathInsertScreenPos;
+            canvas.DrawCircle(p,7f,new Color(0.11f,0.11f,0.16f,0.92f));
+            canvas.DrawArc(p,7f,0,Mathf.Tau,20,new Color("ffdc62"),1.6f,true);
+            canvas.DrawLine(p+new Vector2(-3.5f,0),p+new Vector2(3.5f,0),new Color("ffdc62"),1.5f);
+            canvas.DrawLine(p+new Vector2(0,-3.5f),p+new Vector2(0,3.5f),new Color("ffdc62"),1.5f);
+            canvas.DrawString(font,p+new Vector2(10,-6),"+ Insert point",fontSize:10,modulate:new Color("ffdc62"));
+        }
+    }
     bool HandlePathInput(InputEvent input)
     {
         if(!_drawingPath)return false;

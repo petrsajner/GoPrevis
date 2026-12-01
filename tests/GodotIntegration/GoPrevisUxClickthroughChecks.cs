@@ -758,6 +758,353 @@ public partial class GoPrevisApp
             ClearTimelinePropertyReveal();
         }
 
+        // 13. Pro-DCC Package 2 (P0 + P1) Complete End-to-End Verification
+        {
+            // 13A. Outliner & Hierarchy / Null: Visibility & Lock Propagation, Solo/Isolate, Animated Child in Rotated+Scaled Null, Multi-Drag Parenting & Reorder
+            var pNull = AddNullHelper(new Vector3(0, 0, 0), "RigNull");
+            var pChild1 = AddObject("box", new Vector3(2, 0.5f, 0), "RigChild1");
+            var pChild2 = AddObject("box", new Vector3(-2, 0.5f, 0), "RigChild2");
+            var pOutside = AddObject("box", new Vector3(6, 0.5f, 0), "OutsideProp");
+            SelectEntries(new[] { pChild1, pChild2 });
+            await Settle(2);
+            // Multi-drag in Outliner reparents BOTH selected items onto pNull in one REAL Godot mouse drag gesture!
+            ShowCategory("Outliner");
+            await Settle(2);
+            string outlinerDropDiag = "";
+            if (_outlinerItems.TryGetValue("obj:" + pChild1.Data.Id, out var c1Item)
+                && _outlinerItems.TryGetValue("obj:" + pNull.Data.Id, out var nullItem))
+            {
+                _outliner.ScrollToItem(nullItem);
+                await Settle(2);
+                var vp = GetViewport();
+                var treeOrigin = _outliner.GetGlobalRect().Position;
+                var scroll = _outliner.GetScroll();
+                var c1Area = _outliner.GetItemAreaRect(c1Item);
+                var nullArea = _outliner.GetItemAreaRect(nullItem);
+                var startLocal = new Vector2(c1Area.Position.X + 40, c1Area.GetCenter().Y) - scroll;
+                var endLocal = new Vector2(nullArea.Position.X + 40, nullArea.GetCenter().Y) - scroll;
+                var startPt = treeOrigin + startLocal;
+                var endPt = treeOrigin + endLocal;
+                var hitEndBefore = _outliner.GetItemAtPosition(endLocal)?.GetMetadata(0).AsString() ?? "<null>";
+                int secEndBefore = _outliner.GetDropSectionAtPosition(endLocal);
+                outlinerDropDiag = $"scroll={scroll} c1Area={c1Area} nullArea={nullArea} hitEnd={hitEndBefore} sec={secEndBefore}";
+                vp.PushInput(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true, Position = startPt, GlobalPosition = startPt });
+                await Settle(1);
+                bool outlinerDragStarted = false;
+                for (int step = 1; step <= 8; step++)
+                {
+                    float t = step / 8f;
+                    var pos = startPt.Lerp(endPt, t);
+                    var prev = startPt.Lerp(endPt, (step - 1) / 8f);
+                    vp.PushInput(new InputEventMouseMotion { Position = pos, GlobalPosition = pos, Relative = pos - prev, ButtonMask = MouseButtonMask.Left });
+                    await Settle(1);
+                    if (vp.GuiIsDragging()) outlinerDragStarted = true;
+                }
+                vp.PushInput(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = false, Position = endPt, GlobalPosition = endPt });
+                await Settle(3);
+                Check(outlinerDragStarted, "Real mouse drag on multi-selected Outliner rows initiates Godot drag");
+            }
+            Check(pChild1.Data.Parent?.TargetId == pNull.Data.Id && pChild2.Data.Parent?.TargetId == pNull.Data.Id,
+                $"Outliner multi-selection drag-and-drop reparents all selected items under target Null in one gesture (p1={pChild1.Data.Parent?.TargetId}, p2={pChild2.Data.Parent?.TargetId}, null={pNull.Data.Id}, {outlinerDropDiag}, diag={_outliner.LastDropDiag})");
+
+            // Sibling reorder via ReorderEntriesRelativeTo
+            int idx1Before = _entries.IndexOf(pChild1), idx2Before = _entries.IndexOf(pChild2);
+            ReorderEntriesRelativeTo(new[] { pChild2 }, pChild1, insertAfter: false);
+            Check(_entries.IndexOf(pChild2) < _entries.IndexOf(pChild1) && idx2Before > idx1Before,
+                "Outliner sibling reordering moves items cleanly in scene order");
+
+            // Parent Visibility & Lock inheritance
+            Select(pNull);
+            ToggleObjectVisibility(pNull);
+            await Settle(1);
+            Check(!pNull.Node.Visible && !pChild1.Node.Visible && !pChild2.Node.Visible && pOutside.Node.Visible,
+                "Hiding a parent Null hides all descendant children while leaving unrelated objects visible");
+            ToggleObjectVisibility(pNull);
+            await Settle(1);
+            Check(pNull.Node.Visible && pChild1.Node.Visible && pChild2.Node.Visible,
+                "Showing a parent Null restores visibility of all descendant children");
+
+            ToggleObjectLocked(pNull);
+            Check(IsEffectivelyLocked(pNull) && IsEffectivelyLocked(pChild1) && IsEffectivelyLocked(pChild2) && !IsEffectivelyLocked(pOutside),
+                "Locking a parent Null effectively locks all descendant children against accidental viewport drag");
+            ToggleObjectLocked(pNull);
+
+            // Batch Eye toggle on multi-selection
+            SelectEntries(new[] { pChild1, pChild2 });
+            ToggleObjectVisibility(pChild1);
+            Check(!pChild1.Data.Visible && !pChild2.Data.Visible,
+                "Toggling visibility on a member of a multi-selection hides the entire selected group");
+            ToggleObjectVisibility(pChild1);
+
+            // Solo / Isolate (Shift+H)
+            Select(pNull);
+            ToggleIsolateSelected();
+            await Settle(1);
+            Check(IsSoloActive && pNull.Node.Visible && pChild1.Node.Visible && !pOutside.Node.Visible,
+                "Solo / Isolate on a Null keeps the Null and its children visible while isolating out unrelated objects");
+            ToggleIsolateSelected();
+            await Settle(1);
+            Check(!IsSoloActive && pOutside.Node.Visible,
+                "Toggling Solo / Isolate again cleanly restores full scene visibility");
+
+            // Animated child inside rotated (90°) + scaled (2x) Null moves to exact desired world position!
+            pNull.Data.Rotation = new[] { 0f, 90f, 0f };
+            pNull.Data.Scale = new[] { 2f, 2f, 2f };
+            SetTime(0.0);
+            Select(pChild1);
+            _autoKey = true;
+            SetTime(1.0);
+            var desiredChildWorld = pChild1.Node.GlobalPosition + new Vector3(1.5f, 0f, 0.5f);
+            SetSelectedTransformFromGizmo("Position", desiredChildWorld);
+            await Settle(1);
+            float childAnimErr = pChild1.Node.GlobalPosition.DistanceTo(desiredChildWorld);
+            Check(childAnimErr < 0.05f, $"Animating a child inside a rotated & scaled Null lands at exact world target (err={childAnimErr:0.###}m)");
+            _autoKey = false;
+
+            // 13B. 3D Viewport, Gizmo & Multi-Select: Batch Inspector, Esc Cancel Drag, Click-to-Narrow, Ctrl+A, Planar Move & Uniform Scale
+            var b1 = AddObject("box", new Vector3(-3f, 0.5f, -6f), "BatchA");
+            var b2 = AddObject("box", new Vector3(-1f, 0.5f, -6f), "BatchB");
+            SelectEntries(new[] { b1, b2 });
+            await Settle(1);
+            EditSelectedTransform("Position", 0, b1.Node.GlobalPosition.X + 2.0f);
+            Check(Math.Abs(b1.Node.GlobalPosition.X - (-1f)) < 0.02f && Math.Abs(b2.Node.GlobalPosition.X - 1f) < 0.02f,
+                "Inspector Position edit on multi-selection shifts all selected objects preserving relative spacing");
+            SetSelectedObjectColor(new Color("4fafe1"));
+            Check(b1.Data.Appearance.ColorOverride != null && b2.Data.Appearance.ColorOverride != null,
+                "Inspector Color edit applies to every selected object in the group");
+            ResetSelectedTransformGroup("Position");
+            Check(b1.Node.GlobalPosition.Length() < 0.02f && b2.Node.GlobalPosition.Length() < 0.02f,
+                "Inspector Reset transform resets every selected object in the group");
+
+            // Esc cancels active transform drag without polluting Redo
+            Select(b1);
+            b1.Data.Position = new[] { -3f, 0.5f, -6f };
+            SetTime(0);
+            int undoBeforeCancel = _undo.Count;
+            int redoBeforeCancel = _redo.Count;
+            SetTransformTool(TransformToolMode.Move);
+            _objectGizmoDrag = ObjectGizmoOperation.Move;
+            _objectGizmoAxis = 0;
+            _objectGizmoNode = b1.Node;
+            BeginSceneTransformGesture();
+            _objectGizmoGestureStarted = true;
+            SetObjectGizmoWorldPosition(new Vector3(4f, 0.5f, -6f));
+            Check(Math.Abs(b1.Node.GlobalPosition.X - 4f) < 0.05f, "Active gizmo drag updates live object position before cancel");
+            CancelActiveTransformDrag();
+            await Settle(1);
+            b1 = _entries.Single(e => e.Data.Name == "BatchA");
+            b2 = _entries.Single(e => e.Data.Name == "BatchB");
+            Check(Math.Abs(b1.Node.GlobalPosition.X - (-3f)) < 0.05f && _undo.Count == undoBeforeCancel && _redo.Count == redoBeforeCancel,
+                "Pressing Esc mid-drag cancels active 3D gizmo transform cleanly without polluting Undo or Redo");
+
+            // Click-to-narrow inside multi-selection (click release without drag)
+            b1.Data.Position = new[] { -3f, 0.5f, -14f };
+            b2.Data.Position = new[] { -1f, 0.5f, -14f };
+            SetTime(0);
+            _orbitTarget = new Vector3(-2f, 0.5f, -14f); _yaw = 0f; _pitch = 0.45f; _distance = 7f; UpdateOrbit();
+            await Settle(3);
+            await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+            SetTransformTool(TransformToolMode.Arrange);
+            SelectEntries(new[] { b1, b2 });
+            var b2Screen = ProjectWorldToViewport(b2.Node.GlobalPosition + new Vector3(0, 0.3f, 0));
+            SendViewportEvent(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true, Position = b2Screen });
+            SendViewportEvent(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = false, Position = b2Screen });
+            await Settle(1);
+            Check(!HasMultiObjectSelection && _selected == b2,
+                $"Clicking one object inside an active multi-selection without dragging narrows selection to that single object (multi={HasMultiObjectSelection}, sel={_selected?.Data.Name})");
+
+            // 2D Planar Move quad & Center Uniform Scale handle hit-testing
+            Select(b1);
+            SetTransformTool(TransformToolMode.Move);
+            await Settle(2);
+            bool foundPlanarQuad = false;
+            for (int plane = 0; plane < 3; plane++)
+            {
+                if (TryObjectGizmoPlaneQuad(b1.Node, ObjectGizmoPivotWorld(), ObjectGizmoWorldLength(ObjectGizmoPivotWorld()), plane, out var q))
+                {
+                    var qCenter = (q[0] + q[1] + q[2] + q[3]) * 0.25f;
+                    var hit = HitObjectGizmo(qCenter);
+                    if (hit.Kind == ObjectGizmoOperation.PlanarMove && hit.Axis == plane) { foundPlanarQuad = true; break; }
+                }
+            }
+            Check(foundPlanarQuad, "Move gizmo exposes hittable 2D planar handles (XY / XZ / YZ)");
+
+            SetTransformTool(TransformToolMode.Scale);
+            await Settle(1);
+            bool hitUniformCenter = ObjectGizmoProject(ObjectGizmoPivotWorld(), out var scaleCenter)
+                && HitObjectGizmo(scaleCenter).Kind == ObjectGizmoOperation.UniformScale;
+            Check(hitUniformCenter, "Scale gizmo exposes hittable center ring for uniform all-axis scaling");
+            await Snap("17-pro-gizmo-scale-and-plane.png");
+            SetTransformTool(TransformToolMode.Arrange);
+
+            // 13C. Graph Editor & Dope Sheet Pro Tools: Ease In/Out, Shift+Drag Axis Lock, Ctrl+X Cut, F9, Dope Sheet Alt-Retime & Double-Click Jump, Gold Diamond Toggle-Remove
+            var easeCurve = new ScalarAnimationCurve();
+            var ek0 = PropertyCurveRuntime.Upsert(easeCurve, 0.0, 0.0);
+            PropertyCurveRuntime.Upsert(easeCurve, 1.0, 10.0);
+            PropertyCurveRuntime.ApplyPreset(easeCurve, ek0.Id, "Ease in");
+            double easeInMid = PropertyCurveRuntime.Evaluate(easeCurve, 0.5, 0.0);
+            PropertyCurveRuntime.ApplyPreset(easeCurve, ek0.Id, "Ease out");
+            double easeOutMid = PropertyCurveRuntime.Evaluate(easeCurve, 0.5, 0.0);
+            Check(Math.Abs(easeInMid - 1.25) < 0.01 && Math.Abs(easeOutMid - 8.75) < 0.01,
+                $"Ease In ({easeInMid:0.##}) and Ease Out ({easeOutMid:0.##}) evaluate exact asymmetric cubic easing");
+
+            // Inspector gold diamond toggle-remove on Transform group & single axis
+            Select(b1); SetTime(0.5);
+            CaptureSelectedTransformKey("Position");
+            Check(AnimationChannelPolicy.HasKeyNear(b1.Data.PropertyAnimation, "Position", 0.5, _fps),
+                "Capturing Position key lights up keyframe diamond at 0.5s");
+            ToggleSelectedTransformKey("Position");
+            Check(!AnimationChannelPolicy.HasKeyNear(b1.Data.PropertyAnimation, "Position", 0.5, _fps),
+                "Clicking lit gold Position diamond removes the keyframe at playhead");
+
+            // Single axis toggle + Graph Shift+Drag axis lock + F9 + Ctrl+X
+            SetTime(0.0); KeySelectedTransformAxis("Position", 0);
+            SetTime(1.0); EditSelectedTransform("Position", 0, 2.0f);
+            SetTime(2.0); EditSelectedTransform("Position", 0, 5.0f);
+            var chPosX = AnimationBindings(b1.Data.Id).First(b => b.Path == "Transform.Position.X");
+            Check(chPosX.Curve()!.Keys.Count == 3, "Editing an animated axis at 1.0s and 2.0s inserts keyframes cleanly (3 keys total)");
+            KeySelectedTransformAxis("Position", 0);
+            Check(chPosX.Curve()!.Keys.Count == 2, "Clicking lit single-axis gold diamond removes only that axis key at playhead");
+            KeySelectedTransformAxis("Position", 0);
+            Check(chPosX.Curve()!.Keys.Count == 3, "Clicking unlit single-axis diamond re-keys that axis at playhead");
+            SetAnimationWorkspaceMode("Graph");
+            _animationSelectedChannels.Clear(); _animationSelectedChannels.Add(chPosX.Identity);
+            _animationSelectionFromGroup = false; _animationStructureHash = 0;
+            RefreshAnimationWorkspace();
+            await Settle(3);
+            _animationGraph!.SelectAllKeys();
+            _animationGraph.SetPreset("Ease in/out");
+            Check(chPosX.Curve()!.Keys.All(k => k.Interpolation == "Ease in/out"), "Graph preset / F9 applies Ease in/out to selected keys");
+
+            // Verify Shift+Drag vertical-only axis lock in Graph Editor
+            _animationGraph.FitCurves();
+            await Settle(2);
+            var midKey = chPosX.Curve()!.Keys.OrderBy(k => k.Time).ElementAt(1);
+            double origMidT = midKey.Time, origMidV = midKey.Value;
+            var midKeyPt = _animationGraph.KeyScreenPoint(chPosX.Identity, midKey.Id);
+            _animationGraph._GuiInput(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true, Position = midKeyPt });
+            var vertMove = _animationGraph.GetGlobalTransformWithCanvas() * (midKeyPt + new Vector2(8, -40));
+            _animationGraph._Input(new InputEventMouseMotion { Position = vertMove, ShiftPressed = true, ButtonMask = MouseButtonMask.Left });
+            _animationGraph._Input(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = false, Position = vertMove });
+            await Settle(2);
+            Check(Math.Abs(midKey.Time - origMidT) < 1e-6 && Math.Abs(midKey.Value - origMidV) > 0.05,
+                "Shift+Drag vertically in Graph Editor locks strictly to Value axis with zero Time drift");
+
+            // Verify Ctrl+X Cut in Graph + Ctrl+V Paste back (all 3 selected keys cut & restored cleanly!)
+            int countBeforeCut = chPosX.Curve()!.Keys.Count;
+            _animationGraph.CutSelectedKeys();
+            Check(chPosX.Curve()!.Keys.Count == 0 && PropertyKeyClipboard.Items.Count == countBeforeCut,
+                $"Ctrl+X cuts all {countBeforeCut} selected keyframes to clipboard and removes them from curve");
+            SetTime(0.0);
+            _animationGraph.PasteKeys();
+            Check(chPosX.Curve()!.Keys.Count == countBeforeCut, "Ctrl+V restores all cut keyframes cleanly");
+
+            // Dope sheet numeric bar visibility, Alt+Drag group time-scaling & double-click jump
+            SetAnimationWorkspaceMode("Dope sheet");
+            ExpandAnimationChannel(chPosX); _animationStructureHash = 0; RefreshAnimationWorkspace();
+            await Settle(2);
+            _animationDope!.SelectAllKeys();
+            RefreshAnimationKeyFields();
+            Check(_animationKeyControls!.Visible && _animationDope.SelectedKeyCount >= 3,
+                "Selecting keys in Dope Sheet reveals numeric Time/Value/Easing key controls bar");
+            // Alt+Drag the rightmost key in Dope Sheet to stretch all 3 keys proportionally in time!
+            var lastKey = chPosX.Curve()!.Keys.OrderBy(k => k.Time).Last();
+            double lastBeforeStretch = lastKey.Time;
+            var kLastRect = _animationDope.KeyRect(chPosX.Identity, lastKey.Id);
+            var kFirstRect = _animationDope.KeyRect(chPosX.Identity, chPosX.Curve()!.Keys.OrderBy(k => k.Time).First().Id);
+            float stretchPx = Math.Max(30f, (kLastRect.GetCenter().X - kFirstRect.GetCenter().X) * 0.5f);
+            _animationDope._GuiInput(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true, AltPressed = true, Position = kLastRect.GetCenter() });
+            var stretchTarget = _animationDope.GetGlobalTransformWithCanvas() * (kLastRect.GetCenter() + new Vector2(stretchPx, 0));
+            _animationDope._Input(new InputEventMouseMotion { Position = stretchTarget, AltPressed = true, ButtonMask = MouseButtonMask.Left });
+            _animationDope._Input(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = false, AltPressed = true, Position = stretchTarget });
+            await Settle(2);
+            double lastAfterStretch = chPosX.Curve()!.Keys.Max(k => k.Time);
+            Check(lastAfterStretch > lastBeforeStretch + 0.5,
+                $"Alt+Dragging a key in Dope Sheet stretches the selected key group proportionally in time ({lastBeforeStretch:0.##}s -> {lastAfterStretch:0.##}s)");
+            SetTime(0.0);
+            var k2Rect = _animationDope.KeyRect(chPosX.Identity, chPosX.Curve()!.Keys.OrderBy(k => k.Time).Last().Id);
+            _animationDope._GuiInput(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true, DoubleClick = true, Position = k2Rect.GetCenter() });
+            Check(Math.Abs(_time - lastAfterStretch) < 0.05, "Double-clicking a keyframe diamond in Dope Sheet jumps playhead directly to that key");
+
+            // 13D. Pose Editor & My Poses Management: Rename/Delete My Pose, Pose Copy/Paste/Reset Frame, Animal Mirror, Static Pose No Auto-t=0
+            var bullEntry = _entries.Last(e => e.NativeTrack != null && !string.IsNullOrWhiteSpace(e.Data.LibraryModelId));
+            Select(bullEntry);
+            SetTime(0.5);
+            var tempPose = SaveCapturedPose("Temp Bull Rename Me");
+            RenameSavedPose(tempPose, "Temp Bull Renamed");
+            Check(_userPoses.Any(p => p.Id == tempPose.Id && p.Name == "Temp Bull Renamed"),
+                "Saved poses in My poses can be renamed cleanly");
+            DeleteSavedPose(_userPoses.First(p => p.Id == tempPose.Id));
+            Check(!_userPoses.Any(p => p.Id == tempPose.Id) && !SavedPoseLibrary.Exists(tempPose.Id),
+                "Saved poses in My poses can be deleted cleanly (JSON + thumbnail removed)");
+
+            // Static humanoid pose at t=1.2s does NOT insert unsolicited t=0 anchor key when no motion clips exist!
+            var staticActor = AddCatalogModel(ContentCatalog.Find("human-average")!, new Vector3(4, 0, -4), false);
+            staticActor.Data.MotionClips.Clear();
+            Select(staticActor);
+            _poseAnchorZeroUserSet = false;
+            SetTime(1.2);
+            StartPoseEditing();
+            SelectPoseBone("Head");
+            EditPoseNumber(() => UpdatePoseBoneRotation(new Vector3(0, 28, 0)));
+            Check(staticActor.Data.PoseCorrections.Bones.TryGetValue("Head", out var staticHeadKeys) && staticHeadKeys.Count == 1 && Math.Abs(staticHeadKeys[0].Time - 1.2) < 0.01,
+                "Posing a static actor at 1.2s creates ONLY the 1.2s key without an unsolicited drift key at 0s");
+
+            // Pose Copy at 1.2s -> Paste at 2.4s -> Reset Frame at 2.4s keeps 1.2s intact!
+            CopyPoseAtCurrentFrame();
+            SetTime(2.4);
+            PastePoseAtCurrentFrame();
+            Check(PoseCorrectionRuntime.EvaluateRotation(staticActor.Data.PoseCorrections.Bones["Head"], 2.4).AngleTo(Quaternion.Identity) > 0.1f,
+                "Copy pose + Paste pose transfers pose corrections cleanly to another frame");
+            ResetPoseAtCurrentFrame();
+            Check(PoseCorrectionRuntime.EvaluateRotation(staticActor.Data.PoseCorrections.Bones["Head"], 2.4).AngleTo(Quaternion.Identity) < 0.01f
+                && PoseCorrectionRuntime.EvaluateRotation(staticActor.Data.PoseCorrections.Bones["Head"], 1.2).AngleTo(Quaternion.Identity) > 0.1f,
+                "Reset frame zeroes pose corrections strictly at the current frame while preserving earlier keyframes");
+            StopPoseEditing();
+
+            // Animal Left <-> Right mirroring!
+            Select(bullEntry);
+            string? leftAnimalBone = bullEntry.NativeTrack!.PoseBoneNames.FirstOrDefault(b => FindMirrorBonePartner(b, bullEntry.NativeTrack.PoseBoneNames) != null);
+            if (leftAnimalBone != null)
+            {
+                string rightAnimalBone = FindMirrorBonePartner(leftAnimalBone, bullEntry.NativeTrack.PoseBoneNames)!;
+                SetTime(0.5);
+                bullEntry.Data.PoseCorrections.Bones[leftAnimalBone] = new();
+                PoseCorrectionRuntime.UpsertRotation(bullEntry.Data.PoseCorrections.Bones[leftAnimalBone], 0.5, Quaternion.FromEuler(new Vector3(0.4f, 0.2f, 0.1f)));
+                MirrorSelectedPoseLeftRight();
+                Check(bullEntry.Data.PoseCorrections.Bones.TryGetValue(rightAnimalBone, out var mirroredKeys)
+                    && PoseCorrectionRuntime.EvaluateRotation(mirroredKeys, 0.5).AngleTo(Quaternion.Identity) > 0.1f,
+                    $"Animal Mirror L/R mirrors limb pose ({leftAnimalBone} <-> {rightAnimalBone})");
+            }
+
+            // 13E. 3D Path Waypoint Editing (Insert / Move / Delete) & Camera Pilot Wheel Undo Coalescing
+            Select(b1);
+            b1.Data.Path = new ActorPathData
+            {
+                Enabled = true,
+                Duration = 4,
+                Points = new() { new[] { 0f, 0f, 0f }, new[] { 4f, 0f, 0f } }
+            };
+            SetTime(0);
+            InsertPathWaypoint(b1, 0, new Vector3(2f, 0f, 2f), pushUndo: true);
+            Check(b1.Data.Path.Points.Count == 3 && Math.Abs(b1.Data.Path.Points[1][2] - 2f) < 0.01f,
+                "Inserting a midpoint waypoint cleanly splits path segment and interpolates arrival times");
+            DeletePathWaypoint(b1, 1, pushUndo: true);
+            Check(b1.Data.Path.Points.Count == 2, "Deleting a single path waypoint preserves the remaining path cleanly");
+
+            // Camera Pilot mouse-wheel Undo coalescing
+            if (!_pilot) TogglePilot();
+            await Settle(1);
+            _pilotWheelCameraId = "";
+            int undoBeforeWheel = _undo.Count;
+            for (int w = 0; w < 5; w++)
+                SendViewportEvent(new InputEventMouseButton { ButtonIndex = MouseButton.WheelUp, Pressed = true, Position = new Vector2(400, 300) });
+            await Settle(1);
+            Check(_undo.Count == undoBeforeWheel + 1,
+                $"5 rapid mouse-wheel dolly ticks in Camera Pilot coalesce into exactly 1 Undo step (got {_undo.Count - undoBeforeWheel})");
+            TogglePilot();
+        }
+
         File.WriteAllText(Path.Combine(folder, "report.json"), JsonSerializer.Serialize(new { status = "passed", checks, bugs }, _json));
         GD.Print($"UX_CLICKTHROUGH_OK checks={checks} output={folder}");
         return checks;

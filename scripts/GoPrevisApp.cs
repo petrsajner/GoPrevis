@@ -190,7 +190,7 @@ public partial class GoPrevisApp : Control
             var reset=Button("↺",()=>ResetSelectedTransformGroup(captureGroup));
             reset.CustomMinimumSize=new Vector2(20,0);reset.AddThemeFontSizeOverride("font_size",11);reset.AddThemeStyleboxOverride("normal",tinyBtn);reset.AddThemeStyleboxOverride("hover",tinyHover);
             reset.TooltipText="Reset "+group+" to default";
-            var key=Button("◇",()=>CaptureSelectedTransformKey(captureGroup));key.CustomMinimumSize=new Vector2(20,0);key.AddThemeStyleboxOverride("normal",tinyBtn);key.AddThemeStyleboxOverride("hover",tinyHover);key.TooltipText="Key all XYZ axes of "+group;_parameterKeyButtons[group]=key;
+            var key=Button("◇",()=>ToggleSelectedTransformKey(captureGroup));key.CustomMinimumSize=new Vector2(20,0);key.AddThemeStyleboxOverride("normal",tinyBtn);key.AddThemeStyleboxOverride("hover",tinyHover);key.TooltipText="Toggle key on all XYZ axes of "+group+" (click gold ◆ to remove)";_parameterKeyButtons[group]=key;
             var parameterLabel=Text(group + (group == "Position" ? " (m)" : group == "Rotation" ? " (°)" : ""), 12, true);_parameterLabels[group]=parameterLabel;_inspector.AddChild(Row(parameterLabel,Space(),reset,key));
             var row = new HBoxContainer(); row.AddThemeConstantOverride("separation", 2);
             for (int i = 0; i < 3; i++)
@@ -520,6 +520,7 @@ public partial class GoPrevisApp : Control
         if(HandleViewportZoom(input))return;
         if(HandlePlacementInput(input))return;
         if(HandleObjectGizmoInput(input))return;
+        if(HandlePathWaypointInput(input))return;
         if(HandleArrangeDrag(input))return;
         if(HandleViewportMarqueeInput(input))return;
         if(input is InputEventMouseButton {ButtonIndex:MouseButton.Left,Pressed:true} cameraClick&&!_drawingPath)
@@ -542,8 +543,8 @@ public partial class GoPrevisApp : Control
                 }
             }
             if (b.ButtonIndex == MouseButton.Middle) { _middleDown = b.Pressed; if(!b.Pressed){_navOrbitDown=false;_navPanDown=false;_navZoomDown=false;} }
-            if (b.ButtonIndex == MouseButton.WheelUp && b.Pressed) { _distance = Math.Max(.7f, _distance * .88f); if (_pilot) {PushUndo(); _editorCamera.Position -= _editorCamera.Basis.Z * .35f; _shot.GlobalTransform = _editorCamera.GlobalTransform;StorePilotedCameraPose(); } else UpdateOrbit(); }
-            if (b.ButtonIndex == MouseButton.WheelDown && b.Pressed) { _distance = Math.Min(100, _distance / .88f); if (_pilot) {PushUndo(); _editorCamera.Position += _editorCamera.Basis.Z * .35f; _shot.GlobalTransform = _editorCamera.GlobalTransform;StorePilotedCameraPose(); } else UpdateOrbit(); }
+            if (b.ButtonIndex == MouseButton.WheelUp && b.Pressed) { _distance = Math.Max(.7f, _distance * .88f); if (_pilot) {PushPilotWheelUndo(); _editorCamera.Position -= _editorCamera.Basis.Z * .35f; _shot.GlobalTransform = _editorCamera.GlobalTransform;StorePilotedCameraPose(); } else UpdateOrbit(); }
+            if (b.ButtonIndex == MouseButton.WheelDown && b.Pressed) { _distance = Math.Min(100, _distance / .88f); if (_pilot) {PushPilotWheelUndo(); _editorCamera.Position += _editorCamera.Basis.Z * .35f; _shot.GlobalTransform = _editorCamera.GlobalTransform;StorePilotedCameraPose(); } else UpdateOrbit(); }
             if (b.ButtonIndex == MouseButton.Left)
             {
                 if(b.Pressed)
@@ -573,12 +574,26 @@ public partial class GoPrevisApp : Control
                     }
                     else
                     {
-                        if(!_multiSelectedIds.Contains(picked.Data.Id)||_multiSelectedIds.Count<=1)Select(picked);
-                        else Select(picked, keepMultiSelection: true);
+                        bool clickedInMulti=_multiSelectedIds.Contains(picked.Data.Id)&&_multiSelectedIds.Count>1;
+                        if(!clickedInMulti)
+                        {
+                            _pendingMultiNarrowTarget=null;
+                            Select(picked);
+                        }
+                        else
+                        {
+                            Select(picked, keepMultiSelection: true);
+                            _pendingMultiNarrowTarget=picked;
+                            _pendingMultiNarrowPos=b.Position;
+                        }
                         if(!b.ShiftPressed)BeginArrangeDrag(b.Position);
                     }
                 }
-                else { _navOrbitDown=false; EndArrangeDrag(); }
+                else
+                {
+                    _navOrbitDown=false;
+                    EndArrangeDrag();
+                }
             }
         }
         if (input is InputEventMouseMotion m)
@@ -602,6 +617,8 @@ public partial class GoPrevisApp : Control
     {
         if(_exportBusy||_aiBusy)return;
         if (input is not InputEventKey key || !key.Pressed || key.Echo) return;
+        if(PathWaypointDragging&&key.Keycode==Key.Escape){CancelPathWaypointDrag();GetViewport().SetInputAsHandled();return;}
+        if(HasActiveTransformDrag&&key.Keycode==Key.Escape){CancelActiveTransformDrag();GetViewport().SetInputAsHandled();return;}
         if(_viewportMarqueePending&&key.Keycode==Key.Escape){CancelViewportMarquee();return;}
         if(_placeOnObject&&key.Keycode==Key.Escape){CancelPlacement();Status("Placement cancelled.");return;}
         if(_drawingPath&&key.Keycode==Key.Escape){CancelDrawingPath();return;}if(_drawingPath&&key.Keycode==Key.Enter){FinishDrawingPath();return;}
@@ -618,6 +635,19 @@ public partial class GoPrevisApp : Control
         if(HandleMotionClipboardShortcut(key))return;
         if(HandleAnimationWorkspaceShortcut(key))return;
         if(HandleQuickViewShortcut(key))return;
+        if(key.Keycode==Key.H&&!key.CtrlPressed&&!key.MetaPressed&&!_poseEditing)
+        {
+            if(key.ShiftPressed&&!key.AltPressed){ToggleIsolateSelected();return;}
+            if(key.AltPressed&&!key.ShiftPressed){ShowAllHiddenObjects();return;}
+            if(!key.ShiftPressed&&!key.AltPressed&&_selected!=null){ToggleObjectVisibility(_selected);return;}
+        }
+        if(key.CtrlPressed&&!key.ShiftPressed&&!key.AltPressed&&!key.MetaPressed&&key.Keycode==Key.A&&!_poseEditing&&!TimelineKeyboardContext())
+        {
+            var allVisible=_entries.Where(e=>IsEffectivelyVisible(e)&&!IsEffectivelyLocked(e)).ToList();
+            SelectEntries(allVisible,allVisible.Count==0?"No selectable scene objects.":$"Selected all {allVisible.Count} visible objects.");
+            GetViewport().SetInputAsHandled();
+            return;
+        }
         if(key.Keycode==Key.F2){OpenRenameSelectedDialog();return;}
         if(!key.CtrlPressed&&!key.AltPressed&&!key.MetaPressed&&key.Keycode==Key.K){if(_poseEditing)CapturePoseCorrectionKey("All");else CaptureSelectedTransformKey("All");return;}
         if(key.Keycode==Key.Delete&&(_timeline.DeleteSelectedItems()||_timeline.HasFocus())){GetViewport().SetInputAsHandled();return;}
@@ -625,11 +655,15 @@ public partial class GoPrevisApp : Control
     }
     public override void _Input(InputEvent input)
     {
+        if(input is InputEventKey{Pressed:true,Echo:false,Keycode:Key.Escape}&&PathWaypointDragging)
+        {CancelPathWaypointDrag();GetViewport().SetInputAsHandled();return;}
+        if(input is InputEventKey{Pressed:true,Echo:false,Keycode:Key.Escape}&&HasActiveTransformDrag)
+        {CancelActiveTransformDrag();GetViewport().SetInputAsHandled();return;}
         if(input is InputEventKey{Pressed:true,Echo:false,CtrlPressed:true,AltPressed:false,MetaPressed:false,Keycode:Key.K}&&!IsBusy&&!Descendants(this).OfType<Window>().Any(w=>w.Visible))
         {OpenCommandPalette();GetViewport().SetInputAsHandled();return;}
         if(HandleTimelineNavigationInput(input)||HandleTimelinePropertyShortcut(input)){GetViewport().SetInputAsHandled();return;}
         UpdateViewportModifiers(input);
-        if(input is InputEventMouseButton { Pressed: false } button) { if(button.ButtonIndex==MouseButton.Right){_rightDown=false;_navZoomDown=false;} if(button.ButtonIndex==MouseButton.Middle){_middleDown=false;_middleZoom=false;_zoomUndo=false;_navOrbitDown=false;_navPanDown=false;_navZoomDown=false;} if(button.ButtonIndex==MouseButton.Left){_navOrbitDown=false;ReleasePoseViewportDrag();ReleaseObjectGizmoDrag();EndArrangeDrag();} }
+        if(input is InputEventMouseButton { Pressed: false } button) { if(button.ButtonIndex==MouseButton.Right){_rightDown=false;_navZoomDown=false;} if(button.ButtonIndex==MouseButton.Middle){_middleDown=false;_middleZoom=false;_zoomUndo=false;_navOrbitDown=false;_navPanDown=false;_navZoomDown=false;} if(button.ButtonIndex==MouseButton.Left){_navOrbitDown=false;ReleasePoseViewportDrag();ReleaseObjectGizmoDrag();ReleasePathWaypointDrag();EndArrangeDrag();} }
     }
     void UpdateSelection()
     {
@@ -668,10 +702,27 @@ public partial class GoPrevisApp : Control
     void Error(string message) { Status(message); _message.Title = "GoPrevis — action could not be completed"; _message.DialogText = message; _message.PopupCentered(new Vector2I(640, 230)); GD.PushWarning(message); }
     void NewScene()=>RequestProjectTransition(NewSceneCore,"creating a new scene");
     void NewSceneCore() { CancelViewportMarquee();if(_drawingPath)CancelDrawingPath();if(_outlinerSearch!=null)_outlinerSearch.Text="";PushUndo();_sceneAnimation=new(); ClearObjects(); ClearCameras();CreateCamera("Camera A",null,true);_shot.ClearKeys();_lighting.DirectionalEnabled=false;ApplySceneSettings(new());ApplyProjectSetup(new());ApplyWorkArea(new WorkAreaData{Enabled=false,Start=0,End=_duration}); _projectPath = ""; SetTime(0);MarkProjectClean(); Status("New neutral scene. Add an actor or prop from the library."); }
-    void ClearObjects() {CancelViewportMarquee();_bindingCache.Invalidate();_propertyInspectorIdentity="";_poseMigrationCache.Clear();_propertyPoseBaselines.Clear();_timeline?.ClearKeySelection();CancelPlacement();ClearObjectAppearanceStates();_poseBaseSnapshots.Clear(); foreach (var e in _entries) { _world.RemoveChild(e.Node); e.Node.QueueFree(); } _entries.Clear(); _selected = null; _multiSelectedIds.Clear(); _selectionState.SelectObject(null); RefreshObjects(); Select(null); }
-    void PushUndo() { CapturePropertyEditBaseline();if (_world == null) return;if(_numericGesture){if(_numericUndoPushed)return;_numericUndoPushed=true;} _documentStore.PushUndo(Snapshot(),_projectPath); }
-    void Undo() { if (!_documentStore.CanUndo||IsBusy) return;StopHistoryPlayback();string? poseId=_poseEditing?_selected?.Data.Id:null;string? objectId=_selected?.Data.Id,cameraId=_selectedCamera?.Id;var multiIds=_multiSelectedIds.ToList();CancelViewportMarquee();ReleasePoseViewportDrag();ReleaseObjectGizmoDrag();EndArrangeDrag(); if(!_documentStore.TryPopUndo(Snapshot(),_projectPath,out var previous))return; Restore(previous.Document, "");_projectPath=previous.Path;RestoreInteractionSelection(objectId,cameraId,multiIds);RestorePoseEditorSelection(poseId); RefreshHistoryControls();RefreshProjectDirtyState();Status("Undo."); }
-    void Redo() { if (!_documentStore.CanRedo||IsBusy) return;StopHistoryPlayback();string? poseId=_poseEditing?_selected?.Data.Id:null;string? objectId=_selected?.Data.Id,cameraId=_selectedCamera?.Id;var multiIds=_multiSelectedIds.ToList();CancelViewportMarquee();ReleasePoseViewportDrag();ReleaseObjectGizmoDrag();EndArrangeDrag(); if(!_documentStore.TryPopRedo(Snapshot(),_projectPath,out var next))return; Restore(next.Document, "");_projectPath=next.Path;RestoreInteractionSelection(objectId,cameraId,multiIds);RestorePoseEditorSelection(poseId); RefreshHistoryControls();RefreshProjectDirtyState();Status("Redo."); }
+    void ClearObjects() {CancelViewportMarquee();ReleasePathWaypointDrag();_isolatedIds.Clear();_bindingCache.Invalidate();_propertyInspectorIdentity="";_poseMigrationCache.Clear();_propertyPoseBaselines.Clear();_timeline?.ClearKeySelection();CancelPlacement();ClearObjectAppearanceStates();_poseBaseSnapshots.Clear(); foreach (var e in _entries) { _world.RemoveChild(e.Node); e.Node.QueueFree(); } _entries.Clear(); _selected = null; _multiSelectedIds.Clear(); _selectionState.SelectObject(null); RefreshObjects(); Select(null); }
+    ulong _pilotWheelUndoTick;
+    string _pilotWheelCameraId = "";
+    bool _inPilotWheelUndo;
+
+    void PushPilotWheelUndo()
+    {
+        ulong now = Time.GetTicksMsec();
+        if (_pilotWheelCameraId != ActiveCameraId || now - _pilotWheelUndoTick > 650)
+        {
+            _inPilotWheelUndo = true;
+            try { PushUndo(); }
+            finally { _inPilotWheelUndo = false; }
+        }
+        _pilotWheelUndoTick = now;
+        _pilotWheelCameraId = ActiveCameraId;
+    }
+
+    void PushUndo() { CapturePropertyEditBaseline();if (_world == null) return;if(!_inPilotWheelUndo){_pilotWheelCameraId="";}if(_numericGesture){if(_numericUndoPushed)return;_numericUndoPushed=true;} _documentStore.PushUndo(Snapshot(),_projectPath); }
+    void Undo() { if (!_documentStore.CanUndo||IsBusy) return;StopHistoryPlayback();string? poseId=_poseEditing?_selected?.Data.Id:null;string? objectId=_selected?.Data.Id,cameraId=_selectedCamera?.Id;var multiIds=_multiSelectedIds.ToList();CancelViewportMarquee();ReleasePoseViewportDrag();ReleaseObjectGizmoDrag();ReleasePathWaypointDrag();EndArrangeDrag(); if(!_documentStore.TryPopUndo(Snapshot(),_projectPath,out var previous))return; Restore(previous.Document, "");_projectPath=previous.Path;RestoreInteractionSelection(objectId,cameraId,multiIds);RestorePoseEditorSelection(poseId); RefreshHistoryControls();RefreshProjectDirtyState();Status("Undo."); }
+    void Redo() { if (!_documentStore.CanRedo||IsBusy) return;StopHistoryPlayback();string? poseId=_poseEditing?_selected?.Data.Id:null;string? objectId=_selected?.Data.Id,cameraId=_selectedCamera?.Id;var multiIds=_multiSelectedIds.ToList();CancelViewportMarquee();ReleasePoseViewportDrag();ReleaseObjectGizmoDrag();ReleasePathWaypointDrag();EndArrangeDrag(); if(!_documentStore.TryPopRedo(Snapshot(),_projectPath,out var next))return; Restore(next.Document, "");_projectPath=next.Path;RestoreInteractionSelection(objectId,cameraId,multiIds);RestorePoseEditorSelection(poseId); RefreshHistoryControls();RefreshProjectDirtyState();Status("Redo."); }
     static float[] Array3(Vector3 v) => new[] { v.X, v.Y, v.Z };
     static Vector3 Vector(float[] v, Vector3 fallback = default) => v.Length == 3 && v.All(float.IsFinite) ? new Vector3(v[0], v[1], v[2]) : fallback;
     ObjectData SnapshotObject(Entry e) {var d=JsonSerializer.Deserialize<ObjectData>(JsonSerializer.Serialize(e.Data))!;d.ModelAnimation=e.Animation;return d;}

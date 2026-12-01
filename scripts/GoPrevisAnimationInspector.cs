@@ -19,7 +19,7 @@ public partial class GoPrevisApp
     }
     void RefreshAnimatedProperties()
     {
-        RefreshAnimationWorkspace();RefreshAnimatedPropertyInspector();
+        RefreshAnimationWorkspace();RefreshAnimatedPropertyInspector();RefreshAnimatedParameterKeyButtons();
     }
     void RefreshAnimatedPropertyInspector(bool force=false)
     {
@@ -47,9 +47,52 @@ public partial class GoPrevisApp
     }
     void KeySelectedTransformAxis(string group,int axis)
     {
-        string? id=_selectedCamera?.Id??_selected?.Data.Id;if(id==null)return;
-        var b=SelectedAxisBinding(group,axis);
-        if(b!=null)KeyAnimationBinding(b);
+        if(_selected==null&&_selectedCamera==null)return;
+        double tol=.5/Math.Max(1,_fps);
+        if(_selectedCamera!=null)
+        {
+            var b=SelectedAxisBinding(group,axis);
+            if(b!=null)TogglePropertyBindingKey(b,group);
+            return;
+        }
+        var targets=SelectedEntries();
+        char axisChar="XYZ"[axis];
+        string propPath=$"Transform.{group}.{axisChar}";
+        bool allKeyed=targets.Count>0&&targets.All(entry=>
+        {
+            var binding=AnimationBindings(entry.Data.Id).FirstOrDefault(x=>x.Path==propPath);
+            var curve=binding?.Curve();
+            return curve!=null&&curve.Keys.Any(k=>Math.Abs(k.Time-_time)<=tol);
+        });
+        PushUndo();
+        foreach(var entry in targets)
+        {
+            var binding=AnimationBindings(entry.Data.Id).FirstOrDefault(x=>x.Path==propPath);
+            if(binding==null)continue;
+            if(allKeyed)PropertyCurveRuntime.RemoveAtTime(binding.EnsureCurve(),_time,tol);
+            else PropertyCurveRuntime.Upsert(binding.EnsureCurve(),_time,binding.Read());
+        }
+        SetTime(_time);RefreshAnimatedProperties();
+        Status($"{group} {axisChar} {(allKeyed?"key removed":"keyed")}{(targets.Count>1?$" ({targets.Count} objects)":"")} at {_time:0.###} s.");
+    }
+    void TogglePropertyBindingKey(AnimationChannelBinding binding,string? legacyGroup=null)
+    {
+        if(_exportBusy||_aiBusy)return;
+        double tol=.5/Math.Max(1,_fps);
+        bool keyedNow=binding.Curve()?.Keys.Any(k=>Math.Abs(k.Time-_time)<=tol)==true;
+        PushUndo();
+        if(keyedNow)
+        {
+            PropertyCurveRuntime.RemoveAtTime(binding.EnsureCurve(),_time,tol);
+            SetTime(_time);RefreshAnimatedProperties();
+            Status($"{binding.TargetName} · {binding.Group} / {binding.Label} key removed.");
+        }
+        else
+        {
+            PropertyCurveRuntime.Upsert(binding.EnsureCurve(),_time,binding.Read());
+            SetTime(_time);RefreshAnimatedProperties();
+            Status($"{binding.TargetName} · {binding.Group} / {binding.Label} keyed.");
+        }
     }
     bool HasPropertyTransform(string group)
     {

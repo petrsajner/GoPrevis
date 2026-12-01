@@ -98,6 +98,20 @@ public sealed class ProjectDocumentStore
         return true;
     }
 
+    public bool TryCancelLastUndo(out (ProjectData Document, string Path) previous)
+    {
+        if (_undo.Count == 0)
+        {
+            previous = default;
+            return false;
+        }
+        previous = _undo.Pop();
+        Revision++;
+        HistoryChanged?.Invoke();
+        DocumentMutated?.Invoke();
+        return true;
+    }
+
     public void ClearHistory()
     {
         _undo.Clear();

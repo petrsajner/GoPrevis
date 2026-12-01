@@ -35,7 +35,7 @@ public partial class GoPrevisApp
         var result = new List<Entry>();
         foreach (var entry in SelectedEntries())
         {
-            if (entry.Data.Locked) continue;
+            if (IsEffectivelyLocked(entry)) continue;
             // Skip children whose ancestor is also in the multi-selection so we never double-transform hierarchies.
             if (HasSelectedAncestor(entry)) continue;
             result.Add(entry);
@@ -103,7 +103,7 @@ public partial class GoPrevisApp
         Span<Vector3> corners = stackalloc Vector3[8];
         foreach (var entry in _entries)
         {
-            if (!entry.Data.Visible || entry.Data.Locked || !entry.Node.IsVisibleInTree()) continue;
+            if (!IsEffectivelyVisible(entry) || IsEffectivelyLocked(entry) || !entry.Node.IsVisibleInTree()) continue;
             var bounds = PreparedEntryBounds(entry);
             var xf = entry.Node.GlobalTransform;
             var worldCenter = xf * bounds.GetCenter();
@@ -391,17 +391,32 @@ public partial class GoPrevisApp
                 Math.Clamp(finalLocal.Y, 0.05f, 1000f),
                 Math.Clamp(finalLocal.Z, 0.05f, 1000f));
         }
-        Vector3 current = group == "Position" ? entry.Node.Position : group == "Rotation" ? entry.Node.RotationDegrees : entry.Node.Scale;
-        Vector3 manual = ManualValue(entry, group);
-        if (group == "Scale") manual = finalLocal;
+        bool hasProp = entry.Data.PropertyAnimation.Channels.Keys.Any(k => k.StartsWith("Transform." + group + ".", StringComparison.Ordinal));
+        var list = TransformLayerRuntime.Channel(entry.Data.TransformAnimation, group);
+        Vector3 manual;
+        if (entry.Data.Parent != null && !string.IsNullOrEmpty(entry.Data.Parent.TargetId))
+        {
+            bool animated = _autoKey || hasProp || list.Count > 0;
+            if (!animated && group is "Position" or "Rotation")
+            {
+                if (TryUpdateParentedChildTransform(entry, group, finalLocal)) return;
+            }
+            if (!TryComputeParentedManualValue(entry, group, finalLocal, out manual))
+                manual = finalLocal;
+        }
         else
         {
-            var delta = finalLocal - current;
-            if (group == "Rotation")
-                for (int i = 0; i < 3; i++) delta[i] = Mathf.Wrap(delta[i], -180f, 180f);
-            manual += delta;
+            Vector3 current = group == "Position" ? entry.Node.Position : group == "Rotation" ? entry.Node.RotationDegrees : entry.Node.Scale;
+            manual = ManualValue(entry, group);
+            if (group == "Scale") manual = finalLocal;
+            else
+            {
+                var delta = finalLocal - current;
+                if (group == "Rotation")
+                    for (int i = 0; i < 3; i++) delta[i] = Mathf.Wrap(delta[i], -180f, 180f);
+                manual += delta;
+            }
         }
-        bool hasProp = entry.Data.PropertyAnimation.Channels.Keys.Any(k => k.StartsWith("Transform." + group + ".", StringComparison.Ordinal));
         if (_autoKey || hasProp)
         {
             var channels = AnimationBindings(entry.Data.Id)
@@ -418,7 +433,6 @@ public partial class GoPrevisApp
                 return;
             }
         }
-        var list = TransformLayerRuntime.Channel(entry.Data.TransformAnimation, group);
         var baseline = group == "Position" ? (entry.Data.Path.Enabled ? Vector(entry.Data.PathOffset) : Vector(entry.Data.Position))
                      : group == "Rotation" ? Vector(entry.Data.Rotation)
                      : Vector(entry.Data.Scale, Vector3.One);
@@ -448,7 +462,7 @@ public partial class GoPrevisApp
         foreach (var snap in _multiDragSnapshots)
         {
             var entry = _entries.FirstOrDefault(e => e.Data.Id == snap.Id);
-            if (entry == null || entry.Data.Locked) continue;
+            if (entry == null || IsEffectivelyLocked(entry)) continue;
             var newWorldPos = snap.StartWorld.Origin + worldDelta;
             var parent = entry.Node.GetParentNode3D();
             var localPos = parent == null ? newWorldPos : parent.GlobalTransform.AffineInverse() * newWorldPos;
@@ -467,7 +481,7 @@ public partial class GoPrevisApp
         foreach (var snap in _multiDragSnapshots)
         {
             var entry = _entries.FirstOrDefault(e => e.Data.Id == snap.Id);
-            if (entry == null || entry.Data.Locked) continue;
+            if (entry == null || IsEffectivelyLocked(entry)) continue;
             var newWorldPos = _multiPivotStartWorld + rotWorld * (snap.StartWorld.Origin - _multiPivotStartWorld);
             var newWorldRot = (rotWorld * snap.StartWorld.Basis.Orthonormalized()).Orthonormalized();
             var parent = entry.Node.GetParentNode3D();
@@ -490,7 +504,7 @@ public partial class GoPrevisApp
         foreach (var snap in _multiDragSnapshots)
         {
             var entry = _entries.FirstOrDefault(e => e.Data.Id == snap.Id);
-            if (entry == null || entry.Data.Locked) continue;
+            if (entry == null || IsEffectivelyLocked(entry)) continue;
             var offset = snap.StartWorld.Origin - _multiPivotStartWorld;
             Vector3 newWorldPos;
             Vector3 newLocalScale;

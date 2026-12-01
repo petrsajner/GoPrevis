@@ -139,13 +139,62 @@ public partial class GoPrevisApp
         _arrangeNodeOrigin=HasMultiObjectSelection?GroupSelectionPivotWorld():_arrangeNode.GlobalPosition;_arrangePlaneOrigin=_arrangeNodeOrigin;
         _arrangeNormal=Vector3.Up;_arrangeMouse=mouse;_arrangeDragging=ArrangePlanePoint(mouse,out _arrangePointerStart);_arrangeGestureStarted=false;
     }
+    Entry? _pendingMultiNarrowTarget;
+    Vector2 _pendingMultiNarrowPos;
+
+    bool HasActiveTransformDrag => ObjectGizmoDragging || _arrangeDragging;
+
+    internal bool CancelActiveTransformDrag()
+    {
+        if (!HasActiveTransformDrag) return false;
+        bool hadGesture = _objectGizmoGestureStarted || _arrangeGestureStarted;
+        string? objectId = _selected?.Data.Id, cameraId = _selectedCamera?.Id;
+        var multiIds = _multiSelectedIds.ToList();
+        _pendingMultiNarrowTarget = null;
+        _objectGizmoGestureStarted = false;
+        _objectGizmoDrag = ObjectGizmoOperation.None;
+        _objectGizmoNode = null;
+        _objectGizmoHover = ObjectGizmoOperation.None;
+        _objectGizmoReadout = "";
+        _arrangeDragging = false;
+        _arrangeGestureStarted = false;
+        _arrangeNode = null;
+        EndMultiTransformCapture();
+        _sceneTransformGesture = false;
+        if (hadGesture && _documentStore.TryCancelLastUndo(out var preDrag))
+        {
+            Restore(preDrag.Document, "");
+            _projectPath = preDrag.Path;
+            RestoreInteractionSelection(objectId, cameraId, multiIds);
+            RefreshHistoryControls();
+            RefreshProjectDirtyState();
+        }
+        else
+        {
+            UpdateTransformFields();
+            UpdateSelection();
+        }
+        Status("Transform cancelled.");
+        return true;
+    }
+
     bool HandleArrangeDrag(InputEvent input)
     {
         if(!_arrangeDragging)return false;
-        if(input is InputEventMouseButton{ButtonIndex:MouseButton.Left,Pressed:false}){EndArrangeDrag();return true;}
+        if(input is InputEventMouseButton{ButtonIndex:MouseButton.Right,Pressed:true})
+        {
+            CancelActiveTransformDrag();
+            _rmbMoved=true;_rmbPendingMenu=false;
+            return true;
+        }
+        if(input is InputEventMouseButton{ButtonIndex:MouseButton.Left,Pressed:false})
+        {
+            EndArrangeDrag();
+            return true;
+        }
         if(input is not InputEventMouseMotion motion)return false;
-        if(_arrangeNode==null||_arrangeNode!=ObjectGizmoTarget){EndArrangeDrag();return true;}
-        if(!_arrangeGestureStarted){if(motion.Position.DistanceTo(_arrangeMouse)<2)return true;BeginSceneTransformGesture();BeginMultiTransformCapture();_arrangeGestureStarted=true;}
+        if(_arrangeNode==null||_arrangeNode!=ObjectGizmoTarget){_pendingMultiNarrowTarget=null;EndArrangeDrag();return true;}
+        if(!_arrangeGestureStarted){if(motion.Position.DistanceTo(_arrangeMouse)<2)return true;_pendingMultiNarrowTarget=null;BeginSceneTransformGesture();BeginMultiTransformCapture();_arrangeGestureStarted=true;}
         if(ArrangePlanePoint(motion.Position,out var point))
         {
             var world=_arrangeNodeOrigin+point-_arrangePointerStart;world.Y=_arrangeNodeOrigin.Y;
@@ -162,17 +211,26 @@ public partial class GoPrevisApp
         }
         return true;
     }
-    void EndArrangeDrag(){_arrangeDragging=false;_arrangeNode=null;EndMultiTransformCapture();if(_arrangeGestureStarted){_arrangeGestureStarted=false;EndSceneTransformGesture();}}
+    void EndArrangeDrag()
+    {
+        var narrow=_pendingMultiNarrowTarget;
+        bool moved=_arrangeGestureStarted;
+        _pendingMultiNarrowTarget=null;
+        _arrangeDragging=false;_arrangeNode=null;EndMultiTransformCapture();
+        if(_arrangeGestureStarted){_arrangeGestureStarted=false;EndSceneTransformGesture();}
+        if(narrow!=null&&!moved&&_entries.Contains(narrow))
+            Select(narrow);
+    }
     Entry? PickArrangeObject(Vector2 input)
     {
-        var picked=Pick(ObjectGizmoToViewport(input));if(picked!=null&&!picked.Data.Locked&&picked.Data.Visible)return picked;
+        var picked=Pick(ObjectGizmoToViewport(input));if(picked!=null&&!IsEffectivelyLocked(picked)&&IsEffectivelyVisible(picked))return picked;
         // The visible selection box remains a usable grab surface, including
         // empty space between chair legs or inside a posed figure's bounds.
-        if(_selected is {} selected&&!selected.Data.Locked&&selected.Data.Visible)
+        if(_selected is {} selected&&!IsEffectivelyLocked(selected)&&IsEffectivelyVisible(selected))
         {
             var box=ProjectedActorBounds(selected);var point=ObjectGizmoToViewport(input);
             if(box.Grow(5).HasPoint(point))return selected;
         }
-        return _entries.Where(e=>!e.Data.Locked&&e.Data.Visible&&ProjectedActorBounds(e).HasPoint(ObjectGizmoToViewport(input))).OrderBy(e=>e.Node.GlobalPosition.DistanceSquaredTo(_editorCamera.GlobalPosition)).FirstOrDefault();
+        return _entries.Where(e=>!IsEffectivelyLocked(e)&&IsEffectivelyVisible(e)&&ProjectedActorBounds(e).HasPoint(ObjectGizmoToViewport(input))).OrderBy(e=>e.Node.GlobalPosition.DistanceSquaredTo(_editorCamera.GlobalPosition)).FirstOrDefault();
     }
 }

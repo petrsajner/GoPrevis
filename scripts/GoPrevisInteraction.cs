@@ -50,9 +50,18 @@ public partial class GoPrevisApp
             ApplySelectedManualTransform(group,value);return;
         }
         if(_selected is not {} entry)return;
-        if(entry.Data.Parent!=null&&group is "Position" or "Rotation"&&!_autoKey&&!HasPropertyTransform(group)&&TransformLayerRuntime.Channel(entry.Data.TransformAnimation,group).Count==0)
+        if(entry.Data.Parent!=null&&!string.IsNullOrEmpty(entry.Data.Parent.TargetId))
         {
-            if(TryUpdateParentedChildTransform(entry,group,finalLocal)){SetTime(_time);return;}
+            bool animated=_autoKey||HasPropertyTransform(group)||TransformLayerRuntime.Channel(entry.Data.TransformAnimation,group).Count>0;
+            if(!animated&&group is "Position" or "Rotation")
+            {
+                if(TryUpdateParentedChildTransform(entry,group,finalLocal)){SetTime(_time);return;}
+            }
+            if(TryComputeParentedManualValue(entry,group,finalLocal,out var parentedManual))
+            {
+                ApplySelectedManualTransform(group,parentedManual);
+                return;
+            }
         }
         Vector3 current=group=="Position"?entry.Node.Position:group=="Rotation"?entry.Node.RotationDegrees:entry.Node.Scale;
         Vector3 manual=ManualValue(entry,group);
@@ -110,7 +119,7 @@ public partial class GoPrevisApp
         var excluded=new Godot.Collections.Array<Rid>();
         foreach(var c in _cameras.Where(c=>!c.Rig.IsVisibleInTree()||c.Locked))
             foreach(var body in Descendants(c.Rig).OfType<CollisionObject3D>())excluded.Add(body.GetRid());
-        foreach(var e in _entries.Where(e=>!e.Data.Visible||!e.Node.IsVisibleInTree()||e.Data.Locked))
+        foreach(var e in _entries.Where(e=>!IsEffectivelyVisible(e)||!e.Node.IsVisibleInTree()||IsEffectivelyLocked(e)))
             foreach(var body in Descendants(e.Node).OfType<CollisionObject3D>())excluded.Add(body.GetRid());
         query.Exclude=excluded;return query;
     }
