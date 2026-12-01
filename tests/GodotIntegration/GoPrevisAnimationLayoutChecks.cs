@@ -55,17 +55,24 @@ public partial class GoPrevisApp
                 if(_animationToolbarSecondary?.IsVisibleInTree()==true)
                     check(_animationToolbarMain!.GetGlobalRect().End.Y<=_animationToolbarSecondary.GetGlobalRect().Position.Y+1,"Animation layout "+label+": toolbar rows do not overlap vertically");
                 Control[] numeric={_animationSelectedKeyInfo!,_animationSelectedTime!,_animationSelectedValue!,_animationSelectedSpeed!};
-                check(_animationKeyControls?.IsVisibleInTree()==true&&Fits(_animationKeyControls,viewport)&&numeric.All(c=>c.IsVisibleInTree()&&Fits(c,viewport)),"Animation layout "+label+": selected-key Time, Value and Speed controls remain visible");
-                var numericRow=_animationSelectedTime?.GetParent() as HBoxContainer;
-                check(numericRow!=null&&RowHasNoOverlap(numericRow),"Animation layout "+label+": selected-key numeric fields do not overlap");
+                if(_animationGraph?.SelectedKeyCount>0)
+                {
+                    check(_animationKeyControls?.IsVisibleInTree()==true&&Fits(_animationKeyControls,viewport)&&numeric.All(c=>c.IsVisibleInTree()&&Fits(c,viewport)),"Animation layout "+label+": selected-key Time, Value and Speed controls remain visible when keys are selected");
+                    var numericRow=_animationSelectedTime?.GetParent() as HBoxContainer;
+                    check(numericRow!=null&&RowHasNoOverlap(numericRow),"Animation layout "+label+": selected-key numeric fields do not overlap");
+                    check(_animationKeyControls!.GetGlobalRect().End.Y<=_animationGraphPanel!.GetGlobalRect().Position.Y+1,"Animation layout "+label+": numeric key controls do not cover the graph");
+                }
+                else
+                {
+                    check(_animationKeyControls?.Visible==false,"Animation layout "+label+": key numeric strip stays collapsed when no key is selected to maximize graph height");
+                }
                 check(_animationGraph!=null&&Fits(_animationGraph,viewport)&&_animationGraph.Size.X>=280&&_animationGraph.Size.Y>=100&&_animationGraph.PlotRect.Size.Y>=100,"Animation layout "+label+": graph keeps a visible usable drawing area");
                 var transportRow=_scrub.GetParent() as HBoxContainer;
                 check(_animationNavigator!=null&&_animationNavigationControls!=null&&Fits(_animationNavigator,viewport)&&Fits(_animationNavigationControls,viewport)&&RowHasNoOverlap(_animationNavigationControls)&&transportRow!=null&&RowHasNoOverlap(transportRow),"Animation layout "+label+": transport overview, time window and zoom controls fit without overlap");
-                check(_animationKeyControls!.GetGlobalRect().End.Y<=_animationGraphPanel!.GetGlobalRect().Position.Y+1,"Animation layout "+label+": numeric key controls do not cover the graph");
                 check(_animationModes["Graph"].Text=="Graph"&&_animationGraphKind!.GetItemText(0)=="Value graph"&&_animationGraphKind.GetItemText(1)=="Speed graph"&&_animationAnimatedOnly!.Text=="Animated only","Animation layout "+label+": animation controls use English labels");
                 observations.Add(new{window=new[]{size.X,size.Y},viewport=new[]{viewport.X,viewport.Y},toolbarRows=narrow?2:1,
                     main=Rect(_animationToolbarMain!.GetGlobalRect()),secondary=_animationToolbarSecondary?.Visible==true?Rect(_animationToolbarSecondary.GetGlobalRect()):null,
-                    numeric=Rect(_animationKeyControls.GetGlobalRect()),graph=Rect(_animationGraph!.GetGlobalRect()),
+                    numeric=_animationKeyControls?.Visible==true?Rect(_animationKeyControls.GetGlobalRect()):null,graph=Rect(_animationGraph!.GetGlobalRect()),
                     controls=toolbar.Select(c=>new{name=c is Button button?button.Text:c.Name.ToString(),rect=Rect(c.GetGlobalRect())}).ToArray()});
                 if(DisplayServer.GetName()!="headless")check(screenshotSaved,"Animation layout "+label+": actual application screenshot is saved");
             }

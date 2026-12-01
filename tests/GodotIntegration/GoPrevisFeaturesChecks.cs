@@ -132,7 +132,81 @@ public partial class GoPrevisApp
             try { _ = CompileAiPlan(cyclicPlan, true); } catch (ArgumentException) { cycleRejected = true; }
             Check(cycleRejected, "CompileAiPlan rejects cyclic object parenting");
 
-            // 6. Responsive Layout Check still passes with new View menu & In/Out button
+            // 6. Wave A UX: Transform tools (Q/W/E/R), World/Local, Snap, Reset, Navigation presets, Compass
+            SetTransformTool(TransformToolMode.Move);
+            Check(_transformTool == TransformToolMode.Move && ObjectGizmoVisible, "Move mode exposes persistent 3D gizmo without holding Shift");
+            ToggleGizmoSpace(); Check(_gizmoLocalSpace && (_gizmoSpaceButton.Text == "Local" || _gizmoSpaceButton.Text == "Loc"), "World/Local toggle switches gizmo coordinate space");
+            ToggleGizmoSpace();
+            ToggleGizmoSnap(); Check(_gizmoSnapEnabled && _gizmoSnapButton.ButtonPressed, "Snap magnet toggle updates gizmo snap state");
+            ToggleGizmoSnap();
+            SetTransformTool(TransformToolMode.Arrange);
+            var resetBox = AddObject("box", new Vector3(3, 2, 1), "ResetTest");
+            Select(resetBox); ResetSelectedTransformGroup("Position");
+            Check(resetBox.Node.Position.Length() < 0.001f, "Inspector group Reset zeros Position cleanly");
+            SetNavigationPreset("Maya"); Check(NavigationPreset == "Maya", "Navigation preset switches to Maya");
+            SetNavigationPreset("GoPrevis");
+
+            // 7. Wave B UX: Hierarchical Outliner, Visibility/Lock protection, Scene tab & Compact Library Filters
+            var lockWall = AddObject("wall", new Vector3(0, 0, -5), "Back Wall");
+            var childProp = AddObject("box", new Vector3(0, 1, -5), "Poster");
+            AttachObjectParent(childProp, lockWall.Data.Id, "", keepWorldPose: true);
+            Check(_outlinerItems.TryGetValue("obj:" + childProp.Data.Id, out var childTreeItem) && childTreeItem.GetParent()?.GetMetadata(0).AsString() == "obj:" + lockWall.Data.Id, "Outliner nests parented children under their parent");
+            ToggleObjectLocked(lockWall);
+            Select(lockWall);
+            Check(lockWall.Data.Locked && !ObjectGizmoAvailable, "Locking an object disables viewport gizmo manipulation");
+            int countBeforeLockedDelete = _entries.Count;
+            DeleteSelected();
+            Check(_entries.Count == countBeforeLockedDelete, "Locked objects are protected from accidental Delete");
+            UnlockAllSceneItems();
+            Check(!lockWall.Data.Locked, "Unlock all scene items unlocks locked objects");
+            ToggleObjectVisibility(childProp);
+            Check(!childProp.Data.Visible && !childProp.Node.Visible, "Outliner visibility toggle hides 3D node");
+            ShowAllHiddenObjects();
+            Check(childProp.Data.Visible && childProp.Node.Visible, "Show all hidden objects restores visibility");
+            ShowCategory("Scene");
+            Check(_tabs.ContainsKey("Scene") && _sceneBackground != null && _sceneBrightnessSlider != null, "Dedicated Scene left-rail tab exposes lighting and background directly");
+            ShowCategory("Models");
+
+            // 8. Wave C UX: Pro Transport, Command Palette, Export Presets, Multi-Select, Workspaces & Pose helpers
+            SetAutoKey(true); Check(_autoKey && _autoKeyButton!.ButtonPressed, "Pro Transport Auto key toggles red recording state");
+            SetAutoKey(false);
+            SetTime(0); StepFrame(2); Check(Math.Abs(_time - 2.0 / _fps) < 0.002, "StepFrame advances exactly by frame increments");
+            ToggleTimeDisplayFormat(); Check(_showFrameCounter && _timeDisplayButton!.Text.StartsWith("F ", StringComparison.Ordinal), "Clickable time display switches between Timecode and Frame counter");
+            ToggleTimeDisplayFormat();
+            var m1 = AddObject("box", new Vector3(-2, 0, 0), "MultiA");
+            var m2 = AddObject("box", new Vector3(-1, 0, 0), "MultiB");
+            _multiSelectedIds.Clear(); _multiSelectedIds.Add(m1.Data.Id); _multiSelectedIds.Add(m2.Data.Id);
+            Select(m2, keepMultiSelection: true);
+            Check(SelectedEntries().Count == 2, "Multi-selection tracks multiple scene objects simultaneously");
+            int beforeMultiDup = _entries.Count;
+            DuplicateSelected();
+            Check(_entries.Count == beforeMultiDup + 2, "Multi-select Duplicate clones all selected objects in one action");
+            DeleteSelected();
+            Check(_entries.Count == beforeMultiDup, "Multi-select Delete removes all duplicated objects cleanly");
+            await OpenShotExportAsync();
+            ApplyShotExportPreset("QuickPreview");
+            Check(_shotExportColor.ButtonPressed && !_shotExportDepth.ButtonPressed && !_shotExportPose.ButtonPressed, "Quick Preview preset enables Color-only MP4 export");
+            ApplyShotExportPreset("FullFivePass");
+            Check(_shotExportColor.ButtonPressed && _shotExportDepth.ButtonPressed && _shotExportNormal.ButtonPressed && _shotExportSegmentation.ButtonPressed && _shotExportDepth16.ButtonPressed, "Full 5-Pass Pro preset enables all five control passes + 16-bit depth");
+            _shotExportDialog!.Hide();
+            ApplyWorkspacePreset("Animate"); Check(_workspacePreset == "Animate", "Workspace preset switches to Animate layout");
+            ApplyWorkspacePreset("Camera"); Check(_workspacePreset == "Camera", "Workspace preset switches to Camera Dual-View layout");
+            ApplyWorkspacePreset("Layout");
+            var cmdList = BuildCommandPaletteEntries();
+            Check(cmdList.Count >= 35 && cmdList.Any(c => c.Label.Contains("Move gizmo")) && cmdList.Any(c => c.Category == "Camera"), "Command Palette indexes tools, workspaces, cameras and live scene objects");
+            var poseActor = _entries.FirstOrDefault(e => e.Node is RiggedActor);
+            if (poseActor != null)
+            {
+                Select(poseActor); SetTime(0.5); StartPoseEditing(); SelectPoseBone("LeftUpperArm");
+                UpdatePoseBoneRotation(new Vector3(20, 15, -10));
+                MirrorSelectedPoseLeftRight();
+                Check(poseActor.Data.PoseCorrections.Bones.ContainsKey("RightUpperArm"), "Mirror L/R transfers pose correction to opposite limb");
+                SelectPoseBone("RightUpperArm"); ResetSelectedPoseJoint();
+                Check(PoseCorrectionRuntime.EvaluateRotation(poseActor.Data.PoseCorrections.Bones["RightUpperArm"], _time).AngleTo(Quaternion.Identity) < 0.01f, "Reset joint restores only the selected bone to neutral");
+                StopPoseEditing();
+            }
+
+            // 9. Responsive Layout Check still passes with complete Wave A + B + C UI
             int layoutChecks = await RunResponsiveLayoutChecks();
             Check(layoutChecks >= 24, "responsive desktop layout remains valid at all resolutions with new controls");
 

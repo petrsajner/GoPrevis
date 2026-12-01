@@ -27,6 +27,7 @@ public sealed class ObjectData
 {
     public PropertyAnimationData PropertyAnimation { get; set; } = new();
     public bool Visible { get; set; } = true;
+    public bool Locked { get; set; }
     public ObjectLinkData? Link {get;set;}
     public ObjectParentData? Parent { get; set; }
     public SceneLightData? Light { get; set; }
@@ -98,6 +99,7 @@ public sealed class CameraTrackData
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Name { get; set; } = "Camera A";
     public bool ShowLabel { get; set; } = true;
+    public bool Locked { get; set; }
     public List<CameraData> Keys { get; set; } = new();
     public float[] Position { get; set; } = new float[] { 6, 3.2f, 7 };
     public float[] Rotation { get; set; } = new float[3];

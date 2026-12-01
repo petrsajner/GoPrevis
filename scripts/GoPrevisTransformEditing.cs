@@ -12,18 +12,31 @@ public partial class GoPrevisApp
     bool _autoKey;
     int ActiveCameraKeyCount(){var camera=_cameras.FirstOrDefault(c=>c.Rig==_shot);return camera==null?0:camera.Animation.Position.Concat(camera.Animation.Rotation).Concat(camera.Animation.Scale).Select(k=>k.Time).Concat(camera.LensKeys.Select(k=>k.Time)).Concat(camera.PropertyAnimation.Channels.Values.SelectMany(c=>c.Keys).Select(k=>k.Time)).Distinct().Count();}
     readonly Dictionary<string,Button> _parameterKeyButtons=new();
+    readonly Dictionary<string,Button> _axisKeyButtons=new();
     readonly Dictionary<string,Label> _parameterLabels=new();
 
-    void HandleObjectListSelection(long index)
+    void ResetSelectedTransformGroup(string group)
     {
-        _timeline.ClearKeySelection();
-        if(index<0)return;if(index<_entries.Count)Select(_entries[(int)index]);else if(index-_entries.Count<_cameras.Count)SelectCamera(_cameras[(int)index-_entries.Count]);
+        if(_selected==null&&_selectedCamera==null)return;
+        PushUndo();
+        var value=group=="Scale"?Vector3.One:Vector3.Zero;
+        if(_selectedCamera is {} live&&TryEditLiveAnimatedCamera(live,group,value))return;
+        if(!TryWritePropertyTransform(group,value))ApplySelectedManualTransform(group,value);
+        UpdateTransformFields();
+        Status(group+" reset to default.");
     }
+
+    static void StyleKeyDiamondButton(Button button,bool keyedNow,bool animatedElsewhere)
+    {
+        button.Text=keyedNow?"◆":animatedElsewhere?"◈":"◇";
+        button.AddThemeColorOverride("font_color",keyedNow?new Color("ffdc62"):animatedElsewhere?new Color("d4a45e"):new Color("7d7b8a"));
+    }
+
     void SelectCamera(CameraEntry camera)
     {
         if(_selected!=null)_lastTrackingTargetId=_selected.Data.Id;
-        if(_drawingPath)CancelDrawingPath();CancelPlacement();_selected=null;SyncPoseEditorSelection();_selectedCamera=camera;_selectionState.SelectCamera(camera.Id);SetActiveCamera(camera.Id);_refreshing=true;_name.Text=camera.Name;
-        _cameraQuickControls.Visible=true;ShowInspectorSection("Object");UpdateTransformFields();int i=_cameras.IndexOf(camera);if(i>=0)_objectList.Select(_entries.Count+i);_refreshing=false;UpdateSelection();RefreshAllObjectLabels();UpdateObjectAppearanceInspector();UpdatePlacementInspector();UpdateParentingInspector();RefreshAnimatedProperties();
+        if(_drawingPath)CancelDrawingPath();CancelPlacement();_selected=null;_multiSelectedIds.Clear();SyncPoseEditorSelection();_selectedCamera=camera;_selectionState.SelectCamera(camera.Id);SetActiveCamera(camera.Id);_refreshing=true;_name.Text=camera.Name;
+        _cameraQuickControls.Visible=true;ShowInspectorSection("Object");UpdateTransformFields();SyncOutlinerSelection();_refreshing=false;UpdateSelection();RefreshAllObjectLabels();UpdateObjectAppearanceInspector();UpdatePlacementInspector();UpdateParentingInspector();RefreshAnimatedProperties();
     }
     void EnsureCameraAnimation(CameraEntry camera)
     {
@@ -78,10 +91,28 @@ public partial class GoPrevisApp
         {
             var animation=_selectedCamera?.Animation??_selected?.Data.TransformAnimation;
             var properties=_selectedCamera?.PropertyAnimation??_selected?.Data.PropertyAnimation;
-            bool keyed=animation!=null&&TransformLayerRuntime.Channel(animation,pair.Key).Any(k=>Math.Abs(k.Time-_time)<.5/_fps)
+            var legacyChannel=animation!=null?TransformLayerRuntime.Channel(animation,pair.Key):null;
+            bool keyed=legacyChannel!=null&&legacyChannel.Any(k=>Math.Abs(k.Time-_time)<.5/_fps)
                 ||AnimationChannelPolicy.HasKeyNear(properties,pair.Key,_time,_fps);
+            bool animated=(legacyChannel!=null&&legacyChannel.Count>0)
+                ||(properties?.Channels.Any(c=>AnimationChannelPolicy.IsTransformPath(c.Key,pair.Key)&&PropertyCurveRuntime.HasKeys(c.Value))==true);
             bool controlled=_selectedCamera is {} constrained&&(pair.Key=="Position"&&CameraPositionControlled(constrained)||pair.Key=="Rotation"&&CameraRotationControlled(constrained));
-            pair.Value.Text=keyed?"◆":"◇";pair.Value.Disabled=animation==null;pair.Value.TooltipText=controlled?"This channel is controlled by camera movement / Follow / Look at. Adjust its offsets, or disable the constraint to edit the retained keys.":"Key all XYZ axes of "+pair.Key;
+            StyleKeyDiamondButton(pair.Value,keyed,animated&&!keyed);
+            pair.Value.Disabled=animation==null;pair.Value.TooltipText=controlled?"This channel is controlled by camera movement / Follow / Look at. Adjust its offsets, or disable the constraint to edit the retained keys.":"Key all XYZ axes of "+pair.Key;
+        }
+        foreach(var pair in _axisKeyButtons)
+        {
+            string group=pair.Key[..^1];int axis=pair.Key[^1]-'0';char axisChar="XYZ"[axis];
+            var animation=_selectedCamera?.Animation??_selected?.Data.TransformAnimation;
+            var properties=_selectedCamera?.PropertyAnimation??_selected?.Data.PropertyAnimation;
+            var legacyChannel=animation!=null?TransformLayerRuntime.Channel(animation,group):null;
+            string propPath=$"Transform.{group}.{axisChar}",corrPath=$"Correction.{group}.{axisChar}";
+            ScalarAnimationCurve? curve=null;
+            if(properties?.Channels!=null&&(properties.Channels.TryGetValue(propPath,out curve)||properties.Channels.TryGetValue(corrPath,out curve))) { }
+            bool keyed=(curve!=null&&curve.Keys.Any(k=>Math.Abs(k.Time-_time)<.5/_fps))||(legacyChannel!=null&&legacyChannel.Any(k=>Math.Abs(k.Time-_time)<.5/_fps));
+            bool animated=(curve!=null&&curve.Keys.Count>0)||(legacyChannel!=null&&legacyChannel.Count>0);
+            StyleKeyDiamondButton(pair.Value,keyed,animated&&!keyed);
+            pair.Value.Disabled=animation==null;
         }
         foreach(var pair in _parameterLabels){bool offset=_selectedCamera==null&&_selected?.Data.Path.Enabled==true;pair.Value.Text=pair.Key+(_selectedCamera is {} tracking&&(pair.Key=="Position"&&CameraPositionControlled(tracking)||pair.Key=="Rotation"&&CameraRotationControlled(tracking))?" · live":"")+(offset&&pair.Key!="Scale"?" offset":"")+(pair.Key=="Position"?" (m)":pair.Key=="Rotation"?" (°)":"");}
         _refreshing=old;RefreshKeyInterpolationInspector();

@@ -26,8 +26,8 @@ public partial class GoPrevisApp
         }
         try
         {
-            Check(_tabs.Keys.Order().SequenceEqual(new[]{"Models","Objects","Poses","Motions","Cameras"}.Order()),"five coherent library sections replace the fragmented menu");
-            Check(!_arrangeButton.GetParent().GetChildren().OfType<Button>().Any(b=>b.Text is "Select" or "Move"),"the viewport has one Arrange tool rather than competing Select and Move tools");
+            Check(_tabs.Keys.Order().SequenceEqual(new[]{"Models","Objects","Scene","Poses","Motions","Cameras"}.Order()),"six coherent library sections expose Models, Objects, Scene & Lights, Poses, Motions and Cameras");
+            Check(_arrangeButton.ButtonPressed&&_moveToolButton!=null&&_rotateToolButton!=null&&_scaleToolButton!=null,"the viewport defaults to Arrange while exposing dedicated Move/Rotate/Scale gizmo modes");
             _libraryPreferences=new();ShowCategory("Models");Check(_libraryGrid!.ItemCount==25&&Enumerable.Range(0,_libraryGroup!.ItemCount).Select(_libraryGroup.GetItemText).Contains("People")&&Enumerable.Range(0,_libraryGroup.ItemCount).Select(_libraryGroup.GetItemText).Contains("Animals"),"Models contains people and animal rigs with category facets");
             ShowCategory("Objects");Check(_libraryGrid!.ItemCount==265,"Objects includes all props and environment models in one scrollable library");
             ShowCategory("Cameras");Check(CameraMoveCatalog.All.Count==24&&Descendants(_library).OfType<Label>().Any(b=>b.Text=="Dolly in")&&Descendants(_library).OfType<Label>().Any(b=>b.Text=="Orbit"),"camera movement presets live with the camera tools");

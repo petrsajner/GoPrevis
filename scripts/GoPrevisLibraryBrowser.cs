@@ -10,14 +10,14 @@ public partial class GoPrevisApp
     LibraryPreferences? _libraryPreferences;
     LibraryPreferences LibraryPrefs=>_libraryPreferences??=LibraryPreferences.Load(LibraryPreferencesPath);
     string LibraryPreferencesPath=>ProjectSettings.GlobalizePath(DiagnosticRun?"res://output/test-settings/library-browser.json":"user://settings/library-browser.json");
-    bool _libraryExpanded,_refreshingBrowser;
-    Button? _libraryExpandButton,_libraryFavorite,_libraryUseButton;
+    bool _libraryExpanded,_refreshingBrowser,_libraryFiltersOpen;
+    Button? _libraryExpandButton,_libraryFavorite,_libraryUseButton,_libraryFilterToggle,_libraryResetFilters;
     LibraryAssetList? _libraryGrid;
     LineEdit? _librarySearch;
     OptionButton? _libraryGroup,_libraryFamily,_librarySource,_libraryScope,_librarySort;
     Label? _libraryCount,_libraryDetails;
     HBoxContainer? _libraryDetailRow;
-    VBoxContainer? _libraryPreviewHost;
+    VBoxContainer? _libraryPreviewHost,_libraryFilterDrawer,_libraryActionBox;
     MenuButton? _libraryCollection;
     ContentCard[] _browserCatalog=Array.Empty<ContentCard>(),_browserResults=Array.Empty<ContentCard>();
     ContentCard? _browserSelected;
@@ -32,7 +32,7 @@ public partial class GoPrevisApp
     void RecordLibraryUse(string kind,string id){LibraryPrefs.Used(kind+":"+id);SaveLibraryPreferences();}
     void ToggleLibrarySize()
     {
-        _libraryExpanded=!_libraryExpanded;LibraryPrefs.Expanded=_libraryExpanded;SaveLibraryPreferences();_layoutBreakpoint=-1;ApplyResponsiveLayout();UpdateLibraryGridSize();
+        _libraryExpanded=!_libraryExpanded;LibraryPrefs.Expanded=_libraryExpanded;SaveLibraryPreferences();_layoutBreakpoint=-1;ApplyResponsiveLayout();UpdateLibraryGridSize();UpdateLibraryFilterLayout();
         if(_libraryExpandButton!=null)_libraryExpandButton.Text=_libraryExpanded?"Collapse":"Expand";
     }
     void UpdateLibraryGridSize()
@@ -41,33 +41,123 @@ public partial class GoPrevisApp
         float panel=_libraryGrid.GetThemeStylebox("panel").GetMinimumSize().X;
         float scrollbar=Math.Max(14,_libraryGrid.GetVScrollBar().GetCombinedMinimumSize().X);
         float separation=Math.Max(4,_libraryGrid.GetThemeConstant("h_separation"));
-        int column=_libraryExpanded?132:Math.Max(54,(int)Math.Floor((_libraryGrid.Size.X-panel-scrollbar-separation*3)/2));
+        int column=_libraryExpanded?132:Math.Max(64,(int)Math.Floor((_libraryGrid.Size.X-panel-scrollbar-separation*3)/2));
         _libraryGrid.MaxColumns=_libraryExpanded?0:2;_libraryGrid.FixedColumnWidth=column;
-        _libraryGrid.FixedIconSize=_libraryExpanded?new Vector2I(112,82):new Vector2I(Math.Min(80,Math.Max(40,column-8)),64);
+        _libraryGrid.FixedIconSize=_libraryExpanded?new Vector2I(112,82):new Vector2I(Math.Min(78,Math.Max(42,column-10)),58);
+    }
+    int ActiveLibraryFilterCount()
+    {
+        int count=0;
+        if(_libraryScope!=null&&_libraryScope.Selected>0)count++;
+        if(_libraryGroup!=null&&_libraryGroup.GetSelectedMetadata().AsString()!="")count++;
+        if(_libraryFamily!=null&&_libraryFamily.Visible&&_libraryFamily.GetSelectedMetadata().AsString()!="")count++;
+        if(_librarySource!=null&&_librarySource.GetSelectedMetadata().AsString()!="")count++;
+        return count;
+    }
+    void UpdateLibraryFilterLayout()
+    {
+        if(_libraryFilterDrawer==null||!GodotObject.IsInstanceValid(_libraryFilterDrawer))return;
+        if(_libraryScope!=null&&_libraryGroup!=null&&_libraryFamily!=null&&_librarySource!=null&&_libraryResetFilters!=null)
+        {
+            foreach(Node child in _libraryFilterDrawer.GetChildren())
+            {
+                if(child is HBoxContainer hb)
+                {
+                    foreach(Node inner in hb.GetChildren())hb.RemoveChild(inner);
+                    _libraryFilterDrawer.RemoveChild(hb);hb.QueueFree();
+                }
+                else _libraryFilterDrawer.RemoveChild(child);
+            }
+            if(_libraryExpanded)
+            {
+                _libraryFilterDrawer.AddChild(Row(_libraryScope,_libraryGroup));
+                _libraryFilterDrawer.AddChild(Row(_libraryFamily,_librarySource));
+            }
+            else
+            {
+                _libraryFilterDrawer.AddChild(_libraryScope);
+                _libraryFilterDrawer.AddChild(_libraryGroup);
+                _libraryFilterDrawer.AddChild(_libraryFamily);
+                _libraryFilterDrawer.AddChild(_librarySource);
+            }
+            _libraryFilterDrawer.AddChild(_libraryResetFilters);
+        }
+        int active=ActiveLibraryFilterCount();
+        if(_libraryFilterToggle!=null&&GodotObject.IsInstanceValid(_libraryFilterToggle))
+        {
+            _libraryFilterToggle.Visible=!_libraryExpanded;
+            _libraryFilterToggle.ButtonPressed=_libraryFiltersOpen||active>0;
+            _libraryFilterToggle.Text=active>0?$"Filters ({active})":"Filters";
+        }
+        _libraryFilterDrawer.Visible=_libraryExpanded||_libraryFiltersOpen;
+        if(_libraryResetFilters!=null&&GodotObject.IsInstanceValid(_libraryResetFilters))_libraryResetFilters.Visible=active>0;
+    }
+    void ResetLibraryFilters()
+    {
+        if(_libraryScope==null||_libraryGroup==null||_libraryFamily==null||_librarySource==null)return;
+        _refreshingBrowser=true;
+        _libraryScope.Select(0);_libraryGroup.Select(0);_libraryFamily.Select(0);_librarySource.Select(0);
+        if(_librarySearch!=null)_librarySearch.Text="";
+        _refreshingBrowser=false;
+        PopulateLibraryBrowser(true);
     }
     void BuildLibraryBrowser(string section,IEnumerable<ContentCard> items)
     {
         _browserCatalog=items.ToArray();_browserSelected=null;var state=LibraryPrefs.View(section);_refreshingBrowser=true;
-        _librarySearch=new LineEdit{PlaceholderText="Search "+section.ToLowerInvariant()+"…",ClearButtonEnabled=true,Text=state.Query};_library.AddChild(_librarySearch);
+        _librarySearch=new LineEdit{PlaceholderText="Search "+section.ToLowerInvariant()+"…",ClearButtonEnabled=true,Text=state.Query,SizeFlagsHorizontal=SizeFlags.ExpandFill};
+        _librarySearch.AddThemeFontSizeOverride("font_size",11);
+        _libraryFilterToggle=Button("Filters",()=>{_libraryFiltersOpen=!_libraryFiltersOpen;UpdateLibraryFilterLayout();},true);
+        _libraryFilterToggle.TooltipText="Show or hide category, actor, source, and collection filters";
+        _libraryFilterToggle.AddThemeFontSizeOverride("font_size",11);
+        _libraryFilterToggle.AddThemeStyleboxOverride("normal",CompactStyle(new Color("222228"),6,4));
+        _libraryFilterToggle.AddThemeStyleboxOverride("hover",CompactStyle(new Color("303039"),6,4));
+        var filterPressed=CompactStyle(new Color("383045"),6,4);filterPressed.BorderColor=new Color("706185");filterPressed.SetBorderWidthAll(1);
+        _libraryFilterToggle.AddThemeStyleboxOverride("pressed",filterPressed);
+        var searchRow=Row(_librarySearch,_libraryFilterToggle);searchRow.AddThemeConstantOverride("separation",4);
+        _library.AddChild(searchRow);
+
         _libraryScope=new OptionButton{FitToLongestItem=false,ClipText=true,SizeFlagsHorizontal=SizeFlags.ExpandFill};FillLibraryScopes(state.Scope);
-        _libraryGroup=new OptionButton{FitToLongestItem=false,ClipText=true,SizeFlagsHorizontal=SizeFlags.ExpandFill};AddBrowserOptions(_libraryGroup,"All categories",_browserCatalog.Select(BrowserCategory),state.Category);_library.AddChild(Row(_libraryScope,_libraryGroup));
+        _libraryGroup=new OptionButton{FitToLongestItem=false,ClipText=true,SizeFlagsHorizontal=SizeFlags.ExpandFill};AddBrowserOptions(_libraryGroup,"All categories",_browserCatalog.Select(BrowserCategory),state.Category);
         _libraryFamily=new OptionButton{FitToLongestItem=false,ClipText=true,SizeFlagsHorizontal=SizeFlags.ExpandFill};_libraryFamily.AddItem("All actors");_libraryFamily.SetItemMetadata(0,"");foreach(string family in _browserCatalog.Select(BrowserFamily).Where(f=>f!="").Distinct().OrderBy(BrowserFamilyLabel)){_libraryFamily.AddItem(BrowserFamilyLabel(family));_libraryFamily.SetItemMetadata(_libraryFamily.ItemCount-1,family);if(family==state.Family)_libraryFamily.Select(_libraryFamily.ItemCount-1);}_libraryFamily.Visible=section is "Motions" or "Poses" or "Models";
-        _librarySource=new OptionButton{FitToLongestItem=false,ClipText=true,SizeFlagsHorizontal=SizeFlags.ExpandFill};AddBrowserOptions(_librarySource,"All sources",_browserCatalog.Select(BrowserSource),state.Source);_library.AddChild(Row(_libraryFamily,_librarySource));
-        _librarySort=new OptionButton{FitToLongestItem=false};foreach(string sort in new[]{"Name","Category","Recently used"})_librarySort.AddItem(sort);_librarySort.Select(Array.IndexOf(new[]{"Name","Category","Recently used"},state.Sort) is int selected&&selected>=0?selected:0);
-        _libraryCount=Text("",11,true);_libraryCount.ClipText=true;_libraryCount.SizeFlagsHorizontal=SizeFlags.ExpandFill;_library.AddChild(Row(_libraryCount,_librarySort));
-        _libraryGrid=new LibraryAssetList{App=this,CustomMinimumSize=new Vector2(0,180),SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ExpandFill,IconMode=ItemList.IconModeEnum.Top,MaxColumns=0,SameColumnWidth=true,MaxTextLines=2,SelectMode=ItemList.SelectModeEnum.Single};_library.AddChild(_libraryGrid);_libraryGrid.Resized+=UpdateLibraryGridSize;UpdateLibraryGridSize();
+        _librarySource=new OptionButton{FitToLongestItem=false,ClipText=true,SizeFlagsHorizontal=SizeFlags.ExpandFill};AddBrowserOptions(_librarySource,"All sources",_browserCatalog.Select(BrowserSource),state.Source);
+        _libraryFilterDrawer=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};_libraryFilterDrawer.AddThemeConstantOverride("separation",3);
+        if(_libraryExpanded)
+        {
+            _libraryFilterDrawer.AddChild(Row(_libraryScope,_libraryGroup));
+            _libraryFilterDrawer.AddChild(Row(_libraryFamily,_librarySource));
+        }
+        else
+        {
+            _libraryFilterDrawer.AddChild(_libraryScope);
+            _libraryFilterDrawer.AddChild(_libraryGroup);
+            _libraryFilterDrawer.AddChild(_libraryFamily);
+            _libraryFilterDrawer.AddChild(_librarySource);
+        }
+        _libraryResetFilters=Button("Reset filters",ResetLibraryFilters);_libraryResetFilters.AddThemeFontSizeOverride("font_size",10);_libraryResetFilters.Visible=false;
+        _libraryFilterDrawer.AddChild(_libraryResetFilters);
+        _library.AddChild(_libraryFilterDrawer);
+
+        _librarySort=new OptionButton{FitToLongestItem=false,ClipText=true,CustomMinimumSize=new Vector2(72,0)};foreach(string sort in new[]{"Name","Category","Recently used"})_librarySort.AddItem(sort);_librarySort.Select(Array.IndexOf(new[]{"Name","Category","Recently used"},state.Sort) is int selected&&selected>=0?selected:0);_librarySort.AddThemeFontSizeOverride("font_size",10);
+        _libraryCount=Text("",10,true);_libraryCount.ClipText=true;_libraryCount.SizeFlagsHorizontal=SizeFlags.ExpandFill;_library.AddChild(Row(_libraryCount,_librarySort));
+        _libraryGrid=new LibraryAssetList{App=this,CustomMinimumSize=new Vector2(0,150),SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ExpandFill,IconMode=ItemList.IconModeEnum.Top,MaxColumns=0,SameColumnWidth=true,MaxTextLines=2,TextOverrunBehavior=TextServer.OverrunBehavior.TrimEllipsis,SelectMode=ItemList.SelectModeEnum.Single};
+        _libraryGrid.AddThemeFontSizeOverride("font_size",10);
+        _library.AddChild(_libraryGrid);_libraryGrid.Resized+=UpdateLibraryGridSize;UpdateLibraryGridSize();
         _libraryGrid.ItemSelected+=index=>SelectBrowserItem((int)index,true);_libraryGrid.ItemActivated+=index=>UseBrowserItem((int)index);
         _libraryGrid.ItemClicked+=(index,position,button)=>{if(button==(long)MouseButton.Right){_libraryGrid.Select((int)index);SelectBrowserItem((int)index,true);if(_browserSelected?.Animation!=null)ShowAnimationLibraryContextMenu(position);else _libraryFavorite?.GrabFocus();}};
         _libraryScrollSaveDelay=new Timer{OneShot=true,WaitTime=.4};_library.AddChild(_libraryScrollSaveDelay);_libraryScrollSaveDelay.Timeout+=SaveLibraryPreferences;
         _libraryGrid.GetVScrollBar().ValueChanged+=value=>{if(_refreshingBrowser)return;state.Scroll=(int)value;_libraryScrollSaveDelay.Start();};
-        _libraryDetailRow=new HBoxContainer{CustomMinimumSize=new Vector2(0,126)};_libraryPreviewHost=new VBoxContainer{CustomMinimumSize=new Vector2(92,116)};_libraryDetailRow.AddChild(_libraryPreviewHost);
-        _libraryDetails=Text("Select an item to preview it. Drag into the scene or double-click to use.",11,true);_libraryDetails.AutowrapMode=TextServer.AutowrapMode.WordSmart;_libraryDetails.SizeFlagsHorizontal=SizeFlags.ExpandFill;_libraryDetailRow.AddChild(_libraryDetails);_library.AddChild(_libraryDetailRow);
+
+        _libraryDetailRow=new HBoxContainer{CustomMinimumSize=new Vector2(0,22)};
+        _libraryPreviewHost=new VBoxContainer{CustomMinimumSize=new Vector2(82,102),Visible=false};_libraryDetailRow.AddChild(_libraryPreviewHost);
+        _libraryDetails=Text("Drag or double-click an item to use.",10,true);_libraryDetails.AutowrapMode=TextServer.AutowrapMode.WordSmart;_libraryDetails.SizeFlagsHorizontal=SizeFlags.ExpandFill;_libraryDetailRow.AddChild(_libraryDetails);_library.AddChild(_libraryDetailRow);
+        _libraryActionBox=new VBoxContainer{Visible=false};_libraryActionBox.AddThemeConstantOverride("separation",4);
         _libraryFavorite=Button("☆ Favorite",()=>{if(_browserSelected==null)return;LibraryPrefs.ToggleFavorite(BrowserKey(_browserSelected));SaveLibraryPreferences();PopulateLibraryBrowser(false);});
         _libraryCollection=new MenuButton{Text="Collection…",TooltipText="Add the selected item to a reusable collection"};RefreshLibraryCollections();_libraryCollection.GetPopup().IdPressed+=id=>AddBrowserItemToCollection((int)id);
-        _library.AddChild(Row(_libraryFavorite,_libraryCollection));_libraryUseButton=Button(section=="Motions"?"Apply motion / add actor":section=="Poses"?"Apply pose / add actor":"Add to scene",()=>{if(_browserSelected!=null)UseBrowserCard(_browserSelected);});_library.AddChild(_libraryUseButton);
+        _libraryActionBox.AddChild(Row(_libraryFavorite,_libraryCollection));_libraryUseButton=Button(section=="Motions"?"Apply motion / add actor":section=="Poses"?"Apply pose / add actor":"Add to scene",()=>{if(_browserSelected!=null)UseBrowserCard(_browserSelected);});_libraryActionBox.AddChild(_libraryUseButton);
+        _library.AddChild(_libraryActionBox);
         _librarySearchDelay=new Timer{OneShot=true,WaitTime=.16};_library.AddChild(_librarySearchDelay);_librarySearchDelay.Timeout+=()=>PopulateLibraryBrowser(true);
         _librarySearch.TextChanged+=_=>{if(!_refreshingBrowser)_librarySearchDelay.Start();};foreach(var filter in new[]{_libraryScope,_libraryGroup,_libraryFamily,_librarySource,_librarySort})filter.ItemSelected+=_=>{if(!_refreshingBrowser)PopulateLibraryBrowser(true);};
-        _refreshingBrowser=false;PopulateLibraryBrowser(false);Callable.From(()=>{if(GodotObject.IsInstanceValid(_libraryGrid))_libraryGrid.GetVScrollBar().Value=state.Scroll;}).CallDeferred();
+        _refreshingBrowser=false;PopulateLibraryBrowser(false);UpdateLibraryFilterLayout();Callable.From(()=>{if(GodotObject.IsInstanceValid(_libraryGrid))_libraryGrid.GetVScrollBar().Value=state.Scroll;}).CallDeferred();
     }
     static void AddBrowserOptions(OptionButton option,string all,IEnumerable<string> values,string selected)
     {option.AddItem(all);option.SetItemMetadata(0,"");foreach(string value in values.Where(v=>v!="").Distinct().Order(StringComparer.OrdinalIgnoreCase)){option.AddItem(value);option.SetItemMetadata(option.ItemCount-1,value);if(value==selected)option.Select(option.ItemCount-1);}}
@@ -82,8 +172,20 @@ public partial class GoPrevisApp
         var query=_browserCatalog.Where(item=>LibraryPrefs.InScope(BrowserKey(item),state.Scope)&&(state.Category==""||BrowserCategory(item)==state.Category)&&(state.Family==""||BrowserFamily(item)==state.Family)&&(state.Source==""||BrowserSource(item)==state.Source)&&LibraryPreferences.Matches(item.Name+" "+item.Detail+" "+BrowserCategory(item)+" "+BrowserSource(item)+" "+string.Join(' ',item.Motion?.Tags??item.Pose?.Tags??Array.Empty<string>()),state.Query));
         _browserResults=(state.Sort=="Recently used"||state.Scope=="Recently used"?query.OrderBy(item=>{int index=LibraryPrefs.Recent.IndexOf(BrowserKey(item));return index<0?int.MaxValue:index;}):state.Sort=="Category"?query.OrderBy(BrowserCategory).ThenBy(item=>item.Name):query.OrderBy(item=>item.Name,StringComparer.OrdinalIgnoreCase)).ToArray();
         _libraryGrid.Clear();foreach(var item in _browserResults){string key=BrowserKey(item);_libraryGrid.AddItem((LibraryPrefs.Favorites.Contains(key)?"★ ":"")+item.Name,LibraryIcon(item));int index=_libraryGrid.ItemCount-1;_libraryGrid.SetItemMetadata(index,key);_libraryGrid.SetItemTooltip(index,item.Name+"\n"+item.Detail);}
-        _libraryCount!.Text=_browserResults.Length+" / "+_browserCatalog.Length+" items";int selected=Array.FindIndex(_browserResults,item=>BrowserKey(item)==state.Selected);if(selected>=0){_libraryGrid.Select(selected);SelectBrowserItem(selected,false);}else{_browserSelected=null;ClearBrowserPreview();_libraryDetails!.Text=_browserResults.Length==0?"No matching items. Change the filters or search.":"Select an item to preview. Drag or double-click to use.";_libraryFavorite!.Disabled=true;_libraryCollection!.Disabled=true;if(_libraryUseButton!=null){_libraryUseButton.Disabled=true;_libraryUseButton.Text=_category=="Motions"?"Apply motion / add actor":_category=="Poses"?"Apply pose / add actor":"Add to scene";}}
-        if(resetScroll){state.Scroll=0;_libraryGrid.GetVScrollBar().Value=0;}_refreshingBrowser=false;SaveLibraryPreferences();
+        _libraryCount!.Text=_browserResults.Length+" / "+_browserCatalog.Length+" items";
+        int selected=Array.FindIndex(_browserResults,item=>BrowserKey(item)==state.Selected);
+        if(selected>=0){_libraryGrid.Select(selected);SelectBrowserItem(selected,false);}
+        else
+        {
+            _browserSelected=null;ClearBrowserPreview();
+            if(_libraryPreviewHost!=null)_libraryPreviewHost.Visible=false;
+            if(_libraryDetailRow!=null)_libraryDetailRow.CustomMinimumSize=new Vector2(0,20);
+            if(_libraryActionBox!=null)_libraryActionBox.Visible=false;
+            _libraryDetails!.Text=_browserResults.Length==0?"No matching items. Change the filters or search.":"Drag or double-click an item to use.";
+            _libraryFavorite!.Disabled=true;_libraryCollection!.Disabled=true;
+            if(_libraryUseButton!=null){_libraryUseButton.Disabled=true;_libraryUseButton.Text=_category=="Motions"?"Apply motion / add actor":_category=="Poses"?"Apply pose / add actor":"Add to scene";}
+        }
+        if(resetScroll){state.Scroll=0;_libraryGrid.GetVScrollBar().Value=0;}_refreshingBrowser=false;UpdateLibraryFilterLayout();SaveLibraryPreferences();
     }
     Texture2D? LibraryIcon(ContentCard item)
     {
@@ -96,10 +198,13 @@ public partial class GoPrevisApp
     void SelectBrowserItem(int index,bool save)
     {
         if(index<0||index>=_browserResults.Length)return;var item=_browserSelected=_browserResults[index];string key=BrowserKey(item);LibraryPrefs.View(_category).Selected=key;
+        if(_libraryPreviewHost!=null)_libraryPreviewHost.Visible=true;
+        if(_libraryDetailRow!=null)_libraryDetailRow.CustomMinimumSize=new Vector2(0,106);
+        if(_libraryActionBox!=null)_libraryActionBox.Visible=true;
         _libraryDetails!.Text=item.Name+"\n"+BrowserCategory(item)+"\n"+BrowserSource(item)+(item.Animation is {} animation?"\n"+animation.Duration.ToString("0.##")+" s · "+AnimationTargetLabel(animation)+"\nEditable keys · replaces target animation":item.Motion!=null?"\n"+item.Motion.Duration.ToString("0.##")+" s · "+BrowserFamilyLabel(item.Motion.ActorFamily):"");
         if(_libraryUseButton!=null){_libraryUseButton.Disabled=false;_libraryUseButton.Text=item.Animation!=null?"Apply and edit animation":_category=="Motions"?"Apply motion / add actor":_category=="Poses"?"Apply pose / add actor":"Add to scene";}
         _libraryFavorite!.Disabled=false;_libraryFavorite.Text=LibraryPrefs.Favorites.Contains(key)?"★ Favorited":"☆ Favorite";_libraryCollection!.Disabled=false;
-        ClearBrowserPreview();var preview=CreateContentCard(item);preview.CustomMinimumSize=new Vector2(90,116);_libraryPreviewHost!.AddChild(preview);if(item.Motion!=null)preview.EmitSignal(Control.SignalName.MouseEntered);if(save)SaveLibraryPreferences();
+        ClearBrowserPreview();var preview=CreateContentCard(item);preview.CustomMinimumSize=new Vector2(82,102);_libraryPreviewHost!.AddChild(preview);if(item.Motion!=null)preview.EmitSignal(Control.SignalName.MouseEntered);if(save)SaveLibraryPreferences();
     }
     void UseBrowserItem(int index){if(index>=0&&index<_browserResults.Length)UseBrowserCard(_browserResults[index]);}
     void UseBrowserCard(ContentCard item)

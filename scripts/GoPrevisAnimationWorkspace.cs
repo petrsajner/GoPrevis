@@ -78,7 +78,16 @@ public partial class GoPrevisApp
         _animationPreset=new OptionButton{TooltipText="Apply interpolation to selected keys"};_animationPreset.AddItem("Interpolation…");
         foreach(string preset in new[]{"Linear","Bezier","Hold","Ease in/out","Stop","Auto","Flat"})_animationPreset.AddItem(preset);
         _animationPreset.ItemSelected+=i=>{if(i<=0)return;string preset=_animationPreset.GetItemText((int)i);if(_animationWorkspaceMode=="Graph")_animationGraph?.SetPreset(preset);else _animationDope?.ApplySelectedPreset(preset);_animationPreset.Select(0);};toolbar.AddChild(_animationPreset);
-        _animationFit=Button("Fit",()=>{if(_animationWorkspaceMode=="Graph")_animationGraph?.FitCurves();else _animationDope?.FitTime();});toolbar.AddChild(_animationFit);
+        var fitMenu=new MenuButton{Text="Fit ⌄",TooltipText="Fit shot time, selected keys, or graph vertical scale",FocusMode=FocusModeEnum.None};
+        fitMenu.AddThemeFontSizeOverride("font_size",11);
+        fitMenu.AddThemeStyleboxOverride("normal",CompactStyle(new Color("222228"),6,4));
+        fitMenu.AddThemeStyleboxOverride("hover",CompactStyle(new Color("303039"),6,4));
+        var fitPopup=fitMenu.GetPopup();
+        fitPopup.AddItem("Fit full shot (F)",0);
+        fitPopup.AddItem("Fit selected keys (Shift+F)",1);
+        fitPopup.AddItem("Fit graph values",2);
+        fitPopup.IdPressed+=id=>{switch(id){case 0:FitAnimationShot();if(_animationWorkspaceMode=="Graph")_animationGraph?.FitValues();break;case 1:FitAnimationSelectedKeys();break;case 2:_animationGraph?.FitValues();break;}};
+        _animationFit=fitMenu;toolbar.AddChild(fitMenu);
         BuildMotionSourceViewButton(toolbar);
         var toolbarRows=new VBoxContainer();toolbarRows.AddThemeConstantOverride("separation",1);toolbarRows.AddChild(toolbar);
         _animationToolbarSecondary=new HBoxContainer{Visible=false};_animationToolbarSecondary.AddThemeConstantOverride("separation",5);toolbarRows.AddChild(_animationToolbarSecondary);
@@ -120,6 +129,7 @@ public partial class GoPrevisApp
     {
         if(_animationGraph==null||_animationSelectedTime==null||_animationSelectedValue==null||_animationSelectedSpeed==null||_animationSelectedKeyInfo==null)return;
         int count=_animationGraph.SelectedKeyCount;_animationSelectedKeyInfo.Text=count==0?"Select a graph key":count==1?"Selected key":count+" selected keys";
+        if(_animationKeyControls!=null)_animationKeyControls.Visible=_animationWorkspaceMode=="Graph"&&count>0;
         _refreshingAnimationKeyFields=true;
         try
         {
@@ -152,7 +162,7 @@ public partial class GoPrevisApp
         if(_animationLegacyPanel!=null)_animationLegacyPanel.Visible=mode=="Clips";
         if(_animationDopePanel!=null)_animationDopePanel.Visible=mode=="Dope sheet";
         if(_animationGraphPanel!=null)_animationGraphPanel.Visible=mode=="Graph";
-        if(_animationKeyControls!=null)_animationKeyControls.Visible=mode=="Graph";
+        if(_animationKeyControls!=null)_animationKeyControls.Visible=mode=="Graph"&&(_animationGraph?.SelectedKeyCount??0)>0;
         if(_animationGraphKind!=null)_animationGraphKind.Visible=mode=="Graph";
         foreach(var control in new Control?[]{_animationSearch,_animationAnimatedOnly,_animationSelectedOnly,_animationPinnedOnly,_animationExpandButton,_animationKeyButton})if(control!=null)control.Visible=mode!="Clips";
         if(_animationPreset!=null)_animationPreset.Visible=mode!="Clips";
@@ -214,7 +224,7 @@ public partial class GoPrevisApp
                 (_animationAnimatedOnly?.ButtonPressed!=true||AnimationHasKeys(channel))&&
                 (_animationPinnedOnly?.ButtonPressed!=true||_animationPinnedChannels.Contains(channel.Identity))&&
                 terms.All(term=>(channel.TargetName+" "+channel.Group+" "+channel.Label+" "+channel.Path).Contains(term,StringComparison.OrdinalIgnoreCase))).ToList();
-            var hash=new HashCode();foreach(var c in filtered){hash.Add(c.Identity);hash.Add(c.TargetName);hash.Add(c.Group);hash.Add(c.Label);hash.Add(AnimationHasKeys(c));}foreach(string value in _animationExpanded)hash.Add(value);hash.Add(search);int nextHash=hash.ToHashCode();
+            var hash=new HashCode();foreach(var c in filtered){hash.Add(c.Identity);hash.Add(c.TargetName);hash.Add(c.Group);hash.Add(c.Label);hash.Add(AnimationHasKeys(c));}foreach(string value in _animationExpanded)hash.Add(value);hash.Add(search);hash.Add(selectedId);int nextHash=hash.ToHashCode();
             if(nextHash!=_animationStructureHash)
             {
                 _animationStructureHash=nextHash;var roots=new List<AnimationHierarchyNode>();
@@ -229,6 +239,19 @@ public partial class GoPrevisApp
                     }
                     node.Children.Add(new(){Key="channel:"+channel.Identity,Label=channel.Label,TargetId=channel.TargetId,Binding=channel,Channels=new(){channel.Identity}});
                 }
+                // Smart ordering: prioritize currently selected item, pinned items, and animated items over static props.
+                var orderedRoots = roots
+                    .Select((root, idx) => (
+                        root,
+                        idx,
+                        selectedRank: root.TargetId == selectedId ? 0 : 1,
+                        pinnedRank: root.Channels.Any(_animationPinnedChannels.Contains) ? 0 : 1,
+                        animatedRank: root.Channels.Any(id => _animationChannelMap.TryGetValue(id, out var ch) && AnimationHasKeys(ch)) ? 0 : 1))
+                    .OrderBy(x => x.selectedRank)
+                    .ThenBy(x => x.pinnedRank)
+                    .ThenBy(x => x.animatedRank)
+                    .ThenBy(x => x.idx)
+                    .Select(x => x.root);
                 _animationRows=new();
                 void Visit(AnimationHierarchyNode node,int depth)
                 {
@@ -236,7 +259,7 @@ public partial class GoPrevisApp
                     _animationRows.Add(new(){Key=node.Key,Label=node.Label,TargetId=node.TargetId,Depth=depth,IsGroup=group,Expanded=expanded,Channels=node.Channels});
                     if(group&&expanded)foreach(var child in node.Children)Visit(child,depth+1);
                 }
-                foreach(var root in roots)Visit(root,0);
+                foreach(var root in orderedRoots)Visit(root,0);
             }
             _animationDope?.RefreshRows();_animationHierarchy?.RefreshRows();
             if(_animationGraph!=null)
@@ -263,7 +286,7 @@ public partial class GoPrevisApp
         if(_animationWorkspaceMode=="Clips"||_animationWorkspace==null||!_animationWorkspace.IsVisibleInTree())return false;
         var focus=GetViewport().GuiGetFocusOwner();bool inside=focus!=null&&(_animationWorkspace==focus||_animationWorkspace.IsAncestorOf(focus));
         if(!inside||focus is LineEdit or TextEdit)return false;
-        if(key.Keycode==Key.K){KeyAnimationChannels(ActiveAnimationChannels);return true;}
+        if(!key.CtrlPressed&&!key.AltPressed&&!key.MetaPressed&&key.Keycode==Key.K){KeyAnimationChannels(ActiveAnimationChannels);return true;}
         if(key.Keycode==Key.Delete)
         {
             if(_animationWorkspaceMode=="Graph")

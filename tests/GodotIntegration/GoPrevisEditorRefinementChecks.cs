@@ -89,8 +89,8 @@ public partial class GoPrevisApp
 
             ClearObjects();SetTime(0);_lighting.DirectionalEnabled=false;ApplySceneSettings(new(){Brightness=.1f});
             Check(!Descendants(_world).OfType<Light3D>().Any(l=>l.IsVisibleInTree()),"a neutral scene starts without any active explicit light");
-            AddObject("box",Vector3.Zero);ShowCategory("Objects");
-            Check(Descendants(_library).OfType<Button>().Any(b=>b.Text=="+ Point light")&&Descendants(_library).OfType<Button>().Any(b=>b.Text=="+ Directional light"),"both light types are discoverable in Objects / 3D scene / Global lighting");
+            AddObject("box",Vector3.Zero);ShowCategory("Scene");
+            Check(Descendants(_library).OfType<Button>().Any(b=>b.Text=="+ Point light")&&Descendants(_library).OfType<Button>().Any(b=>b.Text=="+ Directional light"),"both light types are discoverable in Scene lighting panel");
             AddSceneLight("point_light");var point=_selected!;string pointId=point.Data.Id;point.Data.Position=new[]{-3f,4f,2f};SetTime(0);
             Check(_lightPanel!.Visible&&point.Node.GetNode<OmniLight3D>("Light").ShadowEnabled&&point.Node.Position.Y==4,"a selected point light exposes properties and defaults to real shadows");
             _lightEnergy.Value=1.6;_lightRange.Value=12;

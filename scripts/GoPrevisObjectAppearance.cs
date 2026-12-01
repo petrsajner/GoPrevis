@@ -135,12 +135,12 @@ public partial class GoPrevisApp
         {
             if(_refreshing)return;PushUndo();if(_selectedCamera is {} camera)camera.ShowLabel=shown;else if(_selected is {} entry){entry.Data.Appearance??=new();entry.Data.Appearance.ShowLabel=shown;}RefreshAllObjectLabels();
         };_objectAppearancePanel.AddChild(_objectShowLabel);
-        _objectMaterialHeader=Button("▾ Material",()=>{},true);_objectMaterialHeader.Alignment=HorizontalAlignment.Left;_objectMaterialHeader.ButtonPressed=true;_objectAppearancePanel.AddChild(_objectMaterialHeader);
+        _objectMaterialHeader=Button("▾ Material",()=>{},true);_objectMaterialHeader.Alignment=HorizontalAlignment.Left;_objectMaterialHeader.ClipText=true;_objectMaterialHeader.AddThemeFontSizeOverride("font_size",11);_objectMaterialHeader.AddThemeStyleboxOverride("normal",CompactStyle(new Color("24232b"),6,4));_objectMaterialHeader.ButtonPressed=true;_objectAppearancePanel.AddChild(_objectMaterialHeader);
         _objectMaterialControls=new VBoxContainer();_objectMaterialControls.AddThemeConstantOverride("separation",4);_objectAppearancePanel.AddChild(_objectMaterialControls);
         _objectOpacity=Spin(0,100,.1,100);_objectOpacity.SizeFlagsHorizontal=SizeFlags.ExpandFill;
         _objectOpacity.ValueChanged+=value=>{if(!_refreshing&&_selected!=null)AnimationBindings(_selected.Data.Id).First(b=>b.Path=="Opacity").Write?.Invoke(value/100);};
         _objectMaterialControls.AddChild(Row(Text("Opacity",11,true),_objectOpacity,Text("%",11,true),AnimatedParameterKey("Opacity")));
-        _objectMaterialHeader.Pressed+=()=>{_objectMaterialExpanded=!_objectMaterialExpanded;_objectMaterialControls.Visible=_objectMaterialExpanded;_objectMaterialHeader.Text=(_objectMaterialExpanded?"▾ ":"▸ ")+"Material";_objectMaterialHeader.ButtonPressed=_objectMaterialExpanded;};
+        _objectMaterialHeader.Pressed+=()=>{_objectMaterialExpanded=!_objectMaterialExpanded;_objectMaterialControls.Visible=_objectMaterialExpanded;UpdateMaterialHeaderLabel();};
         _objectColor=new ColorPickerButton{EditAlpha=false,CustomMinimumSize=new Vector2(42,27)};_objectColorHex=new LineEdit{PlaceholderText="#RRGGBB",SizeFlagsHorizontal=SizeFlags.ExpandFill};_objectColorHex.TextSubmitted+=hex=>
         {
             if(_refreshing||_selected==null)return;string value=hex.Trim();if(!Color.HtmlIsValid(value)){Error("Enter a valid RGB color, for example #b8bcc8.");return;}SetSelectedObjectColor(Color.FromHtml(value));
@@ -176,7 +176,16 @@ public partial class GoPrevisApp
             }
             var color=AppearanceColor(_selected!.Data.Appearance??new());if(color==null){var mesh=Descendants(_selected.Node).OfType<MeshInstance3D>().FirstOrDefault(m=>m.Mesh!=null);color=mesh?.GetActiveMaterial(0) is BaseMaterial3D material?material.AlbedoColor:new Color("b8bcc8");}
             _objectColor.Color=color.Value;_objectColorHex.Text="#"+color.Value.ToHtml(false);_objectOriginalColor.Disabled=_selected.Data.Appearance?.ColorOverride==null;
+            UpdateMaterialHeaderLabel();
         }
         _refreshing=old;
+    }
+    void UpdateMaterialHeaderLabel()
+    {
+        if(_objectMaterialHeader==null)return;
+        string pct=_objectOpacity!=null?$"{_objectOpacity.Value:0}%":"100%";
+        string hex=_selected?.Data.Appearance?.ColorOverride!=null&&_objectColorHex!=null?" · "+_objectColorHex.Text:"";
+        _objectMaterialHeader.Text=(_objectMaterialExpanded?"▾ ":"▸ ")+"Material · "+pct+hex;
+        _objectMaterialHeader.ButtonPressed=_objectMaterialExpanded;
     }
 }

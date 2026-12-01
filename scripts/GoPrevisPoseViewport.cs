@@ -91,8 +91,17 @@ public partial class GoPrevisApp
         foreach(var pair in points)
         {
             bool selected=pair.Key==_poseBone,hovered=pair.Key==_poseViewportHoverBone;
+            bool pinnedFoot=_posePinFeet&&pair.Key is "LeftFoot" or "RightFoot";
+            if(pinnedFoot)canvas.DrawArc(pair.Value,selected?10:8,0,Mathf.Tau,18,new Color("68d3b8"),1.6f,true);
             canvas.DrawCircle(pair.Value,selected?7:hovered?6:4.5f,new Color("15151c"));
-            canvas.DrawCircle(pair.Value,selected?5.2f:hovered?4.6f:3.2f,selected?new Color("f2d291"):hovered?Colors.White:new Color("c9bff0"));
+            canvas.DrawCircle(pair.Value,selected?5.2f:hovered?4.6f:3.2f,selected?new Color("f2d291"):hovered?Colors.White:pinnedFoot?new Color("7be3c8"):new Color("c9bff0"));
+            if(hovered&&!selected)
+            {
+                string tip=PoseViewportBoneLabel(pair.Key)+(pinnedFoot?" (pinned)":"");
+                var pos=pair.Value+new Vector2(10,-8);
+                canvas.DrawRect(new Rect2(pos.X-4,pos.Y-12,tip.Length*6.5f+10,16),new Color(.08f,.08f,.11f,.88f));
+                canvas.DrawString(ThemeDB.FallbackFont,pos,tip,fontSize:11,modulate:new Color("f2eef9"));
+            }
         }
         Vector3 origin=PoseViewportWorldJoint(actor,_poseBone);if(!PoseViewportProject(origin,out var center))return;
         float length=PoseViewportLength(origin);bool move=EffectivePoseTool=="Move"&&PoseViewportCanMove(_poseBone);

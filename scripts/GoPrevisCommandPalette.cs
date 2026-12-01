@@ -1,0 +1,211 @@
+using Godot;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace GoPrevis;
+
+public partial class GoPrevisApp
+{
+    sealed record PaletteCommand(string Category, string Label, string Hint, Action Execute);
+
+    Window? _commandPaletteWindow;
+    LineEdit? _commandPaletteInput;
+    ItemList? _commandPaletteList;
+    List<PaletteCommand> _commandPaletteAll = new();
+    List<PaletteCommand> _commandPaletteFiltered = new();
+
+    void OpenCommandPalette()
+    {
+        if (IsBusy) return;
+        EnsureCommandPaletteBuilt();
+        _commandPaletteAll = BuildCommandPaletteEntries();
+        _commandPaletteInput!.Text = "";
+        RefreshCommandPaletteList("");
+        _commandPaletteWindow!.PopupCentered(new Vector2I(520, 420));
+        _commandPaletteInput.GrabFocus();
+    }
+
+    void EnsureCommandPaletteBuilt()
+    {
+        if (_commandPaletteWindow != null && GodotObject.IsInstanceValid(_commandPaletteWindow)) return;
+        _commandPaletteWindow = new Window
+        {
+            Title = "Command Palette (Ctrl+K)",
+            Transient = true,
+            Exclusive = true,
+            Unresizable = false,
+            MinSize = new Vector2I(440, 320),
+            Size = new Vector2I(520, 420)
+        };
+        var panel = new PanelContainer();
+        panel.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        var style = CompactStyle(new Color("19191f"), 10, 10);
+        style.BorderColor = new Color("5a5170");
+        style.SetBorderWidthAll(1);
+        panel.AddThemeStyleboxOverride("panel", style);
+
+        var root = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill };
+        root.AddThemeConstantOverride("separation", 8);
+
+        _commandPaletteInput = new LineEdit
+        {
+            PlaceholderText = "Type a command, object, camera, view, or workspace…",
+            ClearButtonEnabled = true,
+            CustomMinimumSize = new Vector2(0, 34),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        _commandPaletteInput.AddThemeFontSizeOverride("font_size", 13);
+        _commandPaletteInput.TextChanged += RefreshCommandPaletteList;
+        _commandPaletteInput.TextSubmitted += _ => ExecuteSelectedPaletteCommand();
+        _commandPaletteInput.GuiInput += input =>
+        {
+            if (input is not InputEventKey { Pressed: true } key) return;
+            if (key.Keycode == Key.Escape) { _commandPaletteWindow!.Hide(); _commandPaletteInput.AcceptEvent(); return; }
+            if (key.Keycode == Key.Down) { MovePaletteSelection(1); _commandPaletteInput.AcceptEvent(); return; }
+            if (key.Keycode == Key.Up) { MovePaletteSelection(-1); _commandPaletteInput.AcceptEvent(); return; }
+        };
+        root.AddChild(_commandPaletteInput);
+
+        _commandPaletteList = new ItemList
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            SelectMode = ItemList.SelectModeEnum.Single
+        };
+        _commandPaletteList.AddThemeFontSizeOverride("font_size", 12);
+        _commandPaletteList.ItemActivated += index => ExecutePaletteCommandAt((int)index);
+        _commandPaletteList.ItemClicked += (index, _, button) => { if (button == (long)MouseButton.Left) ExecutePaletteCommandAt((int)index); };
+        root.AddChild(_commandPaletteList);
+
+        var hint = Text("Enter: run · ↑/↓: navigate · Esc: close", 10, true);
+        root.AddChild(hint);
+
+        panel.AddChild(root);
+        _commandPaletteWindow.AddChild(panel);
+        _commandPaletteWindow.CloseRequested += () => _commandPaletteWindow.Hide();
+        AddChild(_commandPaletteWindow);
+    }
+
+    void MovePaletteSelection(int delta)
+    {
+        if (_commandPaletteList == null || _commandPaletteList.ItemCount == 0) return;
+        int current = _commandPaletteList.IsAnythingSelected() ? _commandPaletteList.GetSelectedItems()[0] : 0;
+        int next = Math.Clamp(current + delta, 0, _commandPaletteList.ItemCount - 1);
+        _commandPaletteList.Select(next);
+        _commandPaletteList.EnsureCurrentIsVisible();
+    }
+
+    void ExecuteSelectedPaletteCommand()
+    {
+        if (_commandPaletteList == null || _commandPaletteFiltered.Count == 0) return;
+        int idx = _commandPaletteList.IsAnythingSelected() ? _commandPaletteList.GetSelectedItems()[0] : 0;
+        ExecutePaletteCommandAt(idx);
+    }
+
+    void ExecutePaletteCommandAt(int index)
+    {
+        if (_commandPaletteWindow?.Visible != true) return;
+        if (index < 0 || index >= _commandPaletteFiltered.Count) return;
+        var cmd = _commandPaletteFiltered[index];
+        _commandPaletteWindow?.Hide();
+        try { cmd.Execute(); }
+        catch (Exception ex) { Error(ex.Message); }
+    }
+
+    void RefreshCommandPaletteList(string query)
+    {
+        if (_commandPaletteList == null) return;
+        string q = (query ?? "").Trim();
+        var terms = q.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        _commandPaletteFiltered = _commandPaletteAll
+            .Where(c => terms.All(t => (c.Category + " " + c.Label + " " + c.Hint).Contains(t, StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+        _commandPaletteList.Clear();
+        foreach (var cmd in _commandPaletteFiltered)
+        {
+            string line = string.IsNullOrEmpty(cmd.Hint) ? $"[{cmd.Category}]  {cmd.Label}" : $"[{cmd.Category}]  {cmd.Label}   ·   {cmd.Hint}";
+            _commandPaletteList.AddItem(line);
+        }
+        if (_commandPaletteList.ItemCount > 0) _commandPaletteList.Select(0);
+    }
+
+    List<PaletteCommand> BuildCommandPaletteEntries()
+    {
+        var list = new List<PaletteCommand>
+        {
+            // Transform & Tools
+            new("Tool", "Arrange (floor drag)", "Q", () => SetTransformTool(TransformToolMode.Arrange)),
+            new("Tool", "Move gizmo", "W", () => SetTransformTool(TransformToolMode.Move)),
+            new("Tool", "Rotate gizmo", "E", () => SetTransformTool(TransformToolMode.Rotate)),
+            new("Tool", "Scale gizmo", "R", () => SetTransformTool(TransformToolMode.Scale)),
+            new("Tool", "Toggle World / Local axes", _gizmoLocalSpace ? "Now: Local" : "Now: World", ToggleGizmoSpace),
+            new("Tool", "Toggle Snap magnet", _gizmoSnapEnabled ? "Now: ON" : "Now: OFF", ToggleGizmoSnap),
+            new("Tool", "Toggle Auto key", _autoKey ? "Now: ON" : "Now: OFF", () => SetAutoKey(!_autoKey)),
+            new("Tool", "Edit body pose", "Pose corrections", StartPoseEditing),
+            new("Tool", "Draw travel path", "Selected object", StartDrawingPath),
+            new("Tool", "Place selected on ground", "Snap Y to floor", PlaceSelectedOnGround),
+            new("Tool", "Frame selected", "F", FrameSelected),
+            new("Tool", "Rename selected", "F2", OpenRenameSelectedDialog),
+            new("Tool", "Duplicate selected", "Ctrl+D", DuplicateSelected),
+            new("Tool", "Delete selected", "Del", DeleteSelected),
+
+            // Scene & Outliner
+            new("Scene", "Lock environment / static props", "Protect background", LockEnvironmentObjects),
+            new("Scene", "Unlock all scene items", "Outliner", UnlockAllSceneItems),
+            new("Scene", "Show all hidden objects", "Outliner", ShowAllHiddenObjects),
+            new("Add", "Add Point light", "Scene light", () => AddSceneLight("point_light")),
+            new("Add", "Add Directional light", "Scene light", () => AddSceneLight("directional_light")),
+            new("Add", "Add Camera from current view", "New camera", () => AddCameraFromView(false)),
+            new("Add", "Duplicate active camera", "New camera", () => AddCameraFromView(true)),
+            new("Add", "Add Blockout box", "Primitive prop", () => AddFromLibrary("box")),
+
+            // Views & Overlays
+            new("View", "Perspective view", "3D orbit", () => SetEditorAxisView("Perspective")),
+            new("View", "Top orthographic view", "Numpad 7", () => SetEditorAxisView("Top")),
+            new("View", "Front orthographic view", "Numpad 1", () => SetEditorAxisView("Front")),
+            new("View", "Right orthographic view", "Numpad 3", () => SetEditorAxisView("Right")),
+            new("View", "Back orthographic view", "Ctrl+Numpad 1", () => SetEditorAxisView("Back")),
+            new("View", "Left orthographic view", "Ctrl+Numpad 3", () => SetEditorAxisView("Left")),
+            new("View", "Toggle Perspective / Orthographic", "Numpad 5", TogglePerspectiveOrthographicInPlace),
+            new("View", "Toggle Camera view", "Numpad 0", TogglePilot),
+            new("View", "Toggle Rule of thirds", "Guides", () => ChangeSceneSetting(s => s.ShowRuleOfThirds = !s.ShowRuleOfThirds)),
+            new("View", "Toggle Safe frames (90%/80%)", "Guides", () => ChangeSceneSetting(s => s.ShowSafeFrames = !s.ShowSafeFrames)),
+            new("View", "Toggle Camera frustums", "Overlays", () => { _showCameraFrustums = !_showCameraFrustums; UiPrefs.ShowCameraFrustums = _showCameraFrustums; SaveUiPreferences(); UpdatePreview(); }),
+            new("View", "Toggle Timecode / Frame counter", "Transport", ToggleTimeDisplayFormat),
+
+            // Workspaces
+            new("Workspace", "Layout workspace", "Balanced 3D + Library + Timeline", () => ApplyWorkspacePreset("Layout")),
+            new("Workspace", "Animate workspace", "Tall Dope Sheet / Graph", () => ApplyWorkspacePreset("Animate")),
+            new("Workspace", "Camera workspace", "Expanded live camera preview", () => ApplyWorkspacePreset("Camera")),
+
+            // Dialogs & File
+            new("File", "Export shot…", "Video & AI passes", OpenShotExport),
+            new("File", "Export frame…", "Single PNG", ExportFrame),
+            new("File", "Save project", "Ctrl+S", SaveProject),
+            new("File", "Open project…", "Ctrl+O", OpenProject),
+            new("File", "New scene", "Reset", NewScene),
+            new("Tools", "Open AI Director…", "Generate / edit shot", OpenAiDirector),
+            new("Tools", "Project setup…", "Aspect ratio & FPS", OpenProjectSetup),
+            new("Tools", "Preferences & navigation…", NavigationPreset, OpenPreferencesDialog),
+            new("Help", "Open English PDF User Guide", "Manual", OpenBundledPdfManual)
+        };
+
+        // Live scene cameras
+        foreach (var cam in _cameras)
+        {
+            var captured = cam;
+            list.Add(new("Camera", captured.Name, captured.Rig == _shot ? "Active · Select" : "Select & activate", () => SelectCamera(captured)));
+        }
+
+        // Live scene objects
+        foreach (var entry in _entries)
+        {
+            var captured = entry;
+            string flags = (captured.Data.Locked ? "[Locked] " : "") + (!captured.Data.Visible ? "Hidden" : captured.Data.Kind);
+            list.Add(new("Object", captured.Data.Name, flags.Trim(), () => { Select(captured); FrameSelected(); }));
+        }
+
+        return list;
+    }
+}

@@ -59,6 +59,7 @@ public partial class GoPrevisApp
         else if (args.Contains("--manual-pose-test")) _ = RunManualPoseChecksAndQuit();
         else if (args.Contains("--pose-test")) _ = RunPoseChecksAndQuit();
         else if (args.Contains("--content-test")) _ = RunContentChecksAndQuit();
+        else if (args.Contains("--ux-clickthrough")) _ = RunUxClickthroughChecksAndQuit();
         else if (args.Contains("--features-test")) _ = RunFeaturesChecksAndQuit();
         else if (args.Contains("--smoke-test")) _ = RunSmokeChecks();
         else return false;

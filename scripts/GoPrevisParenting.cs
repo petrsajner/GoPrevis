@@ -7,16 +7,30 @@ namespace GoPrevis;
 
 public partial class GoPrevisApp
 {
-    VBoxContainer? _parentingBox;
+    VBoxContainer? _parentingBox, _parentingContent;
+    Button? _parentingHeader;
     OptionButton? _parentTargetChoice, _parentBoneChoice;
     CheckButton? _parentInheritRotation;
-    bool _refreshingParenting;
+    bool _refreshingParenting, _parentingExpanded;
 
     void BuildParentingInspector()
     {
         _parentingBox = new VBoxContainer();
         _parentingBox.AddThemeConstantOverride("separation", 4);
-        _parentingBox.AddChild(Text("ATTACH / PARENT", 11, true));
+        _parentingHeader = Button("▸ Attach / Parent · World", () =>
+        {
+            _parentingExpanded = !_parentingExpanded;
+            if (_parentingContent != null) _parentingContent.Visible = _parentingExpanded;
+            UpdateParentingHeaderLabel();
+        }, true);
+        _parentingHeader.Alignment = HorizontalAlignment.Left;
+        _parentingHeader.ClipText = true;
+        _parentingHeader.AddThemeFontSizeOverride("font_size", 11);
+        _parentingHeader.AddThemeStyleboxOverride("normal", CompactStyle(new Color("24232b"), 6, 4));
+        _parentingBox.AddChild(_parentingHeader);
+
+        _parentingContent = new VBoxContainer { Visible = false };
+        _parentingContent.AddThemeConstantOverride("separation", 4);
         _parentTargetChoice = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill, FitToLongestItem = false, ClipText = true };
         _parentTargetChoice.TooltipText = "Attach this object to another scene object or character bone.";
         _parentTargetChoice.ItemSelected += index =>
@@ -26,7 +40,7 @@ public partial class GoPrevisApp
             if (string.IsNullOrEmpty(targetId)) DetachObjectParent(_selected, keepWorldPose: true);
             else AttachObjectParent(_selected, targetId, "", keepWorldPose: true);
         };
-        _parentingBox.AddChild(Row(Text("Parent", 11, true), _parentTargetChoice));
+        _parentingContent.AddChild(Row(Text("Parent", 11, true), _parentTargetChoice));
 
         _parentBoneChoice = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill, FitToLongestItem = false, ClipText = true, Visible = false };
         _parentBoneChoice.TooltipText = "Optional skeletal bone on the parent rig (e.g. RightHand, Head).";
@@ -36,7 +50,7 @@ public partial class GoPrevisApp
             string bone = _parentBoneChoice.GetItemMetadata((int)index).AsString();
             AttachObjectParent(_selected, _selected.Data.Parent.TargetId, bone, keepWorldPose: true);
         };
-        _parentingBox.AddChild(_parentBoneChoice);
+        _parentingContent.AddChild(_parentBoneChoice);
 
         _parentInheritRotation = new CheckButton { Text = "Inherit parent rotation", ButtonPressed = true, Visible = false };
         _parentInheritRotation.Toggled += value =>
@@ -47,8 +61,23 @@ public partial class GoPrevisApp
             SetTime(_time);
             RefreshProjectDirtyState();
         };
-        _parentingBox.AddChild(_parentInheritRotation);
+        _parentingContent.AddChild(_parentInheritRotation);
+        _parentingBox.AddChild(_parentingContent);
         _inspector.AddChild(_parentingBox);
+    }
+
+    void UpdateParentingHeaderLabel()
+    {
+        if (_parentingHeader == null) return;
+        string summary = "World";
+        if (_selected?.Data.Parent is { } parent && !string.IsNullOrEmpty(parent.TargetId))
+        {
+            var target = _entries.FirstOrDefault(e => e.Data.Id == parent.TargetId);
+            summary = target?.Data.Name ?? "Parent";
+            if (!string.IsNullOrEmpty(parent.BoneName)) summary += $" ({parent.BoneName})";
+        }
+        _parentingHeader.Text = (_parentingExpanded ? "▾ " : "▸ ") + "Attach / Parent · " + summary;
+        _parentingHeader.ButtonPressed = _parentingExpanded;
     }
 
     internal bool WouldCreateParentCycle(string childId, string? targetId)
@@ -124,6 +153,7 @@ public partial class GoPrevisApp
         };
         SetTime(_time);
         UpdateParentingInspector();
+        RefreshObjects();
         RefreshProjectDirtyState();
         Status($"{child.Data.Name} attached to {target.Data.Name}" + (string.IsNullOrEmpty(boneName) ? "." : $" ({boneName})."));
     }
@@ -140,6 +170,7 @@ public partial class GoPrevisApp
         child.Data.Parent = null;
         SetTime(_time);
         UpdateParentingInspector();
+        RefreshObjects();
         RefreshProjectDirtyState();
         Status($"{child.Data.Name} detached to world space.");
     }
@@ -249,6 +280,9 @@ public partial class GoPrevisApp
             }
             _parentInheritRotation.Visible = parentEntry != null;
             _parentInheritRotation.ButtonPressed = _selected.Data.Parent?.InheritRotation ?? true;
+            if (parentEntry != null) _parentingExpanded = true;
+            if (_parentingContent != null) _parentingContent.Visible = _parentingExpanded;
+            UpdateParentingHeaderLabel();
         }
         finally { _refreshingParenting = old; }
     }

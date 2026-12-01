@@ -10,7 +10,7 @@ Setup installs GoPrevis for your Windows account. It includes the Godot and .NET
 
 GoPrevis includes its own base Python and the wheels for NumPy and Pillow in an offline maintenance installer. During installation it creates a standard Python virtual environment (`venv`) at the chosen destination. Setup checks that the environment can perform a NumPy calculation and process a PNG with Pillow.
 
-If you skipped this component or it needs repair, open **Edit → Python environment…** in GoPrevis. Check the status and use the install or repair button. The same maintenance installer is available under `tools\runtime-setup` in the program folder. Use the environment dialog again after moving a portable copy to a different folder.
+If you skipped this component or it needs repair, open **Tools → Python environment…** in GoPrevis. Check the status and use the install or repair button. The same maintenance installer is available under `tools\runtime-setup` in the program folder. Use the environment dialog again after moving a portable copy to a different folder.
 
 To run a script for modeling or texture preparation, copy the interpreter path from this dialog. For example, in PowerShell with the default installation:
 

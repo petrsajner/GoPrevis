@@ -29,7 +29,7 @@ public partial class GoPrevisApp
         Require(Math.Abs(_selectedCamera!.Rig.FocalLengthMm-65)<.01&&Math.Abs(_selectedCamera.Rig.RotationDegrees.Y-40)<.01
             &&_selectedCamera.PropertyAnimation.Channels.TryGetValue("Transform.Rotation.Y",out var rotationY)&&rotationY.Keys.Count>=2,"Camera object inspector edits and keys independent rotation and lens");
         var camera=_selectedCamera;var pose=camera.Rig.GlobalTransform;SetTime(1);SetTime(4);Require(pose.IsEqualApprox(camera.Rig.GlobalTransform),"Camera channel keys evaluate independently");
-        Require(_objectList.ItemCount==_entries.Count+_cameras.Count,"Cameras are included in unified object list");
+        Require(OutlinerItemCount==_entries.Count+_cameras.Count,"Cameras are included in unified object list");
         var fox=_entries.First(e=>e.Data.ActorFamily=="fox");fox.Data.MotionClips[0].Duration=3;RebuildTrack(fox);DropMotion("fox-run",fox,fox.Node.Position);
         Require(fox.NativeTrack?.ClipCount==2&&fox.Data.MotionClips[1].SourceAnimation=="Run","Animal motion library applies native walk/run sequence");
         fox.Data.Path=new ActorPathData{Enabled=true,Duration=8,Points=new(){new float[]{2.3f,0,1.3f},new float[]{1.5f,0,2.5f},new float[]{-.5f,0,2.5f}}};fox.Data.Rotation=new float[]{0,25,0};

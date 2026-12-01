@@ -78,7 +78,7 @@ public partial class GoPrevisApp
         if(input is InputEventMouseButton {ButtonIndex:MouseButton.Middle} button)
         {
             if(!button.Pressed){bool was=_middleZoom;_middleZoom=false;_zoomUndo=false;return was;}
-            if(!button.AltPressed)return false;
+            if(!button.AltPressed||NavigationPreset!="GoPrevis")return false;
             ReleasePoseViewportDrag();ReleaseObjectGizmoDrag();_middleZoom=true;_middleDown=false;_zoomUndo=false;return true;
         }
         if(!_middleZoom||input is not InputEventMouseMotion motion)return false;
@@ -90,6 +90,12 @@ public partial class GoPrevisApp
     }
     PhysicsRayQueryParameters3D ScenePickQuery(Vector3 from,Vector3 to)
     {
-        var query=PhysicsRayQueryParameters3D.Create(from,to,1);query.Exclude=new Godot.Collections.Array<Rid>(_cameras.Where(c=>!c.Rig.IsVisibleInTree()).SelectMany(c=>Descendants(c.Rig).OfType<CollisionObject3D>()).Select(c=>c.GetRid()));return query;
+        var query=PhysicsRayQueryParameters3D.Create(from,to,1);
+        var excluded=new Godot.Collections.Array<Rid>();
+        foreach(var c in _cameras.Where(c=>!c.Rig.IsVisibleInTree()||c.Locked))
+            foreach(var body in Descendants(c.Rig).OfType<CollisionObject3D>())excluded.Add(body.GetRid());
+        foreach(var e in _entries.Where(e=>!e.Data.Visible||!e.Node.IsVisibleInTree()||e.Data.Locked))
+            foreach(var body in Descendants(e.Node).OfType<CollisionObject3D>())excluded.Add(body.GetRid());
+        query.Exclude=excluded;return query;
     }
 }

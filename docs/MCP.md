@@ -12,7 +12,7 @@ For **Codex**, run the following from PowerShell after installation:
 codex mcp add goprevis -- "$env:LOCALAPPDATA\Programs\GoPrevis\tools\mcp\goprevis-mcp.exe"
 ```
 
-For **Claude Desktop** and other JSON-based clients, add this entry to the existing `mcpServers` object. Substitute your account name and installation folder. **Edit → Copy MCP client configuration** in GoPrevis also copies an entry with the actual absolute path.
+For **Claude Desktop** and other JSON-based clients, add this entry to the existing `mcpServers` object. Substitute your account name and installation folder. **Tools → Copy MCP client configuration** in GoPrevis also copies an entry with the actual absolute path.
 
 ```json
 {
@@ -25,11 +25,11 @@ For **Claude Desktop** and other JSON-based clients, add this entry to the exist
 }
 ```
 
-Reload the client’s MCP configuration or restart that client after initial setup. Every subsequent GoPrevis launch uses the same registration. Local agent access is enabled by default. **Edit → Allow local AI agents (MCP)** changes the preference for this Windows account across open windows and future launches. Turning it off also prevents the helper from starting the editor for a live request. Offline documentation remains available.
+Reload the client’s MCP configuration or restart that client after initial setup. Every subsequent GoPrevis launch uses the same registration. Local agent access is enabled by default. **Tools → Allow local AI agents (MCP)** changes the preference for this Windows account across open windows and future launches. Turning it off also prevents the helper from starting the editor for a live request. Offline documentation remains available.
 
 ## Work with the editor closed
 
-Call **get_python_environment** to check the private Python installation beside the registered GoPrevis helper. If it is ready, use the reported venv interpreter path for local modeling or image-preparation scripts in a client with permission to run local processes. If it needs installation or repair, open **Edit → Python environment…** in GoPrevis.
+Call **get_python_environment** to check the private Python installation beside the registered GoPrevis helper. If it is ready, use the reported venv interpreter path for local modeling or image-preparation scripts in a client with permission to run local processes. If it needs installation or repair, open **Tools → Python environment…** in GoPrevis.
 
 - **get_program_guide** returns a topic index, machine-readable tool and operation names, and the recommended scene workflow.
 - **search_program_help** finds relevant passages. **read_program_help** reads a topic in pages. The same material is available through standard MCP resources.

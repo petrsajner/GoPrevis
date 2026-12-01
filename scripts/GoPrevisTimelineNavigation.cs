@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 
@@ -11,8 +12,83 @@ public partial class GoPrevisApp
     TimelineNavigator? _animationNavigator;
     HBoxContainer? _animationNavigationControls;
     Label? _animationViewRangeLabel;
-    Button? _animationFitValues;
+    Button? _animationFitValues, _autoKeyButton, _timeDisplayButton;
+    bool _showFrameCounter;
     bool _animationSpaceHeld,_animationSpacePanned;
+
+    void SetAutoKey(bool enabled)
+    {
+        _autoKey = enabled;
+        StyleAutoKeyButton();
+        Status(enabled ? "Auto key ON · transform and parameter edits record keyframes automatically." : "Auto key off.");
+    }
+    void StyleAutoKeyButton()
+    {
+        if (_autoKeyButton == null) return;
+        _autoKeyButton.ButtonPressed = _autoKey;
+        var normal = CompactStyle(_autoKey ? new Color("7d2027") : new Color("222228"), 6, 3);
+        var hover = CompactStyle(_autoKey ? new Color("962831") : new Color("303039"), 6, 3);
+        var pressed = CompactStyle(new Color("8c242b"), 6, 3);
+        if (_autoKey) { normal.BorderColor = new Color("e05555"); normal.SetBorderWidthAll(1); hover.BorderColor = new Color("f06868"); hover.SetBorderWidthAll(1); }
+        pressed.BorderColor = new Color("e05555"); pressed.SetBorderWidthAll(1);
+        _autoKeyButton.AddThemeStyleboxOverride("normal", normal);
+        _autoKeyButton.AddThemeStyleboxOverride("hover", hover);
+        _autoKeyButton.AddThemeStyleboxOverride("pressed", pressed);
+        _autoKeyButton.AddThemeColorOverride("font_color", _autoKey ? new Color("ffd2d2") : new Color("b8b5c4"));
+        _autoKeyButton.AddThemeColorOverride("font_pressed_color", new Color("ffd8d8"));
+    }
+    void ToggleTimeDisplayFormat()
+    {
+        _showFrameCounter = !_showFrameCounter;
+        SetTime(_time);
+    }
+    void StepFrame(int deltaFrames)
+    {
+        StopHistoryPlayback();
+        double step = 1.0 / Math.Max(1, _fps);
+        double next = Math.Clamp(Math.Round(_time / step + deltaFrames) * step, 0, _duration);
+        SetTime(next);
+    }
+    void JumpToAdjacentKey(int direction)
+    {
+        StopHistoryPlayback();
+        var times = new SortedSet<double>();
+        string selectedId = _selected?.Data.Id ?? _selectedCamera?.Id ?? "";
+        IEnumerable<AnimationChannelBinding> source = _animationAllChannels.Count > 0 ? _animationAllChannels : AnimationBindings();
+        if (!string.IsNullOrEmpty(selectedId))
+        {
+            var focused = source.Where(c => c.TargetId == selectedId).ToList();
+            if (focused.Any(c => (c.Curve()?.Keys.Count ?? 0) > 0)) source = focused;
+        }
+        foreach (var ch in source)
+            if (ch.Curve() is { } curve)
+                foreach (var k in curve.Keys) times.Add(Math.Round(k.Time, 5));
+        if (_selected != null)
+        {
+            foreach (var k in _selected.Data.TransformAnimation.Position) times.Add(Math.Round(k.Time, 5));
+            foreach (var k in _selected.Data.TransformAnimation.Rotation) times.Add(Math.Round(k.Time, 5));
+            foreach (var k in _selected.Data.TransformAnimation.Scale) times.Add(Math.Round(k.Time, 5));
+            foreach (var list in _selected.Data.PoseCorrections.Bones.Values)
+                foreach (var k in list) times.Add(Math.Round(k.Time, 5));
+            foreach (var k in _selected.Data.PoseCorrections.Root) times.Add(Math.Round(k.Time, 5));
+            if (_selected.Data.Path.Enabled)
+                foreach (var t in ActorPathRuntime.PointTimes(_selected.Data.Path)) times.Add(Math.Round(t, 5));
+        }
+        if (_selectedCamera != null)
+        {
+            foreach (var k in _selectedCamera.Animation.Position) times.Add(Math.Round(k.Time, 5));
+            foreach (var k in _selectedCamera.Animation.Rotation) times.Add(Math.Round(k.Time, 5));
+            foreach (var k in _selectedCamera.Animation.Scale) times.Add(Math.Round(k.Time, 5));
+            foreach (var k in _selectedCamera.LensKeys) times.Add(Math.Round(k.Time, 5));
+        }
+        if (times.Count == 0) { Status("No keyframes to jump to."); return; }
+        double eps = 0.002;
+        double? target = direction < 0
+            ? times.Where(t => t < _time - eps).Cast<double?>().LastOrDefault()
+            : times.Where(t => t > _time + eps).Cast<double?>().FirstOrDefault();
+        if (target == null) { Status(direction < 0 ? "At first keyframe." : "At last keyframe."); return; }
+        SetTime(Math.Clamp(target.Value, 0, _duration));
+    }
     (double From,double To)? _animationBeforeSingleFrame;
     (double From,double To,double Minimum,double Maximum)? _animationBeforeFullShot;
     internal bool AnimationNavigationSpaceHeld=>_animationSpaceHeld;
@@ -23,15 +99,12 @@ public partial class GoPrevisApp
     void BuildTimelineNavigationControls(VBoxContainer workspace)
     {
         _animationTimeRange.SetDocument(_duration,_fps);
-        _animationViewRangeLabel=Text("",10,true);_animationViewRangeLabel.CustomMinimumSize=new Vector2(126,0);
+        _animationViewRangeLabel=Text("",10,true);_animationViewRangeLabel.CustomMinimumSize=new Vector2(64,0);
         _animationNavigator=new TimelineNavigator{Range=_animationTimeRange,Playhead=()=>_time,WorkArea=()=>(_workArea.Enabled,_workArea.Start,_workArea.End),WorkAreaBeginEdit=()=>{StopHistoryPlayback();PushUndo();},WorkAreaChanged=UpdateWorkAreaFromNavigator,SizeFlagsHorizontal=SizeFlags.ExpandFill};
-        _workAreaToggle=Button("In/Out",ToggleWorkArea,true);_workAreaToggle.AddThemeFontSizeOverride("font_size",11);ApplyWorkArea(_workArea,false);
-        var outButton=Button("−",()=>ZoomAnimationTime(1.4));outButton.TooltipText="Zoom time out (-). Wheel over tracks also zooms time.";
-        var inButton=Button("+",()=>ZoomAnimationTime(1/1.4));inButton.TooltipText="Zoom time in (=). The playhead stays anchored when it is visible.";
-        var full=Button("Fit shot",FitAnimationShot);full.TooltipText="Show the entire shot in every animation view (F). Home moves to the first frame.";
-        var selected=Button("Fit keys",FitAnimationSelectedKeys);selected.TooltipText="Frame selected keys in time (Shift+F). With no selected keys, frame keys of the selected properties.";
-        _animationFitValues=Button("Fit values",()=>_animationGraph?.FitValues());_animationFitValues.TooltipText="Fit the graph's vertical scale to values inside the visible time window.";
-        var row=Row(_animationViewRangeLabel,_animationNavigator,_workAreaToggle,outButton,inButton,full,selected,_animationFitValues);row.AddThemeConstantOverride("separation",4);row.SizeFlagsHorizontal=SizeFlags.ExpandFill;_animationNavigationControls=row;
+        _workAreaToggle=Button("In/Out",ToggleWorkArea,true);_workAreaToggle.AddThemeFontSizeOverride("font_size",10);ApplyWorkArea(_workArea,false);
+        var outButton=Button("−",()=>ZoomAnimationTime(1.4));outButton.TooltipText="Zoom time out (-). Wheel over tracks also zooms time.";outButton.AddThemeFontSizeOverride("font_size",11);
+        var inButton=Button("+",()=>ZoomAnimationTime(1/1.4));inButton.TooltipText="Zoom time in (=). The playhead stays anchored when it is visible.";inButton.AddThemeFontSizeOverride("font_size",11);
+        var row=Row(_animationViewRangeLabel,_animationNavigator,_workAreaToggle,outButton,inButton);row.AddThemeConstantOverride("separation",3);row.SizeFlagsHorizontal=SizeFlags.ExpandFill;_animationNavigationControls=row;
         // The transport already reserves a horizontal full-shot scrub strip.
         // Reuse it for the overview instead of taking another row from the graph.
         // Keep the old slider's bindings as the programmatic transport model;
@@ -89,7 +162,20 @@ public partial class GoPrevisApp
             if(!_animationSpacePanned&&AnimationNavigationContext())SetPlaying(!_playing);
             _animationSpacePanned=false;return true;
         }
-        if(!key.Pressed||key.AltPressed||!AnimationNavigationContext())return false;
+        if(!key.Pressed)return false;
+        if(key.AltPressed&&!key.CtrlPressed&&!key.MetaPressed&&!(GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit))
+        {
+            if(key.Keycode==Key.Left){JumpToAdjacentKey(-1);return true;}
+            if(key.Keycode==Key.Right){JumpToAdjacentKey(1);return true;}
+        }
+        if(!key.AltPressed&&!key.CtrlPressed&&!key.MetaPressed&&!(GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit)&&!Descendants(this).OfType<Window>().Any(w=>w.Visible))
+        {
+            if(key.Keycode==Key.Comma){StepFrame(-1);return true;}
+            if(key.Keycode==Key.Period){StepFrame(1);return true;}
+            if(key.Keycode==Key.Bracketleft){JumpToAdjacentKey(-1);return true;}
+            if(key.Keycode==Key.Bracketright){JumpToAdjacentKey(1);return true;}
+        }
+        if(key.AltPressed||!AnimationNavigationContext())return false;
         if(key.Keycode==Key.Home){StopHistoryPlayback();SetTime(0);return true;}
         if(key.Keycode==Key.End){StopHistoryPlayback();SetTime(Math.Max(0,_duration-1.0/Math.Max(1,_fps)));return true;}
         if(key.CtrlPressed||key.MetaPressed)return false;

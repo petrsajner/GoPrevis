@@ -15,7 +15,7 @@ public partial class GoPrevisApp
     /// <summary>A portable authored shot. Every visible scene part uses a built-in prop.</summary>
     void CreateCarChaseDemo(string? savePath=null)
     {
-        StopPoseEditing();if(_drawingPath)CancelDrawingPath();_playing=false;_play.Text="▶";_autoKey=false;
+        StopPoseEditing();if(_drawingPath)CancelDrawingPath();_playing=false;_play.Text="▶";SetAutoKey(false);
         if(_pilot)TogglePilot();ClearObjects();ClearCameras();_fps=25;_duration=12;_scrub.MaxValue=12;_scrub.Step=1.0/25;
         bool refreshing=_refreshing;_refreshing=true;_durationField.Value=12;_refreshing=refreshing;
         ApplyProjectSetup(new ProjectSetupData{Width=1920,Height=1080});

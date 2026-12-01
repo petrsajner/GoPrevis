@@ -1,6 +1,6 @@
 # GoPrevis 0.28.0 Alpha
 
-After extracting the ZIP, use **Edit → Python environment…** to install the included private Python, NumPy and Pillow when you need external modeling or texture scripts. The environment is created at the current location. If you move the portable folder later, run the environment check and repair it there. [Python environment](docs/WINDOWS-INSTALLATION.md#python-environment)
+After extracting the ZIP, use **Tools → Python environment…** to install the included private Python, NumPy and Pillow when you need external modeling or texture scripts. The environment is created at the current location. If you move the portable folder later, run the environment check and repair it there. [Python environment](docs/WINDOWS-INSTALLATION.md#python-environment)
 
 AI Director and local MCP clients can inspect a scene from a temporary camera, examine imported mesh parts and materials, copy modeled details, extrude new profiles and build custom triangle meshes for scenery. Use **Edit current scene** in AI Director to extend an existing set.
 
@@ -8,7 +8,7 @@ AI Director offers GPT-6.2 Astra, GPT-6.2 Sol, Claude Fable 5.2 and Gemini 4 Neo
 
 This is an alpha development build. Extract the complete archive and launch **GoPrevis.exe**. Keep the executable, PCK, runtime directory and tools together. Godot and the .NET SDK do not need to be installed.
 
-The Windows setup executable installs GoPrevis with a Start menu shortcut. **File → Export scene archive…** saves an editable project and its assets in a single `.goprevispack` file. A registered MCP client can read the included program guide, start GoPrevis, open and save a project, edit the live scene and render camera previews. Control access in **Edit → Allow local AI agents (MCP)**. See the [installation guide](docs/WINDOWS-INSTALLATION.md), [archive format](docs/SCENE-ARCHIVE.md) and [MCP setup](docs/MCP.md).
+The Windows setup executable installs GoPrevis with a Start menu shortcut. **File → Export scene archive…** saves an editable project and its assets in a single `.goprevispack` file. A registered MCP client can read the included program guide, start GoPrevis, open and save a project, edit the live scene and render camera previews. Control access in **Tools → Allow local AI agents (MCP)**. See the [installation guide](docs/WINDOWS-INSTALLATION.md), [archive format](docs/SCENE-ARCHIVE.md) and [MCP setup](docs/MCP.md).
 
 ## Try the animation system
 

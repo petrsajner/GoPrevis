@@ -26,7 +26,7 @@ public partial class GoPrevisApp
     SpinBox _poseHipHeight=null!;
     CheckButton _poseKeepFeet=null!;
     LineEdit _poseSaveName=null!;
-    Button _poseSaveButton=null!,_poseResetButton=null!,_poseDoneButton=null!;
+    Button _poseSaveButton=null!,_poseResetButton=null!,_poseDoneButton=null!,_poseResetJointButton=null!,_poseMirrorButton=null!;
 
     void BuildPoseInspector()
     {
@@ -36,6 +36,9 @@ public partial class GoPrevisApp
         _poseJointChoice=new OptionButton{FitToLongestItem=false,ClipText=true};_poseJointChoice.ItemSelected+=i=>{if(!_refreshing&&i>=0)SelectPoseBone(_poseJointChoice.GetItemMetadata((int)i).AsString());};_posePanel.AddChild(_poseJointChoice);
         _poseMoveButton=Button("Move",()=>SetPoseTool("Move"),true);_poseRotateButton=Button("Rotate",()=>SetPoseTool("Rotate"),true);_posePanel.AddChild(Row(_poseMoveButton,_poseRotateButton));
         _poseKeyJoint=Button("◇ Key joint",()=>CapturePoseCorrectionKey(_poseBone));_poseKeyAll=Button("◆ Key pose",()=>CapturePoseCorrectionKey("All"));_posePanel.AddChild(Row(_poseKeyJoint,_poseKeyAll));
+        _poseResetJointButton=Button("↺ Reset joint",ResetSelectedPoseJoint);_poseResetJointButton.TooltipText="Reset only the selected bone's correction back to the source animation at this frame.";
+        _poseMirrorButton=Button("⇄ Mirror L/R",MirrorSelectedPoseLeftRight);_poseMirrorButton.TooltipText="Mirror pose corrections left-to-right across the character's limbs and spine.";
+        _posePanel.AddChild(Row(_poseResetJointButton,_poseMirrorButton));
         var precise=Button("Precise values",()=>_posePreciseBox.Visible=!_posePreciseBox.Visible,true);_posePanel.AddChild(precise);_posePreciseBox=new VBoxContainer{Visible=false};_posePanel.AddChild(_posePreciseBox);
         _posePreciseBox.AddChild(Text("Rotation (local degrees)",11,true));_posePreciseBox.AddChild(PoseVectorFields(_poseRotationFields,-180,180,.1,axis=>EditPoseNumber(()=>{var value=SelectedPoseRotation();value[axis]=(float)_poseRotationFields[axis].Value;UpdatePoseBoneRotation(value);})));
         _posePositionLabel=Text("Target position (world metres)",11,true);_posePreciseBox.AddChild(_posePositionLabel);_posePreciseBox.AddChild(PoseVectorFields(_posePositionFields,-1000,1000,.001,axis=>EditPoseNumber(()=>{var value=SelectedPoseWorldPosition();value[axis]=(float)_posePositionFields[axis].Value;UpdatePoseEffectorWorld(_poseBone,value);})));
@@ -143,6 +146,66 @@ public partial class GoPrevisApp
         if(_refreshing||!_poseEditing||(_selected?.Node is not RiggedActor&&_selected?.NativeTrack==null))return;
         bool own=!_poseGestureActive;try{if(own)BeginPoseGesture();update();}catch(Exception ex){Error(ex.Message);}finally{if(own)EndPoseGesture();}
     }
+    void ResetSelectedPoseJoint()
+    {
+        if(_selected==null||(_selected.Node is not RiggedActor&&_selected.NativeTrack==null))return;
+        ReleasePoseViewportDrag();EndPoseGesture();
+        PushUndo();
+        _selected.Data.PoseCorrections.Bones??=new(StringComparer.Ordinal);
+        if(!_selected.Data.PoseCorrections.Bones.TryGetValue(_poseBone,out var keys))
+            _selected.Data.PoseCorrections.Bones[_poseBone]=keys=new();
+        PoseCorrectionRuntime.UpsertRotation(keys,_time,Quaternion.Identity);
+        bool resetRoot=_poseBone=="Hips";
+        if(resetRoot)TransformLayerRuntime.Upsert(_selected.Data.PoseCorrections.Root,_time,Vector3.Zero);
+        SyncPropertyPoseEdits(_selected,new[]{_poseBone},resetRoot);
+        SetTime(_time);RefreshTimelineSize();UpdatePoseInspector();
+        Status($"Reset {PoseBoneLabel(_poseBone)} to source pose at {_time:0.##} s.");
+    }
+    void MirrorSelectedPoseLeftRight()
+    {
+        if(_selected?.Node is not RiggedActor actor)
+        {
+            Status("Left/Right mirroring is available for humanoid actors.");
+            return;
+        }
+        ReleasePoseViewportDrag();EndPoseGesture();
+        PushUndo();
+        var data=_selected.Data.PoseCorrections;
+        data.Bones??=new(StringComparer.Ordinal);
+        static Quaternion MirrorQuat(Quaternion q)=>new Quaternion(q.X,-q.Y,-q.Z,q.W).Normalized();
+        static bool IsIdentity(Quaternion q)=>Math.Abs(q.W)>.99999f&&q.X*q.X+q.Y*q.Y+q.Z*q.Z<1e-8f;
+        var current=new Dictionary<string,Quaternion>(StringComparer.Ordinal);
+        foreach(string bone in actor.PoseBoneNames)
+            current[bone]=data.Bones.TryGetValue(bone,out var list)?PoseCorrectionRuntime.EvaluateRotation(list,_time):Quaternion.Identity;
+        var touched=new List<string>();
+        foreach(string bone in actor.PoseBoneNames)
+        {
+            Quaternion next;
+            if(bone.StartsWith("Left",StringComparison.Ordinal))
+            {
+                string partner="Right"+bone[4..];
+                next=current.TryGetValue(partner,out var pq)?MirrorQuat(pq):Quaternion.Identity;
+            }
+            else if(bone.StartsWith("Right",StringComparison.Ordinal))
+            {
+                string partner="Left"+bone[5..];
+                next=current.TryGetValue(partner,out var pq)?MirrorQuat(pq):Quaternion.Identity;
+            }
+            else
+            {
+                next=MirrorQuat(current[bone]);
+            }
+            if(IsIdentity(current[bone])&&IsIdentity(next))continue;
+            if(!data.Bones.TryGetValue(bone,out var keys))data.Bones[bone]=keys=new();
+            if(_time>PoseCorrectionRuntime.TimeTolerance&&keys.Count==0)PoseCorrectionRuntime.UpsertRotation(keys,0,Quaternion.Identity);
+            PoseCorrectionRuntime.UpsertRotation(keys,_time,next);
+            touched.Add(bone);
+        }
+        if(touched.Count==0){Status("No pose corrections to mirror at this frame.");return;}
+        SyncPropertyPoseEdits(_selected,touched,false);
+        SetTime(_time);RefreshTimelineSize();UpdatePoseInspector();
+        Status($"Mirrored {touched.Count} pose joints left ↔ right at {_time:0.##} s.");
+    }
     void ResetManualPoseEdits()
     {
         if((_selected?.Node is not RiggedActor&&_selected?.NativeTrack==null)||_poseCorrectionBaseline==null)return;ReleasePoseViewportDrag();EndPoseGesture();PushUndo();_selected!.Data.PoseCorrections=CopyPoseCorrections(_poseCorrectionBaseline);RestorePropertyPoseBaseline(_selected);SetTime(_time);RefreshTimelineSize();
@@ -177,6 +240,6 @@ public partial class GoPrevisApp
         for(int i=0;i<3;i++){_poseRotationFields[i].Value=rotation[i];_poseRotationFields[i].Editable=editable;_posePositionFields[i].Value=position[i];_posePositionFields[i].Editable=editable&&PoseCanMove(_poseBone);}
         _poseHipHeight.Value=hip;_poseHipHeight.Editable=editable;_poseKeepFeet.Disabled=!editable;_poseKeepFeet.ButtonPressed=_posePinFeet;
         _poseJointChoice.Disabled=!human;_poseMoveButton.Disabled=!editable||!PoseCanMove(_poseBone);_poseRotateButton.Disabled=!editable;_poseMoveButton.ButtonPressed=EffectivePoseTool=="Move";_poseRotateButton.ButtonPressed=EffectivePoseTool=="Rotate";
-        _poseKeyJoint.Disabled=!human;_poseKeyAll.Disabled=!human;_poseKeyJoint.Text=human&&PoseCorrectionTimes(_selected!,_poseBone).Any(t=>Math.Abs(t-_time)<.5/_fps)?"◆ Key joint":"◇ Key joint";_poseSaveButton.Disabled=!human;_poseResetButton.Disabled=!editable;_poseDoneButton.Disabled=!editable;_refreshing=old;
+        _poseKeyJoint.Disabled=!human;_poseKeyAll.Disabled=!human;_poseResetJointButton.Disabled=!editable;_poseMirrorButton.Disabled=!editable;_poseKeyJoint.Text=human&&PoseCorrectionTimes(_selected!,_poseBone).Any(t=>Math.Abs(t-_time)<.5/_fps)?"◆ Key joint":"◇ Key joint";_poseSaveButton.Disabled=!human;_poseResetButton.Disabled=!editable;_poseDoneButton.Disabled=!editable;_refreshing=old;
     }
 }

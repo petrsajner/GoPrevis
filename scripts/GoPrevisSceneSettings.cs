@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Linq;
 
 namespace GoPrevis;
 
@@ -44,7 +45,7 @@ public partial class GoPrevisApp
             var color=gridMaterial.AlbedoColor;color.A=next.GroundOpacity;gridMaterial.AlbedoColor=color;
             gridMaterial.Transparency=next.GroundOpacity<.9999f?BaseMaterial3D.TransparencyEnum.Alpha:BaseMaterial3D.TransparencyEnum.Disabled;
         }
-        RefreshAllObjectLabels();RefreshSceneSettingsControls();RefreshViewportViewMenu();_framing?.QueueRedraw();_previewGuides?.QueueRedraw();
+        RefreshAllObjectLabels();RefreshSceneSettingsControls();RefreshViewportViewMenu();RefreshViewportOverlaysMenu();_framing?.QueueRedraw();_previewGuides?.QueueRedraw();
     }
     void ChangeSceneSetting(Action<SceneSettingsData> edit)
     {
@@ -57,9 +58,15 @@ public partial class GoPrevisApp
         var header=Button((expanded?"▾ ":"▸ ")+title,()=>{},true);header.Alignment=HorizontalAlignment.Left;header.ButtonPressed=expanded;header.AddThemeFontSizeOverride("font_size",11);header.AddThemeStyleboxOverride("normal",CompactStyle(new Color("24232b"),6,5));
         header.Pressed+=()=>{content.Visible=!content.Visible;header.Text=(content.Visible?"▾ ":"▸ ")+title;header.ButtonPressed=content.Visible;};holder.AddChild(header);holder.AddChild(content);return content;
     }
-    void BuildSceneSettingsControls(VBoxContainer parent)
+    void BuildSceneSettingsControls(VBoxContainer parent,bool expanded=true)
     {
-        var content=SceneSettingsFoldout(parent,"3D scene",false);
+        var content=expanded?parent:SceneSettingsFoldout(parent,"3D scene",false);
+        var ptBtn=Button("+ Point light",()=>AddSceneLight("point_light"));ptBtn.SizeFlagsHorizontal=SizeFlags.ExpandFill;ptBtn.ClipText=true;ptBtn.AddThemeFontSizeOverride("font_size",11);ptBtn.TooltipText="Add a Point light to the scene";
+        var dirBtn=Button("+ Directional light",()=>AddSceneLight("directional_light"));dirBtn.SizeFlagsHorizontal=SizeFlags.ExpandFill;dirBtn.ClipText=true;dirBtn.AddThemeFontSizeOverride("font_size",11);dirBtn.TooltipText="Add a Directional sun light to the scene";
+        var addLights=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};addLights.AddThemeConstantOverride("separation",4);
+        addLights.AddChild(ptBtn);addLights.AddChild(dirBtn);
+        content.AddChild(addLights);
+
         var background=SceneSettingsFoldout(content,"Background",true);
         _sceneBackground=new ColorPickerButton{EditAlpha=false,CustomMinimumSize=new Vector2(42,27)};
         _sceneBackgroundHex=Text("",11,true);_sceneBackgroundHex.SizeFlagsHorizontal=SizeFlags.ExpandFill;
@@ -74,10 +81,9 @@ public partial class GoPrevisApp
         _sceneBrightnessSlider.DragStarted+=BeginNumericGesture;_sceneBrightnessSlider.DragEnded+=_=>EndNumericGesture();
         _sceneBrightnessSlider.ValueChanged+=value=>ChangeSceneSetting(data=>data.Brightness=(float)value/100);
         _sceneBrightnessNumber.ValueChanged+=value=>ChangeSceneSetting(data=>data.Brightness=(float)value/100);
-        _sceneDirectional=new CheckButton{Text="Studio key light",TooltipText="Optional fixed studio light. Add a directional light below to control its rotation and properties.",ButtonPressed=_lighting.DirectionalEnabled};_sceneDirectional.Toggled+=value=>{if(_refreshing||_refreshingSceneSettings)return;PushUndo();SetStudioKeyBase(value);};lighting.AddChild(Row(_sceneDirectional,Space(),AnimatedParameterKey("Scene.StudioKeyEnabled",scene:true)));
-        lighting.AddChild(Row(Button("+ Point light",()=>AddSceneLight("point_light")),Button("+ Directional light",()=>AddSceneLight("directional_light"))));
+        _sceneDirectional=new CheckButton{Text="Studio key light",TooltipText="Optional fixed studio light. Add a directional light above to control its rotation and properties.",ButtonPressed=_lighting.DirectionalEnabled};_sceneDirectional.Toggled+=value=>{if(_refreshing||_refreshingSceneSettings)return;PushUndo();SetStudioKeyBase(value);};lighting.AddChild(Row(_sceneDirectional,Space(),AnimatedParameterKey("Scene.StudioKeyEnabled",scene:true)));
 
-        var display=SceneSettingsFoldout(content,"Display",true);
+        var display=SceneSettingsFoldout(content,"Display & Ground",true);
         _sceneGlobalLabels=new CheckButton{Text="Object labels"};_sceneGlobalLabels.Toggled+=value=>ChangeSceneSetting(data=>data.ObjectLabelsVisible=value);display.AddChild(Row(_sceneGlobalLabels,Space(),AnimatedParameterKey("Scene.ObjectLabelsVisible",scene:true)));
         _sceneRuleOfThirds=new CheckButton{Text="Rule of thirds"};_sceneRuleOfThirds.Toggled+=value=>ChangeSceneSetting(data=>data.ShowRuleOfThirds=value);display.AddChild(_sceneRuleOfThirds);
         _sceneSafeFrames=new CheckButton{Text="Safe frames (90% / 80%)"};_sceneSafeFrames.Toggled+=value=>ChangeSceneSetting(data=>data.ShowSafeFrames=value);display.AddChild(_sceneSafeFrames);

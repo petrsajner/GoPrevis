@@ -17,6 +17,7 @@ public partial class GoPrevisApp
         public string Id=Guid.NewGuid().ToString("N");
         public string Name="Camera";
         public bool ShowLabel=true;
+        public bool Locked;
         public CameraReferenceData Reference=new();
         public CameraTrackingData Tracking=new();public CameraMovementData Movement=new();
         public StudioCameraRig Rig=null!;
@@ -51,7 +52,7 @@ public partial class GoPrevisApp
 
     CameraEntry CreateCamera(string name,CameraTrackData? data,bool activate)
     {
-        var item=new CameraEntry {PropertyAnimation=data?.PropertyAnimation??new(),Name=name,Id=data?.Id??Guid.NewGuid().ToString("N"),ShowLabel=data?.ShowLabel??true,Reference=(data?.Reference??new()).ValidatedCopy(),Movement=(data?.Movement??new()).ValidatedCopy(),Tracking=(data?.Tracking??new()).ValidatedCopy(),Rig=new StudioCameraRig()};
+        var item=new CameraEntry {PropertyAnimation=data?.PropertyAnimation??new(),Name=name,Id=data?.Id??Guid.NewGuid().ToString("N"),ShowLabel=data?.ShowLabel??true,Locked=data?.Locked??false,Reference=(data?.Reference??new()).ValidatedCopy(),Movement=(data?.Movement??new()).ValidatedCopy(),Tracking=(data?.Tracking??new()).ValidatedCopy(),Rig=new StudioCameraRig()};
         _world.AddChild(item.Rig);item.Rig.ShotCamera.Current=false;
         item.PositionCorrection=Vector(data?.PositionCorrection??new float[3]);item.RotationCorrection=Vector(data?.RotationCorrection??new float[3]);
         item.BasePosition=item.Rig.GlobalPosition;item.BaseRotation=item.Rig.GlobalRotationDegrees;
@@ -63,7 +64,7 @@ public partial class GoPrevisApp
             item.BasePosition=Vector(data.Position,new Vector3(6,3,7));item.BaseRotation=Vector(data.Rotation);item.BaseScale=Vector(data.Scale,Vector3.One);item.BaseLens=data.FocalLength;
             item.Animation=data.TransformAnimation;item.LensKeys=data.LensKeys;
         }
-        var label=new Label3D {Text=name,Position=new Vector3(0,.45f,0),FontSize=28,PixelSize=.0025f,Billboard=BaseMaterial3D.BillboardModeEnum.Enabled,Layers=2,NoDepthTest=false};item.Rig.AddChild(label);
+        var label=new Label3D {Text=name,Position=new Vector3(0,.42f,0),FontSize=32,OutlineSize=6,PixelSize=.00045f,FixedSize=true,Billboard=BaseMaterial3D.BillboardModeEnum.Enabled,Layers=2,NoDepthTest=false,Modulate=new Color("d9ccff"),OutlineModulate=new Color("121216")};item.Rig.AddChild(label);
         var picker=new StaticBody3D{CollisionLayer=1,CollisionMask=0};picker.SetMeta("camera_id",item.Id);picker.AddChild(new CollisionShape3D{Shape=new BoxShape3D{Size=new Vector3(.55f,.4f,.6f)},Position=new Vector3(0,0,.05f)});item.Rig.AddChild(picker);
         _cameras.Add(item);if(activate||_shot==null)_shot=item.Rig;RefreshCameraChoices();RefreshObjects();return item;
     }
@@ -76,7 +77,7 @@ public partial class GoPrevisApp
     void SetActiveCamera(string id)
     {
         var camera=_cameras.FirstOrDefault(c=>c.Id==id);if(camera==null)return;
-        _shot=camera.Rig;RefreshCameraChoices();if(_previewCamera!=null){SetTime(_time);if(_pilot)_editorCamera.GlobalTransform=_shot.GlobalTransform;UpdatePreview();}
+        _shot=camera.Rig;RefreshCameraChoices();RefreshCameraStoryboardStrip();RefreshObjects();if(_previewCamera!=null){SetTime(_time);if(_pilot)_editorCamera.GlobalTransform=_shot.GlobalTransform;UpdatePreview();}
     }
     void AddCameraFromView(bool duplicate)
     {
@@ -91,7 +92,7 @@ public partial class GoPrevisApp
         if(_cameras.Count<=1){Status("A scene must keep at least one camera.");return;}PushUndo();var item=_cameras.First(c=>c.Rig==_shot);_cameras.Remove(item);_world.RemoveChild(item.Rig);item.Rig.QueueFree();RefreshObjects();SelectCamera(_cameras[0]);if(_category=="Cameras")ShowCategory("Cameras");Status(item.Name+" removed.");
     }
     void ClearCameras(){foreach(var c in _cameras){_world.RemoveChild(c.Rig);c.Rig.QueueFree();}_cameras.Clear();}
-    CameraTrackData SnapshotCamera(CameraEntry item){EnsureCameraAnimation(item);return JsonSerializer.Deserialize<CameraTrackData>(JsonSerializer.Serialize(new CameraTrackData{PositionCorrection=Array3(item.PositionCorrection),RotationCorrection=Array3(item.RotationCorrection),PropertyAnimation=item.PropertyAnimation,Id=item.Id,Name=item.Name,ShowLabel=item.ShowLabel,Reference=item.Reference.ValidatedCopy(),Tracking=item.Tracking.ValidatedCopy(),Movement=item.Movement.ValidatedCopy(),Position=Array3(item.BasePosition),Rotation=Array3(item.BaseRotation),Scale=Array3(item.BaseScale),FocalLength=item.BaseLens,TransformAnimation=item.Animation,LensKeys=item.LensKeys,Keys=new()}))!;}
+    CameraTrackData SnapshotCamera(CameraEntry item){EnsureCameraAnimation(item);return JsonSerializer.Deserialize<CameraTrackData>(JsonSerializer.Serialize(new CameraTrackData{PositionCorrection=Array3(item.PositionCorrection),RotationCorrection=Array3(item.RotationCorrection),PropertyAnimation=item.PropertyAnimation,Id=item.Id,Name=item.Name,ShowLabel=item.ShowLabel,Locked=item.Locked,Reference=item.Reference.ValidatedCopy(),Tracking=item.Tracking.ValidatedCopy(),Movement=item.Movement.ValidatedCopy(),Position=Array3(item.BasePosition),Rotation=Array3(item.BaseRotation),Scale=Array3(item.BaseScale),FocalLength=item.BaseLens,TransformAnimation=item.Animation,LensKeys=item.LensKeys,Keys=new()}))!;}
     void BuildCameraLibrary()=>BuildIllustratedCameraLibrary();
 
     void BuildSequenceInspector()

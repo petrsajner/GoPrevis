@@ -39,8 +39,8 @@ public partial class GoPrevisApp : Control
     StandardMaterial3D? _selectionBoxMaterial;
     const int MaxUndoSteps = ProjectDocumentStore.DefaultMaxUndoSteps;
     Entry? _selected;
+    readonly HashSet<string> _multiSelectedIds = new(StringComparer.Ordinal);
     VBoxContainer _library = null!, _inspector = null!;
-    ItemList _objectList = null!;
     Label _status = null!, _clipInfo = null!, _timeLabel = null!, _cameraInfo = null!;
     LineEdit _name = null!;
     HSlider _scrub = null!;
@@ -56,7 +56,7 @@ public partial class GoPrevisApp : Control
     AcceptDialog _message = null!;
     Action<string>? _fileAction;
     Action? _fileCancelled;
-    bool _refreshing, _playing, _pilot, _rightDown, _middleDown;
+    bool _refreshing, _playing, _pilot, _rightDown, _middleDown, _navOrbitDown, _navPanDown, _navZoomDown;
     bool IsBusy => _exportBusy || _aiBusy || _mcpPreviewBusy;
     void SetPlaying(bool playing)
     {
@@ -83,7 +83,7 @@ public partial class GoPrevisApp : Control
         {
             _animationSpaceHeld = _animationSpacePanned = false;
             AnimationHandCursor(false);
-            _rightDown = _middleDown = _middleZoom = false;
+            _rightDown = _middleDown = _middleZoom = _navOrbitDown = _navPanDown = _navZoomDown = false;
         }
     }
     double _time, _duration = 8;
@@ -103,7 +103,7 @@ public partial class GoPrevisApp : Control
         window.Title="GoPrevis "+AppVersion+" — 3D control clips for AI video";
         _documentStore.HistoryChanged+=RefreshHistoryControls;
         _documentStore.DirtyChanged+=_=>RefreshProjectIdentity();
-        BuildTheme(); BuildUi(); BuildWorld(); StarterScene();InitializeProjectProtection();InitializeRecovery();
+        BuildTheme(); BuildUi(); BuildWorld(); StarterScene();InitializeProjectProtection();InitializeRecovery();RefreshNavigationStatusTooltip();
         if (!TryRunTestArguments())
         {
             ApplyStartupProjectArguments();
@@ -182,20 +182,35 @@ public partial class GoPrevisApp : Control
         BuildCameraBackgroundInspector();
         BuildCameraTrackingInspector();
         BuildCameraMovementInspector();
+        var tinyBtn=CompactStyle(new Color("222228"),3,2);
+        var tinyHover=CompactStyle(new Color("303039"),3,2);
         foreach (string group in new[] { "Position", "Rotation", "Scale" })
         {
-            string captureGroup=group;var key=Button("◇",()=>CaptureSelectedTransformKey(captureGroup));key.TooltipText="Key all XYZ axes of "+group;_parameterKeyButtons[group]=key;
-            var parameterLabel=Text(group + (group == "Position" ? " (m)" : group == "Rotation" ? " (°)" : ""), 12, true);_parameterLabels[group]=parameterLabel;_inspector.AddChild(Row(parameterLabel,Space(),key));
-            var row = new HBoxContainer(); row.AddThemeConstantOverride("separation", 3);
+            string captureGroup=group;
+            var reset=Button("↺",()=>ResetSelectedTransformGroup(captureGroup));
+            reset.CustomMinimumSize=new Vector2(20,0);reset.AddThemeFontSizeOverride("font_size",11);reset.AddThemeStyleboxOverride("normal",tinyBtn);reset.AddThemeStyleboxOverride("hover",tinyHover);
+            reset.TooltipText="Reset "+group+" to default";
+            var key=Button("◇",()=>CaptureSelectedTransformKey(captureGroup));key.CustomMinimumSize=new Vector2(20,0);key.AddThemeStyleboxOverride("normal",tinyBtn);key.AddThemeStyleboxOverride("hover",tinyHover);key.TooltipText="Key all XYZ axes of "+group;_parameterKeyButtons[group]=key;
+            var parameterLabel=Text(group + (group == "Position" ? " (m)" : group == "Rotation" ? " (°)" : ""), 12, true);_parameterLabels[group]=parameterLabel;_inspector.AddChild(Row(parameterLabel,Space(),reset,key));
+            var row = new HBoxContainer(); row.AddThemeConstantOverride("separation", 2);
             for (int i = 0; i < 3; i++)
             {
-                int axis = i; var field = Spin(group == "Scale" ? .05 : -1000, 1000, group == "Rotation" ? .1 : .001, group == "Scale" ? 1 : 0);
-                field.TooltipText = $"{group} {"XYZ"[i]}"; field.CustomMinimumSize = new Vector2(52, 0); _fields[group + i] = field;
-                field.ValueChanged += value => ChangeTransform(group, axis, (float)value); var axisKey=Button("◇",()=>KeySelectedTransformAxis(group,axis));axisKey.CustomMinimumSize=new Vector2(18,0);axisKey.TooltipText="Key "+group+" "+"XYZ"[axis];row.AddChild(Row(field,axisKey));
+                int axis = i;
+                var axisTag=new Label{Text="XYZ"[i].ToString(),HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,CustomMinimumSize=new Vector2(10,0)};
+                axisTag.AddThemeFontSizeOverride("font_size",10);
+                axisTag.AddThemeColorOverride("font_color",ObjectGizmoColors[i]);
+                var field = Spin(group == "Scale" ? .05 : -1000, 1000, group == "Rotation" ? .1 : .001, group == "Scale" ? 1 : 0);
+                field.TooltipText = $"{group} {"XYZ"[i]}"; field.CustomMinimumSize = new Vector2(40, 0); _fields[group + i] = field;
+                field.ValueChanged += value => ChangeTransform(group, axis, (float)value);
+                var axisKey=Button("◇",()=>KeySelectedTransformAxis(group,axis));axisKey.CustomMinimumSize=new Vector2(15,0);axisKey.AddThemeFontSizeOverride("font_size",10);axisKey.AddThemeStyleboxOverride("normal",tinyBtn);axisKey.AddThemeStyleboxOverride("hover",tinyHover);axisKey.TooltipText="Key "+group+" "+"XYZ"[axis];
+                _axisKeyButtons[group + i] = axisKey;
+                var cell=new HBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};cell.AddThemeConstantOverride("separation",1);
+                cell.AddChild(axisTag);cell.AddChild(field);cell.AddChild(axisKey);
+                row.AddChild(cell);
             }
             _inspector.AddChild(row);
         }
-        var autoKey=new CheckButton{Text="Auto key"};autoKey.Toggled+=v=>_autoKey=v;_inspector.AddChild(Row(Button("◆ Key transform",()=>CaptureSelectedTransformKey("All")),autoKey));
+        _inspector.AddChild(Button("◆ Key transform",()=>CaptureSelectedTransformKey("All")));
         _editPoseShortcut=Button("Edit body pose",StartPoseEditing);_editPoseShortcut.TooltipText="Edit keyed corrections above the current motion.";_inspector.AddChild(_editPoseShortcut);
         BuildLightInspector();BuildObjectAppearanceInspector();BuildPlacementInspector();BuildParentingInspector();
         BuildSequenceInspector();BuildPoseInspector();
@@ -249,19 +264,21 @@ public partial class GoPrevisApp : Control
         if(category=="Poses")BuildPoseLibrary();else if(category=="Motions")BuildMotionLibrary();else BuildUnifiedLibrary(category);
     }
 
-    void Select(Entry? entry)
+    void Select(Entry? entry, bool keepMultiSelection = false)
     {
-        if(_placeOnObject&&entry?.Data.Id!=_placementSourceId)CancelPlacement();_selectedCamera=null;_selected = entry; _selectionState.SelectObject(entry?.Data.Id); _refreshing = true;_cameraQuickControls.Visible=false;
+        if(_placeOnObject&&entry?.Data.Id!=_placementSourceId)CancelPlacement();_selectedCamera=null;_selected = entry;
+        if(!keepMultiSelection){_multiSelectedIds.Clear();if(entry!=null)_multiSelectedIds.Add(entry.Data.Id);}
+        else if(entry!=null)_multiSelectedIds.Add(entry.Data.Id);
+        _selectionState.SelectObject(entry?.Data.Id); _refreshing = true;_cameraQuickControls.Visible=true;
         _name.Text = entry?.Data.Name ?? "";
         foreach (var p in _fields) { string group = p.Key[..^1]; int axis = p.Key[^1] - '0'; Vector3? value = entry==null?null:group == "Position" ? Vector(entry.Data.Position) : group == "Rotation" ? Vector(entry.Data.Rotation) : entry.Node.Scale; p.Value.Value = value.HasValue ? value.Value[axis] : group == "Scale" ? 1 : 0; p.Value.Editable = entry != null; }
         _loop.ButtonPressed = entry?.Data.Loop ?? true; _inPlace.ButtonPressed = entry?.Data.InPlace ?? false; _speed.Value = entry?.Data.Speed ?? 1; _sourceScale.Value = entry?.Data.SourceScale ?? .01f;
         _animationChoice.Clear(); _animationChoice.Visible = entry?.Player != null;
         if (entry?.Player is { } player) { foreach (string animation in player.GetAnimationList()) if (animation != "RESET") _animationChoice.AddItem(animation); for(int i=0;i<_animationChoice.ItemCount;i++)if(_animationChoice.GetItemText(i)==entry.Animation)_animationChoice.Select(i); }
         _clipInfo.Text = entry?.Node is RiggedActor actor ? (actor.DurationSeconds <= 0 ? "Prepared human rig · no motion loaded." : $"{entry.Data.MotionName ?? actor.MotionName}\n{actor.DurationSeconds:0.00} s · {actor.SourceFps:0.##} fps · {actor.JointCount} joints\n{actor.ImportSummary}") : entry?.Player != null ? "Imported model · native animation clips" : "Static blockout prop";
-        if (entry != null) { int index = _entries.IndexOf(entry); if (index >= 0) _objectList.Select(index); }
+        SyncOutlinerSelection();
         _refreshing = false; SyncPoseEditorSelection();ShowInspectorSection("Object");RefreshSequenceInspector();UpdateTransformFields();UpdateSelection();DrawPaths();RefreshAllObjectLabels();UpdateObjectAppearanceInspector();UpdatePlacementInspector();UpdateParentingInspector();RefreshAnimatedProperties();
     }
-    void RefreshObjects() { _objectList.Clear(); foreach (var e in _entries) _objectList.AddItem(e.Data.Name);foreach(var c in _cameras)_objectList.AddItem("[Camera] "+c.Name); if (_selected != null && _entries.Contains(_selected)) _objectList.Select(_entries.IndexOf(_selected));else if(_selectedCamera!=null&&_cameras.Contains(_selectedCamera))_objectList.Select(_entries.Count+_cameras.IndexOf(_selectedCamera)); }
     void ChangeTransform(string group, int axis, float value)
     {
         EditSelectedTransform(group,axis,value);
@@ -270,13 +287,42 @@ public partial class GoPrevisApp : Control
     {
         if(IsBusy)return;
         if(_selectedCamera!=null){AddCameraFromView(true);return;}
-        if (_selected == null) return; PushUndo(); var d = SnapshotObject(_selected); d.Id = Guid.NewGuid().ToString("N"); d.Name += " copy"; d.Position[0] += .75f;foreach(var p in d.Path.Points)p[0]+=.75f; var e = RestoreObject(d, ""); Select(e);SetTime(_time);
+        var targets=SelectedEntries();
+        if(targets.Count==0)return;
+        PushUndo();
+        var created=new List<Entry>();
+        foreach(var src in targets)
+        {
+            var d = SnapshotObject(src); d.Id = Guid.NewGuid().ToString("N"); d.Name += " copy"; d.Locked = false; d.Position[0] += .75f;foreach(var p in d.Path.Points)p[0]+=.75f;
+            created.Add(RestoreObject(d, ""));
+        }
+        _multiSelectedIds.Clear();
+        foreach(var e in created)_multiSelectedIds.Add(e.Data.Id);
+        Select(created[^1], keepMultiSelection: created.Count > 1);
+        SetTime(_time);
+        if(created.Count>1)Status($"Duplicated {created.Count} objects.");
     }
     void DeleteSelected()
     {
         if(IsBusy)return;
-        if(_selectedCamera!=null){RemoveActiveCamera();return;}
-        if (_selected == null) return;if(_drawingPath)CancelDrawingPath(); PushUndo(); var e = _selected; _selected = null; DetachChildrenOf(e.Data.Id); _entries.Remove(e); _world.RemoveChild(e.Node); e.Node.QueueFree(); RefreshObjects(); Select(null);RefreshTimelineSize(); Status("Object deleted.");
+        if(_selectedCamera!=null){if(_selectedCamera.Locked){Status(_selectedCamera.Name+" is locked. Unlock it in SCENE to delete.");return;}RemoveActiveCamera();return;}
+        var targets=SelectedEntries();
+        if(targets.Count==0)return;
+        var deletable=targets.Where(e=>!e.Data.Locked).ToList();
+        if(deletable.Count==0){Status("Selected item is locked. Unlock it in SCENE to delete.");return;}
+        if(_drawingPath)CancelDrawingPath();
+        PushUndo();
+        foreach(var e in deletable)
+        {
+            _multiSelectedIds.Remove(e.Data.Id);
+            DetachChildrenOf(e.Data.Id);
+            _entries.Remove(e);
+            _world.RemoveChild(e.Node);
+            e.Node.QueueFree();
+        }
+        _selected = null;
+        RefreshObjects(); Select(null); RefreshTimelineSize();
+        Status(deletable.Count==1?"Object deleted.":$"Deleted {deletable.Count} objects.");
     }
 
     void ImportMotion() { if(IsBusy)return; ChooseFile("Import BVH motion capture", FileDialog.FileModeEnum.OpenFile, new[] { "*.bvh ; BVH motion capture" }, path =>
@@ -334,7 +380,7 @@ public partial class GoPrevisApp : Control
     void CaptureCameraKey() { var camera=_cameras.First(c=>c.Rig==_shot);_selected=null;_selectedCamera=camera;CaptureSelectedTransformKey("All");SelectCamera(camera); }
     void UseCurrentView() { PushUndo();var camera=_cameras.First(c=>c.Rig==_shot);StoreCameraView(camera,_editorCamera.GlobalPosition,_editorCamera.GlobalRotationDegrees,true);SelectCamera(camera); }
 
-    void TogglePilot() { _pilot = !_pilot; _editorCamera.CullMask=_pilot?1u:3u; _pilotButton.ButtonPressed = _pilot; _pilotButton.Text = _pilot ? "Exit camera view" : "Enter camera view"; if (_pilot) { _editorCamera.Projection=Camera3D.ProjectionType.Perspective; _editorCamera.GlobalTransform = _shot.GlobalTransform; } else { _editorCamera.Projection=Camera3D.ProjectionType.Perspective; _editorCamera.KeepAspect=Camera3D.KeepAspectEnum.Height; _editorCamera.Fov=50; ResetEditorView(); } UpdatePreview(); Status(_pilot ? "Camera view: RMB look + WASD/QE move. Add key at the desired frame." : "Working perspective view."); }
+    void TogglePilot() { _pilot = !_pilot; _editorCamera.CullMask=_pilot?1u:3u; _pilotButton.ButtonPressed = _pilot; _pilotButton.Text = _pilot ? "Exit cam" : "Camera view"; if (_pilot) { _editorCamera.Projection=Camera3D.ProjectionType.Perspective; _editorCamera.GlobalTransform = _shot.GlobalTransform; } else { _editorCamera.Projection=Camera3D.ProjectionType.Perspective; _editorCamera.KeepAspect=Camera3D.KeepAspectEnum.Height; _editorCamera.Fov=50; ResetEditorView(); } UpdatePreview(); RefreshViewportViewMenu(); Status(_pilot ? "Camera view: RMB look + WASD/QE move. Add key at the desired frame." : "Working perspective view."); }
     void ApplyShot(string shot)=>ApplyCameraFraming(shot);
     void ResetEditorView() { _editorViewPreset="Perspective"; if(_editorCamera!=null)_editorCamera.Projection=Camera3D.ProjectionType.Perspective; _orbitTarget = new Vector3(0, .9f, 0); _yaw = .65f; _pitch = .42f; _distance = 12; UpdateOrbit(); }
     void UpdateOrbit() { if (_editorCamera == null) return; if(_editorCamera.Projection==Camera3D.ProjectionType.Orthogonal)_editorCamera.Size=Math.Clamp(_distance*.95f,1.5f,140f); _editorCamera.Position = _orbitTarget + new Vector3(Mathf.Sin(_yaw) * Mathf.Cos(_pitch), Mathf.Sin(_pitch), Mathf.Cos(_yaw) * Mathf.Cos(_pitch)) * _distance; _editorCamera.LookAt(_orbitTarget); }
@@ -349,7 +395,11 @@ public partial class GoPrevisApp : Control
     {
         if(_previewCamera==null||_shot==null)return;
         _previewCamera.GlobalTransform=_shot.ShotCamera.GlobalTransform;_previewCamera.Fov=_shot.ShotCamera.Fov;
-        foreach(var camera in _cameras)camera.Rig.Visible=camera.Rig.GlobalPosition.DistanceTo(_editorCamera.GlobalPosition)>.55f;
+        foreach(var camera in _cameras)
+        {
+            camera.Rig.Visible=camera.Rig.GlobalPosition.DistanceTo(_editorCamera.GlobalPosition)>.55f;
+            if(camera.Rig.GetNodeOrNull<Node3D>("CameraFrustum") is {} frustum)frustum.Visible=_showCameraFrustums;
+        }
         UpdateProjectCameraView();_framing?.QueueRedraw();
     }
 
@@ -402,13 +452,38 @@ public partial class GoPrevisApp : Control
         UpdateObjectParents();UpdateObjectLinks();foreach(var camera in _cameras)EvaluateCamera(camera,_time); if(_pilot)_editorCamera.GlobalTransform = _shot.GlobalTransform;
         bool previous = _refreshing; _refreshing = true; _scrub.Value = _time; _lens.Value = _shot.FocalLengthMm; _refreshing = previous;
         int frame = (int)Math.Floor(_time * _fps + .00001);
-        _timeLabel.Text=$"{frame / _fps / 60:00}:{frame / _fps % 60:00}:{frame % _fps:00}";_timeline.QueueRedraw();UpdateTransformFields();UpdateSelection();UpdatePreview();DrawPaths();UpdatePoseInspector();RefreshAllObjectLabels();RefreshLightInspector();UpdateObjectAppearanceInspector();RefreshCameraTrackingInspector();RefreshCameraMovementInspector();RefreshCameraBackgroundControls();animatedState.Dispose();RefreshAnimatedProperties();
+        int totalFrames = Math.Max(1, (int)Math.Round(_duration * _fps));
+        _timeLabel.Text=$"{frame / _fps / 60:00}:{frame / _fps % 60:00}:{frame % _fps:00}";
+        if(_timeDisplayButton!=null)_timeDisplayButton.Text=_showFrameCounter?$"F {frame:000}/{totalFrames}":_timeLabel.Text;
+        _timeline.QueueRedraw();UpdateTransformFields();UpdateSelection();UpdatePreview();DrawPaths();UpdatePoseInspector();RefreshAllObjectLabels();RefreshLightInspector();UpdateObjectAppearanceInspector();RefreshCameraTrackingInspector();RefreshCameraMovementInspector();RefreshCameraBackgroundControls();animatedState.Dispose();RefreshAnimatedProperties();
     }
     void ViewportInput(InputEvent input)
     {
         if(_exportBusy||_aiBusy)return;
         if(input is InputEventMouseButton {Pressed:true,ButtonIndex:MouseButton.Left or MouseButton.Right or MouseButton.Middle}){_timeline.ClearKeySelection();GetViewport().GuiReleaseFocus();}
         UpdateViewportModifiers(input);
+        if(HandleViewportCompassInput(input))return;
+        if(input is InputEventMouseButton {ButtonIndex:MouseButton.Left,Pressed:true} mayaNav&&NavigationPreset=="Maya"&&mayaNav.AltPressed)
+        {
+            ReleasePoseViewportDrag();ReleaseObjectGizmoDrag();EndArrangeDrag();_navOrbitDown=true;if(_pilot){PushUndo();SetPlaying(false);}return;
+        }
+        if(input is InputEventMouseButton {ButtonIndex:MouseButton.Middle,Pressed:true} mayaPan&&NavigationPreset=="Maya"&&mayaPan.AltPressed)
+        {
+            ReleasePoseViewportDrag();ReleaseObjectGizmoDrag();EndArrangeDrag();_navPanDown=true;if(_pilot){PushUndo();SetPlaying(false);}return;
+        }
+        if(input is InputEventMouseButton {ButtonIndex:MouseButton.Right,Pressed:true} mayaZoom&&NavigationPreset=="Maya"&&mayaZoom.AltPressed)
+        {
+            ReleasePoseViewportDrag();ReleaseObjectGizmoDrag();EndArrangeDrag();_navZoomDown=true;_rmbPendingMenu=false;if(_pilot){PushUndo();SetPlaying(false);}return;
+        }
+        if(input is InputEventMouseButton {ButtonIndex:MouseButton.Middle,Pressed:true} blenderNav&&NavigationPreset=="Blender")
+        {
+            ReleasePoseViewportDrag();ReleaseObjectGizmoDrag();EndArrangeDrag();
+            if(blenderNav.CtrlPressed)_navZoomDown=true;
+            else if(blenderNav.ShiftPressed)_navPanDown=true;
+            else _navOrbitDown=true;
+            if(_pilot){PushUndo();SetPlaying(false);}
+            return;
+        }
         if(HandleViewportZoom(input))return;
         if(HandlePlacementInput(input))return;
         if(HandleObjectGizmoInput(input))return;
@@ -422,21 +497,57 @@ public partial class GoPrevisApp : Control
         if(HandlePathInput(input))return;
         if (input is InputEventMouseButton b)
         {
-            if (b.ButtonIndex == MouseButton.Right) {_rightDown = b.Pressed;if(b.Pressed&&_pilot){PushUndo();SetPlaying(false);}}
-            if (b.ButtonIndex == MouseButton.Middle) _middleDown = b.Pressed;
+            if (b.ButtonIndex == MouseButton.Right)
+            {
+                if(b.Pressed){_rightDown=true;_rmbPressPosition=b.Position;_rmbMoved=false;_rmbPendingMenu=!b.AltPressed&&!_pilot;if(_pilot){PushUndo();SetPlaying(false);}}
+                else
+                {
+                    bool clickMenu=_rmbPendingMenu&&!_rmbMoved&&!b.AltPressed&&!_pilot;
+                    _rightDown=false;_navZoomDown=false;_rmbPendingMenu=false;
+                    if(clickMenu)HandleViewportRightClickMenu(b.Position);
+                }
+            }
+            if (b.ButtonIndex == MouseButton.Middle) { _middleDown = b.Pressed; if(!b.Pressed){_navOrbitDown=false;_navPanDown=false;_navZoomDown=false;} }
             if (b.ButtonIndex == MouseButton.WheelUp && b.Pressed) { _distance = Math.Max(.7f, _distance * .88f); if (_pilot) {PushUndo(); _editorCamera.Position -= _editorCamera.Basis.Z * .35f; _shot.GlobalTransform = _editorCamera.GlobalTransform;StorePilotedCameraPose(); } else UpdateOrbit(); }
             if (b.ButtonIndex == MouseButton.WheelDown && b.Pressed) { _distance = Math.Min(100, _distance / .88f); if (_pilot) {PushUndo(); _editorCamera.Position += _editorCamera.Basis.Z * .35f; _shot.GlobalTransform = _editorCamera.GlobalTransform;StorePilotedCameraPose(); } else UpdateOrbit(); }
             if (b.ButtonIndex == MouseButton.Left)
             {
-                if(b.Pressed){var picked=PickArrangeObject(b.Position);Select(picked);if(picked!=null&&!b.ShiftPressed)BeginArrangeDrag(b.Position);}
-                else EndArrangeDrag();
+                if(b.Pressed)
+                {
+                    var picked=PickArrangeObject(b.Position);
+                    if(b.ShiftPressed&&picked!=null&&_selected!=null)
+                    {
+                        if(_multiSelectedIds.Contains(picked.Data.Id)&&_multiSelectedIds.Count>1)
+                        {
+                            _multiSelectedIds.Remove(picked.Data.Id);
+                            var next=_entries.FirstOrDefault(e=>_multiSelectedIds.Contains(e.Data.Id));
+                            Select(next, keepMultiSelection: true);
+                        }
+                        else
+                        {
+                            _multiSelectedIds.Add(picked.Data.Id);
+                            Select(picked, keepMultiSelection: true);
+                        }
+                        Status($"{_multiSelectedIds.Count} objects selected.");
+                    }
+                    else
+                    {
+                        if(picked==null||!_multiSelectedIds.Contains(picked.Data.Id)||_multiSelectedIds.Count<=1)Select(picked);
+                        else Select(picked, keepMultiSelection: true);
+                        if(picked!=null&&!b.ShiftPressed)BeginArrangeDrag(b.Position);
+                    }
+                }
+                else { _navOrbitDown=false; EndArrangeDrag(); }
             }
         }
         if (input is InputEventMouseMotion m)
         {
-            if (_rightDown) { if (_pilot) { _editorCamera.RotateY(-m.Relative.X * .004f); _editorCamera.RotateObjectLocal(Vector3.Right, -m.Relative.Y * .004f); _shot.GlobalTransform = _editorCamera.GlobalTransform;StorePilotedCameraPose(); } else { if(_editorCamera.Projection==Camera3D.ProjectionType.Orthogonal){_editorCamera.Projection=Camera3D.ProjectionType.Perspective;_editorViewPreset="Perspective";} _yaw -= m.Relative.X * .006f; _pitch = Math.Clamp(_pitch + m.Relative.Y * .006f, -.15f, 1.45f); UpdateOrbit(); } }
-            if (_middleDown) { Vector3 shift=(-_editorCamera.Basis.X * m.Relative.X + _editorCamera.Basis.Y * m.Relative.Y) * _distance * .0015f; if(_pilot){_editorCamera.Position+=shift;_shot.GlobalTransform=_editorCamera.GlobalTransform;StorePilotedCameraPose();}else{_orbitTarget+=shift;UpdateOrbit();} }
-
+            if((_rightDown||_rmbPendingMenu)&&m.Position.DistanceTo(_rmbPressPosition)>=4f){_rmbMoved=true;_rmbPendingMenu=false;}
+            bool orbitActive = _navOrbitDown || (_rightDown && NavigationPreset == "GoPrevis") || (_rightDown && _pilot);
+            bool panActive = _navPanDown || (_middleDown && NavigationPreset != "Blender");
+            if (orbitActive) { if (_pilot) { _editorCamera.RotateY(-m.Relative.X * .004f); _editorCamera.RotateObjectLocal(Vector3.Right, -m.Relative.Y * .004f); _shot.GlobalTransform = _editorCamera.GlobalTransform;StorePilotedCameraPose(); } else { if(_editorCamera.Projection==Camera3D.ProjectionType.Orthogonal){_editorCamera.Projection=Camera3D.ProjectionType.Perspective;_editorViewPreset="Perspective";RefreshViewportViewMenu();} _yaw -= m.Relative.X * .006f; _pitch = Math.Clamp(_pitch + m.Relative.Y * .006f, -.15f, 1.45f); UpdateOrbit(); } }
+            if (panActive) { Vector3 shift=(-_editorCamera.Basis.X * m.Relative.X + _editorCamera.Basis.Y * m.Relative.Y) * _distance * .0015f; if(_pilot){_editorCamera.Position+=shift;_shot.GlobalTransform=_editorCamera.GlobalTransform;StorePilotedCameraPose();}else{_orbitTarget+=shift;UpdateOrbit();} }
+            if (_navZoomDown) { float previous=_distance;_distance=Math.Clamp(_distance*Mathf.Exp(m.Relative.Y*.008f),.7f,100);if(_pilot){_editorCamera.Position+=_editorCamera.Basis.Z*(_distance-previous);_shot.GlobalTransform=_editorCamera.GlobalTransform;StorePilotedCameraPose();}else UpdateOrbit(); }
         }
     }
     Entry? Pick(Vector2 point)
@@ -455,23 +566,35 @@ public partial class GoPrevisApp : Control
         if (GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit) return;
         if(_poseEditing&&key.Keycode==Key.Escape){StopPoseEditing();ShowInspectorSection("Object");return;}
         if(_poseEditing&&!_rightDown&&!_middleDown&&!_middleZoom&&(key.Keycode==Key.W||key.Keycode==Key.E)){SetPoseTool(key.Keycode==Key.W?"Move":"Rotate");return;}
+        if(!_poseEditing&&!_drawingPath&&!_rightDown&&!_middleDown&&!_middleZoom&&!key.CtrlPressed&&!key.AltPressed&&!key.MetaPressed&&!key.ShiftPressed)
+        {
+            if(key.Keycode==Key.Q){SetTransformTool(TransformToolMode.Arrange);return;}
+            if(key.Keycode==Key.W){SetTransformTool(TransformToolMode.Move);return;}
+            if(key.Keycode==Key.E){SetTransformTool(TransformToolMode.Rotate);return;}
+            if(key.Keycode==Key.R){SetTransformTool(TransformToolMode.Scale);return;}
+        }
         if(HandleMotionClipboardShortcut(key))return;
         if(HandleAnimationWorkspaceShortcut(key))return;
         if(HandleQuickViewShortcut(key))return;
-        if(key.Keycode==Key.K){if(_poseEditing)CapturePoseCorrectionKey("All");else CaptureSelectedTransformKey("All");return;}
+        if(key.Keycode==Key.F2){OpenRenameSelectedDialog();return;}
+        if(!key.CtrlPressed&&!key.AltPressed&&!key.MetaPressed&&key.Keycode==Key.K){if(_poseEditing)CapturePoseCorrectionKey("All");else CaptureSelectedTransformKey("All");return;}
         if(key.Keycode==Key.Delete&&(_timeline.DeleteSelectedItems()||_timeline.HasFocus())){GetViewport().SetInputAsHandled();return;}
         if (key.CtrlPressed && key.Keycode == Key.S) { if(key.ShiftPressed)SaveProjectAs();else SaveProject(); } else if (key.CtrlPressed && key.Keycode == Key.O) OpenProject(); else if (key.CtrlPressed && key.Keycode == Key.Z) {if(key.ShiftPressed)Redo();else Undo();} else if (key.CtrlPressed && key.Keycode == Key.Y) Redo(); else if (key.CtrlPressed && key.Keycode == Key.D) DuplicateSelected(); else if (key.Keycode == Key.Delete) DeleteSelected(); else if (key.Keycode == Key.F) FrameSelected(); else if (key.Keycode == Key.Space) SetPlaying(!_playing);
     }
     public override void _Input(InputEvent input)
     {
+        if(input is InputEventKey{Pressed:true,Echo:false,CtrlPressed:true,AltPressed:false,MetaPressed:false,Keycode:Key.K}&&!IsBusy&&!Descendants(this).OfType<Window>().Any(w=>w.Visible))
+        {OpenCommandPalette();GetViewport().SetInputAsHandled();return;}
         if(HandleTimelineNavigationInput(input)||HandleTimelinePropertyShortcut(input)){GetViewport().SetInputAsHandled();return;}
         UpdateViewportModifiers(input);
-        if(input is InputEventMouseButton { Pressed: false } button) { if(button.ButtonIndex==MouseButton.Right)_rightDown=false; if(button.ButtonIndex==MouseButton.Middle){_middleDown=false;_middleZoom=false;_zoomUndo=false;} if(button.ButtonIndex==MouseButton.Left){ReleasePoseViewportDrag();ReleaseObjectGizmoDrag();EndArrangeDrag();} }
+        if(input is InputEventMouseButton { Pressed: false } button) { if(button.ButtonIndex==MouseButton.Right){_rightDown=false;_navZoomDown=false;} if(button.ButtonIndex==MouseButton.Middle){_middleDown=false;_middleZoom=false;_zoomUndo=false;_navOrbitDown=false;_navPanDown=false;_navZoomDown=false;} if(button.ButtonIndex==MouseButton.Left){_navOrbitDown=false;ReleasePoseViewportDrag();ReleaseObjectGizmoDrag();EndArrangeDrag();} }
     }
     void UpdateSelection()
     {
-        if (_selectionBox == null) return; _selectionBox.Visible = _selected != null&&!_poseEditing; if (_selected == null||_poseEditing) return;
-        var bounds = PreparedEntryBounds(_selected);
+        if (_selectionBox == null) return;
+        var entries = _poseEditing ? new List<Entry>() : SelectedEntries();
+        _selectionBox.Visible = entries.Count > 0;
+        if (entries.Count == 0) return;
         if (_selectionBoxMesh == null)
         {
             _selectionBoxMesh = new ImmediateMesh();
@@ -481,14 +604,20 @@ public partial class GoPrevisApp : Control
         }
         _selectionBoxMesh.ClearSurfaces(); _selectionBoxMesh.SurfaceBegin(Mesh.PrimitiveType.Lines);
         Span<Vector3> corners = stackalloc Vector3[8];
-        for (int i = 0; i < 8; i++) corners[i] = bounds.Position + new Vector3((i & 1) != 0 ? bounds.Size.X : 0, (i & 2) != 0 ? bounds.Size.Y : 0, (i & 4) != 0 ? bounds.Size.Z : 0);
-        for (int i = 0; i < 8; i++)
+        foreach (var entry in entries)
         {
-            if ((i & 1) == 0) { _selectionBoxMesh.SurfaceAddVertex(corners[i]); _selectionBoxMesh.SurfaceAddVertex(corners[i | 1]); }
-            if ((i & 2) == 0) { _selectionBoxMesh.SurfaceAddVertex(corners[i]); _selectionBoxMesh.SurfaceAddVertex(corners[i | 2]); }
-            if ((i & 4) == 0) { _selectionBoxMesh.SurfaceAddVertex(corners[i]); _selectionBoxMesh.SurfaceAddVertex(corners[i | 4]); }
+            var bounds = PreparedEntryBounds(entry);
+            var xf = entry.Node.GlobalTransform;
+            for (int i = 0; i < 8; i++)
+                corners[i] = xf * (bounds.Position + new Vector3((i & 1) != 0 ? bounds.Size.X : 0, (i & 2) != 0 ? bounds.Size.Y : 0, (i & 4) != 0 ? bounds.Size.Z : 0));
+            for (int i = 0; i < 8; i++)
+            {
+                if ((i & 1) == 0) { _selectionBoxMesh.SurfaceAddVertex(corners[i]); _selectionBoxMesh.SurfaceAddVertex(corners[i | 1]); }
+                if ((i & 2) == 0) { _selectionBoxMesh.SurfaceAddVertex(corners[i]); _selectionBoxMesh.SurfaceAddVertex(corners[i | 2]); }
+                if ((i & 4) == 0) { _selectionBoxMesh.SurfaceAddVertex(corners[i]); _selectionBoxMesh.SurfaceAddVertex(corners[i | 4]); }
+            }
         }
-        _selectionBoxMesh.SurfaceEnd(); _selectionBox.GlobalTransform = _selected.Node.GlobalTransform;
+        _selectionBoxMesh.SurfaceEnd(); _selectionBox.GlobalTransform = Transform3D.Identity;
     }
 
     void ChooseFile(string title, FileDialog.FileModeEnum mode, string[] filters, Action<string> action,Action? cancelled=null)
@@ -496,8 +625,8 @@ public partial class GoPrevisApp : Control
     void Status(string text) { if (_status != null) _status.Text = text; }
     void Error(string message) { Status(message); _message.Title = "GoPrevis — action could not be completed"; _message.DialogText = message; _message.PopupCentered(new Vector2I(640, 230)); GD.PushWarning(message); }
     void NewScene()=>RequestProjectTransition(NewSceneCore,"creating a new scene");
-    void NewSceneCore() { if(_drawingPath)CancelDrawingPath();PushUndo();_sceneAnimation=new(); ClearObjects(); ClearCameras();CreateCamera("Camera A",null,true);_shot.ClearKeys();_lighting.DirectionalEnabled=false;ApplySceneSettings(new());ApplyProjectSetup(new());ApplyWorkArea(new WorkAreaData{Enabled=false,Start=0,End=_duration}); _projectPath = ""; SetTime(0);MarkProjectClean(); Status("New neutral scene. Add an actor or prop from the library."); }
-    void ClearObjects() {_bindingCache.Invalidate();_propertyInspectorIdentity="";_poseMigrationCache.Clear();_propertyPoseBaselines.Clear();_timeline?.ClearKeySelection();CancelPlacement();ClearObjectAppearanceStates();_poseBaseSnapshots.Clear(); foreach (var e in _entries) { _world.RemoveChild(e.Node); e.Node.QueueFree(); } _entries.Clear(); _selected = null; _selectionState.SelectObject(null); RefreshObjects(); Select(null); }
+    void NewSceneCore() { if(_drawingPath)CancelDrawingPath();if(_outlinerSearch!=null)_outlinerSearch.Text="";PushUndo();_sceneAnimation=new(); ClearObjects(); ClearCameras();CreateCamera("Camera A",null,true);_shot.ClearKeys();_lighting.DirectionalEnabled=false;ApplySceneSettings(new());ApplyProjectSetup(new());ApplyWorkArea(new WorkAreaData{Enabled=false,Start=0,End=_duration}); _projectPath = ""; SetTime(0);MarkProjectClean(); Status("New neutral scene. Add an actor or prop from the library."); }
+    void ClearObjects() {_bindingCache.Invalidate();_propertyInspectorIdentity="";_poseMigrationCache.Clear();_propertyPoseBaselines.Clear();_timeline?.ClearKeySelection();CancelPlacement();ClearObjectAppearanceStates();_poseBaseSnapshots.Clear(); foreach (var e in _entries) { _world.RemoveChild(e.Node); e.Node.QueueFree(); } _entries.Clear(); _selected = null; _multiSelectedIds.Clear(); _selectionState.SelectObject(null); RefreshObjects(); Select(null); }
     void PushUndo() { CapturePropertyEditBaseline();if (_world == null) return;if(_numericGesture){if(_numericUndoPushed)return;_numericUndoPushed=true;} _documentStore.PushUndo(Snapshot(),_projectPath); }
     void Undo() { if (!_documentStore.CanUndo||IsBusy) return;StopHistoryPlayback();string? poseId=_poseEditing?_selected?.Data.Id:null;string? objectId=_selected?.Data.Id,cameraId=_selectedCamera?.Id;ReleasePoseViewportDrag();ReleaseObjectGizmoDrag();EndArrangeDrag(); if(!_documentStore.TryPopUndo(Snapshot(),_projectPath,out var previous))return; Restore(previous.Document, "");_projectPath=previous.Path;RestoreInteractionSelection(objectId,cameraId);RestorePoseEditorSelection(poseId); RefreshHistoryControls();RefreshProjectDirtyState();Status("Undo."); }
     void Redo() { if (!_documentStore.CanRedo||IsBusy) return;StopHistoryPlayback();string? poseId=_poseEditing?_selected?.Data.Id:null;string? objectId=_selected?.Data.Id,cameraId=_selectedCamera?.Id;ReleasePoseViewportDrag();ReleaseObjectGizmoDrag();EndArrangeDrag(); if(!_documentStore.TryPopRedo(Snapshot(),_projectPath,out var next))return; Restore(next.Document, "");_projectPath=next.Path;RestoreInteractionSelection(objectId,cameraId);RestorePoseEditorSelection(poseId); RefreshHistoryControls();RefreshProjectDirtyState();Status("Redo."); }
