@@ -25,9 +25,10 @@ public partial class GoPrevisApp
     static readonly Color[] ObjectGizmoColors={new("ef817d"),new("8ed0a3"),new("84acf4")};
     bool ObjectGizmoDragging=>_objectGizmoDrag!=ObjectGizmoOperation.None;
     Node3D? ObjectGizmoTarget=>_selectedCamera?.Rig??_selected?.Node;
-    bool ObjectGizmoAvailable=>!_poseEditing&&!_drawingPath&&ObjectGizmoTarget!=null&&!SelectedTargetLocked;
+    bool ObjectGizmoAvailable=>!_poseEditing&&!_drawingPath&&ObjectGizmoTarget!=null&&SelectedGroupHasUnlocked;
     bool ObjectGizmoPersistentMode=>_transformTool!=TransformToolMode.Arrange;
     bool ObjectGizmoVisible=>ObjectGizmoAvailable&&(ObjectGizmoPersistentMode||_viewportShift||ObjectGizmoDragging);
+    bool ObjectGizmoOverlayVisible=>ObjectGizmoVisible||(HasMultiObjectSelection&&!_poseEditing&&!_drawingPath)||_viewportMarqueeActive||_viewportDropHovering;
     bool ObjectGizmoShowMove=>_viewportShift||_transformTool==TransformToolMode.Move;
     bool ObjectGizmoShowRotate=>_viewportShift||_transformTool==TransformToolMode.Rotate;
     bool ObjectGizmoShowScale=>_viewportShift||_transformTool==TransformToolMode.Scale;
@@ -41,7 +42,7 @@ public partial class GoPrevisApp
     partial class ObjectGizmoOverlay:Control
     {
         public GoPrevisApp App=null!;
-        public override void _Process(double delta){Visible=App.ObjectGizmoVisible;if(Visible)QueueRedraw();}
+        public override void _Process(double delta){Visible=App.ObjectGizmoOverlayVisible;if(Visible)QueueRedraw();}
         public override void _Draw()=>App.DrawObjectGizmo(this);
     }
     static Vector3 ObjectGizmoAxisVector(int axis)=>axis==0?Vector3.Right:axis==1?Vector3.Up:Vector3.Back;
@@ -57,8 +58,8 @@ public partial class GoPrevisApp
         float length=_editorCamera.ProjectPosition(screen+new Vector2(92*_sceneViewport.Size.X/Math.Max(1,_sceneContainer.Size.X),0),depth).DistanceTo(origin);
         return Math.Clamp(float.IsFinite(length)?length:.5f,.025f,100);
     }
-    Vector3 ObjectGizmoScaleAxis(Node3D target,int axis)=>(target.GlobalBasis.Orthonormalized()*ObjectGizmoAxisVector(axis)).Normalized();
-    Vector3 ObjectGizmoActiveAxis(Node3D target,int axis)=>_gizmoLocalSpace?ObjectGizmoScaleAxis(target,axis):ObjectGizmoAxisVector(axis);
+    Vector3 ObjectGizmoScaleAxis(Node3D target,int axis)=>HasMultiObjectSelection?ObjectGizmoActiveAxis(target,axis):(target.GlobalBasis.Orthonormalized()*ObjectGizmoAxisVector(axis)).Normalized();
+    Vector3 ObjectGizmoActiveAxis(Node3D target,int axis)=>_gizmoLocalSpace?(target.GlobalBasis.Orthonormalized()*ObjectGizmoAxisVector(axis)).Normalized():ObjectGizmoAxisVector(axis);
     Vector2?[] ObjectGizmoRing(Vector3 origin,int axis,float radius)=>ObjectGizmoRing(ObjectGizmoTarget!,origin,axis,radius);
     Vector2?[] ObjectGizmoRing(Node3D target,Vector3 origin,int axis,float radius)
     {
@@ -71,56 +72,94 @@ public partial class GoPrevisApp
 
     void DrawObjectGizmo(Control canvas)
     {
-        if(!ObjectGizmoVisible||ObjectGizmoTarget is not {} target)return;Vector3 origin=target.GlobalPosition;if(!ObjectGizmoProject(origin,out var center))return;float length=ObjectGizmoWorldLength(origin);
-        bool showMove=ObjectGizmoShowMove,showRotate=ObjectGizmoShowRotate,showScale=ObjectGizmoShowScale;
-        if(showRotate)
+        bool multi=HasMultiObjectSelection;
+        if(ObjectGizmoVisible&&ObjectGizmoTarget is {} target)
         {
-            for(int axis=0;axis<3;axis++)
+            Vector3 origin=ObjectGizmoPivotWorld();
+            if(ObjectGizmoProject(origin,out var center))
             {
-                var ring=ObjectGizmoRing(target,origin,axis,length*.82f);var color=ObjectGizmoColors[axis];
-                bool active=(_objectGizmoDrag==ObjectGizmoOperation.Rotate&&_objectGizmoAxis==axis)||(_objectGizmoHover==ObjectGizmoOperation.Rotate&&_objectGizmoHoverAxis==axis);
-                color.A=active?1:.76f;
-                for(int i=1;i<ring.Length;i++)if(ring[i-1].HasValue&&ring[i].HasValue)canvas.DrawLine(ring[i-1]!.Value,ring[i]!.Value,color,active?2.8f:1.8f,true);
+                float length=ObjectGizmoWorldLength(origin);
+                bool showMove=ObjectGizmoShowMove,showRotate=ObjectGizmoShowRotate,showScale=ObjectGizmoShowScale;
+                if(showRotate)
+                {
+                    for(int axis=0;axis<3;axis++)
+                    {
+                        var ring=ObjectGizmoRing(target,origin,axis,length*.82f);var color=ObjectGizmoColors[axis];
+                        bool active=(_objectGizmoDrag==ObjectGizmoOperation.Rotate&&_objectGizmoAxis==axis)||(_objectGizmoHover==ObjectGizmoOperation.Rotate&&_objectGizmoHoverAxis==axis);
+                        color.A=active?1:.76f;
+                        for(int i=1;i<ring.Length;i++)if(ring[i-1].HasValue&&ring[i].HasValue)canvas.DrawLine(ring[i-1]!.Value,ring[i]!.Value,color,active?2.8f:1.8f,true);
+                    }
+                }
+                for(int axis=0;axis<3;axis++)
+                {
+                    var color=ObjectGizmoColors[axis];
+                    if(showMove&&ObjectGizmoProject(origin+ObjectGizmoActiveAxis(target,axis)*length,out var arrow)&&(arrow-center).Length()>15)
+                    {
+                        bool active=(_objectGizmoDrag==ObjectGizmoOperation.Move&&_objectGizmoAxis==axis)||(_objectGizmoHover==ObjectGizmoOperation.Move&&_objectGizmoHoverAxis==axis);
+                        var drawColor=active?color.Lightened(.18f):color;
+                        var direction=(arrow-center).Normalized();var side=new Vector2(-direction.Y,direction.X);canvas.DrawLine(center+direction*10,arrow,drawColor,active?3.4f:2.6f,true);
+                        canvas.DrawColoredPolygon(new[]{arrow,arrow-direction*11+side*4.5f,arrow-direction*11-side*4.5f},drawColor);
+                        canvas.DrawString(ThemeDB.FallbackFont,arrow+direction*12+new Vector2(-4,4),"XYZ"[axis].ToString(),fontSize:12,modulate:drawColor);
+                    }
+                    if(showScale&&ObjectGizmoProject(origin+ObjectGizmoScaleAxis(target,axis)*length*(showMove?.58f:.82f),out var cube))
+                    {
+                        var scaleAxisDir=cube-center;
+                        if(!showMove&&scaleAxisDir.Length()>15)canvas.DrawLine(center+scaleAxisDir.Normalized()*9,cube,ObjectGizmoScaleColor(axis),2.2f,true);
+                        bool active=(_objectGizmoDrag==ObjectGizmoOperation.Scale&&_objectGizmoAxis==axis)||(_objectGizmoHover==ObjectGizmoOperation.Scale&&_objectGizmoHoverAxis==axis);
+                        float boxR=active?5.5f:4.5f;
+                        canvas.DrawRect(new Rect2(cube-Vector2.One*(boxR+2),Vector2.One*(boxR*2+4)),new Color("15151b"));canvas.DrawRect(new Rect2(cube-Vector2.One*boxR,Vector2.One*(boxR*2)),ObjectGizmoScaleColor(axis));
+                        if(!showMove&&scaleAxisDir.Length()>15)canvas.DrawString(ThemeDB.FallbackFont,cube+scaleAxisDir.Normalized()*12+new Vector2(-4,4),"XYZ"[axis].ToString(),fontSize:11,modulate:ObjectGizmoScaleColor(axis));
+                    }
+                }
+                canvas.DrawCircle(center,6,new Color("19191f"));
+                canvas.DrawArc(center,6,0,Mathf.Tau,24,multi?new Color("ffdc62"):new Color("eee6fb"),multi?2.0f:1.5f,true);
+                if(multi)
+                {
+                    canvas.DrawArc(center,10,0,Mathf.Tau,24,new Color(1f,0.86f,0.38f,0.55f),1.2f,true);
+                    canvas.DrawCircle(center,2.2f,new Color("ffdc62"));
+                }
+                int groupCount=multi?SelectedEntries().Count:1;
+                string name=multi?$"Group ({groupCount} objects)":_selectedCamera?.Name??_selected?.Data.Name??"Object";
+                string modeLabel=_viewportShift?"Transform (Shift)":_transformTool.ToString();
+                string spaceLabel=_gizmoLocalSpace?"Local":"World";
+                canvas.DrawString(ThemeDB.FallbackFont,new Vector2(12,22),$"{name} · {modeLabel} ({spaceLabel})"+(multi?" · Shared pivot":"")+(_gizmoSnapEnabled?" · Snap":""),fontSize:12,modulate:new Color("e5dcf5"));
+                if(canvas.Size.X>=520f)
+                {
+                    string hint=_viewportShift?"Arrows: move · Cubes: scale · Rings: rotate · Ctrl: snap/uniform"
+                        :_transformTool==TransformToolMode.Move?"Arrows: XYZ · Body: slide on floor · Ctrl: snap · Alt: fine"
+                        :_transformTool==TransformToolMode.Rotate?"Rings: rotate · Ctrl: 15° snap · Alt: fine"
+                        :"Cubes: axis scale · Ctrl: uniform scale · Alt: fine";
+                    canvas.DrawString(ThemeDB.FallbackFont,new Vector2(12,40),hint,fontSize:10,modulate:new Color("b8b2c7"));
+                }
+                if(ObjectGizmoDragging&&!string.IsNullOrEmpty(_objectGizmoReadout))
+                    canvas.DrawString(ThemeDB.FallbackFont,center+new Vector2(14,-16),_objectGizmoReadout,fontSize:12,modulate:new Color("ffdc62"));
+                else if(_objectGizmoHover!=ObjectGizmoOperation.None)
+                    canvas.DrawString(ThemeDB.FallbackFont,center+new Vector2(13,-14),_objectGizmoHover==ObjectGizmoOperation.ScreenMove?"Screen Move":_objectGizmoHover+" "+"XYZ"[_objectGizmoHoverAxis],fontSize:11,modulate:new Color("f2dba1"));
             }
         }
-        for(int axis=0;axis<3;axis++)
+        else if(multi&&!_poseEditing&&!_drawingPath)
         {
-            var color=ObjectGizmoColors[axis];
-            if(showMove&&ObjectGizmoProject(origin+ObjectGizmoActiveAxis(target,axis)*length,out var arrow)&&(arrow-center).Length()>15)
+            Vector3 pivot=ObjectGizmoPivotWorld();
+            if(ObjectGizmoProject(pivot,out var center))
             {
-                bool active=(_objectGizmoDrag==ObjectGizmoOperation.Move&&_objectGizmoAxis==axis)||(_objectGizmoHover==ObjectGizmoOperation.Move&&_objectGizmoHoverAxis==axis);
-                var drawColor=active?color.Lightened(.18f):color;
-                var direction=(arrow-center).Normalized();var side=new Vector2(-direction.Y,direction.X);canvas.DrawLine(center+direction*10,arrow,drawColor,active?3.4f:2.6f,true);
-                canvas.DrawColoredPolygon(new[]{arrow,arrow-direction*11+side*4.5f,arrow-direction*11-side*4.5f},drawColor);
-                canvas.DrawString(ThemeDB.FallbackFont,arrow+direction*12+new Vector2(-4,4),"XYZ"[axis].ToString(),fontSize:12,modulate:drawColor);
+                var gold=new Color("ffdc62");
+                var goldSoft=new Color(1f,0.86f,0.38f,0.55f);
+                canvas.DrawCircle(center,5.5f,new Color(0.10f,0.10f,0.13f,0.88f));
+                canvas.DrawArc(center,5.5f,0,Mathf.Tau,24,gold,1.7f,true);
+                canvas.DrawArc(center,10.5f,0,Mathf.Tau,24,goldSoft,1.1f,true);
+                canvas.DrawLine(center+new Vector2(-14,0),center+new Vector2(-7,0),gold,1.3f,true);
+                canvas.DrawLine(center+new Vector2(7,0),center+new Vector2(14,0),gold,1.3f,true);
+                canvas.DrawLine(center+new Vector2(0,-14),center+new Vector2(0,-7),gold,1.3f,true);
+                canvas.DrawLine(center+new Vector2(0,7),center+new Vector2(0,14),gold,1.3f,true);
+                canvas.DrawCircle(center,2.0f,gold);
             }
-            if(showScale&&ObjectGizmoProject(origin+ObjectGizmoScaleAxis(target,axis)*length*(showMove?.58f:.82f),out var cube))
-            {
-                var scaleAxisDir=cube-center;
-                if(!showMove&&scaleAxisDir.Length()>15)canvas.DrawLine(center+scaleAxisDir.Normalized()*9,cube,ObjectGizmoScaleColor(axis),2.2f,true);
-                bool active=(_objectGizmoDrag==ObjectGizmoOperation.Scale&&_objectGizmoAxis==axis)||(_objectGizmoHover==ObjectGizmoOperation.Scale&&_objectGizmoHoverAxis==axis);
-                float boxR=active?5.5f:4.5f;
-                canvas.DrawRect(new Rect2(cube-Vector2.One*(boxR+2),Vector2.One*(boxR*2+4)),new Color("15151b"));canvas.DrawRect(new Rect2(cube-Vector2.One*boxR,Vector2.One*(boxR*2)),ObjectGizmoScaleColor(axis));
-                if(!showMove&&scaleAxisDir.Length()>15)canvas.DrawString(ThemeDB.FallbackFont,cube+scaleAxisDir.Normalized()*12+new Vector2(-4,4),"XYZ"[axis].ToString(),fontSize:11,modulate:ObjectGizmoScaleColor(axis));
-            }
+            int groupCount=SelectedEntries().Count;
+            canvas.DrawString(ThemeDB.FallbackFont,new Vector2(12,22),$"Group ({groupCount} objects) · Shared pivot",fontSize:12,modulate:new Color("ffdc62"));
+            if(canvas.Size.X>=520f)
+                canvas.DrawString(ThemeDB.FallbackFont,new Vector2(12,40),"Drag object to slide group · W Move · E Rotate · R Scale · F Frame group",fontSize:10,modulate:new Color("b8b2c7"));
         }
-        canvas.DrawCircle(center,6,new Color("19191f"));canvas.DrawArc(center,6,0,Mathf.Tau,24,new Color("eee6fb"),1.5f,true);
-        string name=_selectedCamera?.Name??_selected?.Data.Name??"Object";
-        string modeLabel=_viewportShift?"Transform (Shift)":_transformTool.ToString();
-        string spaceLabel=_gizmoLocalSpace?"Local":"World";
-        canvas.DrawString(ThemeDB.FallbackFont,new Vector2(12,22),$"{name} · {modeLabel} ({spaceLabel})" + (_gizmoSnapEnabled?" · Snap":""),fontSize:12,modulate:new Color("e5dcf5"));
-        if(canvas.Size.X>=520f)
-        {
-            string hint=_viewportShift?"Arrows: move · Cubes: scale · Rings: rotate · Ctrl: snap/uniform"
-                :_transformTool==TransformToolMode.Move?"Arrows: XYZ · Body: slide on floor · Ctrl: snap · Alt: fine"
-                :_transformTool==TransformToolMode.Rotate?"Rings: rotate · Ctrl: 15° snap · Alt: fine"
-                :"Cubes: axis scale · Ctrl: uniform scale · Alt: fine";
-            canvas.DrawString(ThemeDB.FallbackFont,new Vector2(12,40),hint,fontSize:10,modulate:new Color("b8b2c7"));
-        }
-        if(ObjectGizmoDragging&&!string.IsNullOrEmpty(_objectGizmoReadout))
-            canvas.DrawString(ThemeDB.FallbackFont,center+new Vector2(14,-16),_objectGizmoReadout,fontSize:12,modulate:new Color("ffdc62"));
-        else if(_objectGizmoHover!=ObjectGizmoOperation.None)
-            canvas.DrawString(ThemeDB.FallbackFont,center+new Vector2(13,-14),_objectGizmoHover==ObjectGizmoOperation.ScreenMove?"Screen Move":_objectGizmoHover+" "+"XYZ"[_objectGizmoHoverAxis],fontSize:11,modulate:new Color("f2dba1"));
+        DrawViewportMarquee(canvas);
+        DrawViewportDropOverlay(canvas);
     }
 
     Color ObjectGizmoScaleColor(int axis)=>_viewportCtrl?new Color("ffdc62"):ObjectGizmoColors[axis];
@@ -136,7 +175,7 @@ public partial class GoPrevisApp
 
     (ObjectGizmoOperation Kind,int Axis) HitObjectGizmo(Vector2 point)
     {
-        if(ObjectGizmoTarget is not {} target)return(ObjectGizmoOperation.None,0);Vector3 origin=target.GlobalPosition;if(!ObjectGizmoProject(origin,out var center))return(ObjectGizmoOperation.None,0);
+        if(ObjectGizmoTarget is not {} target)return(ObjectGizmoOperation.None,0);Vector3 origin=ObjectGizmoPivotWorld();if(!ObjectGizmoProject(origin,out var center))return(ObjectGizmoOperation.None,0);
         float length=ObjectGizmoWorldLength(origin);
         bool showMove=ObjectGizmoShowMove,showRotate=ObjectGizmoShowRotate,showScale=ObjectGizmoShowScale;
         if(showScale)
@@ -188,6 +227,7 @@ public partial class GoPrevisApp
         }
         try
         {
+            bool groupMode=HasMultiObjectSelection&&_multiDragActive;
             if(_objectGizmoDrag is ObjectGizmoOperation.Move or ObjectGizmoOperation.Scale)
             {
                 float amount;
@@ -200,7 +240,8 @@ public partial class GoPrevisApp
                     float snapStep=_gizmoSnapEnabled?.25f:.01f;
                     if(ObjectGizmoSnapActive(motion.CtrlPressed))amount=Mathf.Snapped(amount,snapStep);
                     _objectGizmoReadout=$"{"XYZ"[_objectGizmoAxis]} {(amount>=0?"+":"")}{amount:0.##} m";
-                    SetObjectGizmoWorldPosition(_objectGizmoOrigin+_objectGizmoAxisWorld*amount);
+                    if(groupMode)ApplyMultiGroupTranslation(_objectGizmoAxisWorld*amount);
+                    else SetObjectGizmoWorldPosition(_objectGizmoOrigin+_objectGizmoAxisWorld*amount);
                 }
                 else
                 {
@@ -208,7 +249,8 @@ public partial class GoPrevisApp
                     float factor=Math.Max(.000001f,1+amount/Math.Max(.0001f,_objectGizmoLength*handleScale));
                     if(_gizmoSnapEnabled)factor=Math.Max(.05f,Mathf.Snapped(factor,.05f));
                     _objectGizmoReadout=(motion.CtrlPressed?"Uniform ":"XYZ"[_objectGizmoAxis]+" ")+$"×{factor:0.##}";
-                    SetSelectedTransformFromGizmo("Scale",ObjectGizmoScaled(_objectGizmoStartLocal.Basis.Scale,_objectGizmoAxis,factor,motion.CtrlPressed));
+                    if(groupMode)ApplyMultiGroupScale(_objectGizmoAxisWorld,factor,motion.CtrlPressed);
+                    else SetSelectedTransformFromGizmo("Scale",ObjectGizmoScaled(_objectGizmoStartLocal.Basis.Scale,_objectGizmoAxis,factor,motion.CtrlPressed));
                 }
             }
             else if(_objectGizmoDrag==ObjectGizmoOperation.ScreenMove)
@@ -218,7 +260,8 @@ public partial class GoPrevisApp
                 float snapStep=_gizmoSnapEnabled?.25f:.01f;
                 if(ObjectGizmoSnapActive(motion.CtrlPressed))target=new Vector3(Mathf.Snapped(target.X,snapStep),Mathf.Snapped(target.Y,snapStep),Mathf.Snapped(target.Z,snapStep));
                 var delta=target-_objectGizmoOrigin;_objectGizmoReadout=$"Δ ({delta.X:0.##}, {delta.Y:0.##}, {delta.Z:0.##}) m";
-                SetObjectGizmoWorldPosition(target);
+                if(groupMode)ApplyMultiGroupTranslation(delta);
+                else SetObjectGizmoWorldPosition(target);
             }
             else if(_objectGizmoDrag==ObjectGizmoOperation.Rotate)
             {
@@ -228,15 +271,19 @@ public partial class GoPrevisApp
                 angle*=_objectGizmoFine;
                 if(ObjectGizmoSnapActive(motion.CtrlPressed))angle=Mathf.Snapped(angle,Mathf.DegToRad(15));
                 float deg=Mathf.RadToDeg(angle);_objectGizmoReadout=$"{"XYZ"[_objectGizmoAxis]} {(deg>=0?"+":"")}{deg:0.#}°";
-                var worldBasis=new Basis(_objectGizmoAxisWorld,angle)*_objectGizmoStartWorld.Basis;
-                var parent=_objectGizmoNode!.GetParentNode3D();var local=parent==null?worldBasis:parent.GlobalBasis.Inverse()*worldBasis;SetSelectedTransformFromGizmo("Rotation",local.Orthonormalized().GetEuler()*180f/Mathf.Pi);
+                if(groupMode)ApplyMultiGroupRotation(_objectGizmoAxisWorld,angle);
+                else
+                {
+                    var worldBasis=new Basis(_objectGizmoAxisWorld,angle)*_objectGizmoStartWorld.Basis;
+                    var parent=_objectGizmoNode!.GetParentNode3D();var local=parent==null?worldBasis:parent.GlobalBasis.Inverse()*worldBasis;SetSelectedTransformFromGizmo("Rotation",local.Orthonormalized().GetEuler()*180f/Mathf.Pi);
+                }
             }
         }
         catch(Exception error){ReleaseObjectGizmoDrag();Error(error.Message);}return true;
     }
     void InitializeObjectGizmoDrag()
     {
-        var target=_objectGizmoNode!;_objectGizmoStartLocal=target.Transform;_objectGizmoStartWorld=target.GlobalTransform;_objectGizmoOrigin=target.GlobalPosition;_objectGizmoLength=ObjectGizmoWorldLength(_objectGizmoOrigin);
+        var target=_objectGizmoNode!;_objectGizmoStartLocal=target.Transform;_objectGizmoStartWorld=target.GlobalTransform;_objectGizmoOrigin=HasMultiObjectSelection&&_multiDragActive?_multiPivotStartWorld:target.GlobalPosition;_objectGizmoLength=ObjectGizmoWorldLength(_objectGizmoOrigin);
         _objectGizmoAxisWorld=_objectGizmoDrag==ObjectGizmoOperation.Scale?ObjectGizmoScaleAxis(target,_objectGizmoAxis):ObjectGizmoActiveAxis(target,_objectGizmoAxis);
         _objectGizmoPlaneNormal=_editorCamera.GlobalBasis.Z.Normalized();_objectGizmoAxisValid=ObjectGizmoRayAxis(_objectGizmoMouse,_objectGizmoOrigin,_objectGizmoAxisWorld,out _objectGizmoAxisStart);
         _objectGizmoPlaneValid=ObjectGizmoPlanePoint(_objectGizmoMouse,_objectGizmoOrigin,_objectGizmoPlaneNormal,out _objectGizmoPlaneStart);
@@ -246,7 +293,6 @@ public partial class GoPrevisApp
     void SetObjectGizmoWorldPosition(Vector3 world)
     {
         var parent=_objectGizmoNode!.GetParentNode3D();SetSelectedTransformFromGizmo("Position",parent==null?world:parent.GlobalTransform.AffineInverse()*world);
-        ApplyMultiTransformTranslation();
     }
     bool ObjectGizmoPlanePoint(Vector2 point,Vector3 origin,Vector3 normal,out Vector3 hit)
     {

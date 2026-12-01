@@ -7,35 +7,138 @@ namespace GoPrevis;
 
 public partial class GoPrevisApp
 {
-    SubViewportContainer CreateSceneViewportContainer()=>new SceneDropViewport{App=this};
+    bool _viewportDropHovering, _viewportDropAccepted;
+    Vector2 _viewportDropPos;
+    string _viewportDropLabel = "";
+
+    SubViewportContainer CreateSceneViewportContainer()=>new SceneDropViewport{App=this,MouseTarget=true};
     partial class SceneDropViewport:SubViewportContainer
     {
         public GoPrevisApp App=null!;
+        public override void _Notification(int what)
+        {
+            if(what==(int)NotificationDragEnd||what==(int)NotificationMouseExit)
+                App.ClearViewportDropFeedback();
+        }
         public override bool _CanDropData(Vector2 position,Variant data)
         {
-            if(data.VariantType!=Variant.Type.Dictionary)return false;var d=data.AsGodotDictionary();if(!d.ContainsKey("goprevis_type"))return false;
-            if(d["goprevis_type"].AsString()=="asset")return true;
-            if(d["goprevis_type"].AsString()=="animation")return App.CanDropSavedAnimation(d["id"].AsString(),position);
-            if(d["goprevis_type"].AsString()=="pose")return App.FindLibraryPose(d["id"].AsString()) is {} pose&&(App.PickMotionTarget(position) is not {} poseTarget||App.CompatiblePose(poseTarget,pose));
-            var motion=MotionCatalog.Find(d["id"].AsString());var target=App.PickMotionTarget(position);return motion!=null&&(target==null||App.CompatibleMotion(target,motion));
+            if(data.VariantType!=Variant.Type.Dictionary){App.ClearViewportDropFeedback();return false;}
+            var d=data.AsGodotDictionary();
+            if(!d.ContainsKey("goprevis_type")){App.ClearViewportDropFeedback();return false;}
+            string type=d["goprevis_type"].AsString();
+            string id=d["id"].AsString();
+            var vpPos=App.ObjectGizmoToViewport(position);
+            bool accepted;
+            string label=d.ContainsKey("label")?d["label"].AsString():id;
+            if(type=="asset")
+            {
+                accepted=true;
+                label="Drop "+label;
+            }
+            else if(type=="animation")
+            {
+                accepted=App.CanDropSavedAnimation(id,vpPos);
+                label=accepted?"Apply "+label:"Select matching target";
+            }
+            else if(type=="pose")
+            {
+                var pose=App.FindLibraryPose(id);
+                var poseTarget=App.PickMotionTarget(vpPos);
+                accepted=pose!=null&&(poseTarget==null||App.CompatiblePose(poseTarget,pose));
+                label=accepted?(poseTarget!=null?$"Apply {label} to {poseTarget.Data.Name}":$"Drop {label}"):"Incompatible actor";
+            }
+            else
+            {
+                var motion=MotionCatalog.Find(id);
+                var target=App.PickMotionTarget(vpPos);
+                accepted=motion!=null&&(target==null||App.CompatibleMotion(target,motion));
+                label=accepted?(target!=null?$"Apply {label} to {target.Data.Name}":$"Drop {label}"):"Incompatible actor";
+            }
+            App.SetViewportDropFeedback(position,accepted,label);
+            return accepted;
         }
         public override void _DropData(Vector2 position,Variant data)
         {
-            var d=data.AsGodotDictionary();try{if(d["goprevis_type"].AsString()=="asset")App.DropAsset(d["id"].AsString(),App.GroundPoint(position));else if(d["goprevis_type"].AsString()=="animation")App.DropSavedAnimation(d["id"].AsString(),position);else if(d["goprevis_type"].AsString()=="pose")App.DropPose(d["id"].AsString(),App.PickMotionTarget(position),App.GroundPoint(position));else App.DropMotion(d["id"].AsString(),App.PickMotionTarget(position),App.GroundPoint(position));}catch(Exception ex){App.Error(ex.Message);}
+            App.ClearViewportDropFeedback();
+            var d=data.AsGodotDictionary();
+            var vpPos=App.ObjectGizmoToViewport(position);
+            try
+            {
+                string type=d["goprevis_type"].AsString();
+                string id=d["id"].AsString();
+                if(type=="asset")App.DropAsset(id,App.GroundPoint(vpPos));
+                else if(type=="animation")App.DropSavedAnimation(id,vpPos);
+                else if(type=="pose")App.DropPose(id,App.PickMotionTarget(vpPos),App.GroundPoint(vpPos));
+                else App.DropMotion(id,App.PickMotionTarget(vpPos),App.GroundPoint(vpPos));
+            }
+            catch(Exception ex){App.Error(ex.Message);}
         }
+    }
+    void SetViewportDropFeedback(Vector2 localPos,bool accepted,string label)
+    {
+        _viewportDropHovering=true;
+        _viewportDropAccepted=accepted;
+        _viewportDropPos=localPos;
+        _viewportDropLabel=label;
+        _objectGizmoOverlay?.QueueRedraw();
+    }
+    void ClearViewportDropFeedback()
+    {
+        if(!_viewportDropHovering)return;
+        _viewportDropHovering=false;
+        _viewportDropLabel="";
+        _objectGizmoOverlay?.QueueRedraw();
+    }
+    static Control CreateLibraryDragPreview(string caption,Texture2D? icon)
+    {
+        var panel=new PanelContainer{MouseFilter=MouseFilterEnum.Ignore};
+        var boxStyle=new StyleBoxFlat
+        {
+            BgColor=new Color(0.12f,0.12f,0.16f,0.92f),
+            BorderColor=new Color("8f7cd4"),
+            CornerRadiusTopLeft=6,CornerRadiusTopRight=6,CornerRadiusBottomLeft=6,CornerRadiusBottomRight=6,
+            ContentMarginLeft=7,ContentMarginRight=10,ContentMarginTop=5,ContentMarginBottom=5
+        };
+        boxStyle.SetBorderWidthAll(1);
+        panel.AddThemeStyleboxOverride("panel",boxStyle);
+        var row=new HBoxContainer{MouseFilter=MouseFilterEnum.Ignore};
+        row.AddThemeConstantOverride("separation",7);
+        if(icon!=null)
+        {
+            row.AddChild(new TextureRect
+            {
+                Texture=icon,
+                ExpandMode=TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode=TextureRect.StretchModeEnum.KeepAspectCentered,
+                CustomMinimumSize=new Vector2(32,32),
+                MouseFilter=MouseFilterEnum.Ignore
+            });
+        }
+        var label=new Label{Text=caption,MouseFilter=MouseFilterEnum.Ignore};
+        label.AddThemeFontSizeOverride("font_size",12);
+        label.AddThemeColorOverride("font_color",new Color("f0ecfa"));
+        row.AddChild(label);
+        panel.AddChild(row);
+        return panel;
     }
     partial class LibraryCard:Button
     {
         public string Kind="asset",Id="",Caption="";
+        public Texture2D? PreviewIcon;
         public override Variant _GetDragData(Vector2 atPosition)
         {
-            var preview=new Label{Text=Caption==""?Text:Caption,Modulate=new Color("e9e5f4")};SetDragPreview(preview);
-            return new Godot.Collections.Dictionary{{"goprevis_type",Kind},{"id",Id}};
+            string label=Caption==""?Text:Caption;
+            SetDragPreview(CreateLibraryDragPreview(label,PreviewIcon));
+            return new Godot.Collections.Dictionary{{"goprevis_type",Kind},{"id",Id},{"label",label}};
         }
     }
     Vector3 GroundPoint(Vector2 screen)
     {
-        var origin=_editorCamera.ProjectRayOrigin(screen);var direction=_editorCamera.ProjectRayNormal(screen);if(Math.Abs(direction.Y)<.0001f)return Vector3.Zero;float distance=(SceneGroundHeight-origin.Y)/direction.Y;return distance>0?origin+direction*distance:Vector3.Zero;
+        if(!screen.IsFinite())return new Vector3(_orbitTarget.X,SceneGroundHeight,_orbitTarget.Z);
+        var origin=_editorCamera.ProjectRayOrigin(screen);var direction=_editorCamera.ProjectRayNormal(screen);
+        if(Math.Abs(direction.Y)<.0001f)return new Vector3(_orbitTarget.X,SceneGroundHeight,_orbitTarget.Z);
+        float distance=(SceneGroundHeight-origin.Y)/direction.Y;
+        return distance>0&&distance<=120f?origin+direction*distance:new Vector3(_orbitTarget.X,SceneGroundHeight,_orbitTarget.Z);
     }
     CameraEntry? PickCamera(Vector2 point)
     {

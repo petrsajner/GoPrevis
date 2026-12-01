@@ -1,4 +1,4 @@
-# GoPrevis 0.29.0 Alpha
+# GoPrevis 0.30.0 Alpha
 
 The English user guide for this edition contains 57 pages and 28 chapters. Its clickable contents and PDF bookmarks were checked against the chapter titles and destinations. The installed-layout MCP helper serves the same 28 manual chapters from the editable XML alongside six reference topics. All workspace, Outliner, Pose, Camera and Export illustrations were captured from the modernized editor.
 

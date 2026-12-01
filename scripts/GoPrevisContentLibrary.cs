@@ -65,7 +65,7 @@ public partial class GoPrevisApp
 
     LibraryCard CreateContentCard(ContentCard item)
     {
-        var card=new LibraryCard{Kind=item.Animation!=null?"animation":item.Pose!=null?"pose":item.Motion==null?"asset":"motion",Id=item.Id,Caption=item.Name,CustomMinimumSize=new Vector2(88,116),SizeFlagsHorizontal=SizeFlags.ExpandFill,ClipText=true,TooltipText=item.Name+"\n"+item.Detail};
+        var card=new LibraryCard{Kind=item.Animation!=null?"animation":item.Pose!=null?"pose":item.Motion==null?"asset":"motion",Id=item.Id,Caption=item.Name,PreviewIcon=LibraryIcon(item),CustomMinimumSize=new Vector2(88,116),SizeFlagsHorizontal=SizeFlags.ExpandFill,ClipText=true,TooltipText=item.Name+"\n"+item.Detail};
         card.Pressed+=()=>UseBrowserCard(item);
         AddContentThumbnail(card,item);return card;
     }

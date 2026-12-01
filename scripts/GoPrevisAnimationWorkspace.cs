@@ -31,7 +31,7 @@ public partial class GoPrevisApp
     List<AnimationChannelBinding> _animationAllChannels=new();
     List<AnimationWorkspaceRow> _animationRows=new();
     string _animationWorkspaceMode="Dope sheet";
-    bool _refreshingAnimationWorkspace;
+    bool _refreshingAnimationWorkspace, _animationSelectionFromGroup;
     int _animationStructureHash;
 
     sealed class AnimationWorkspaceRow
@@ -68,11 +68,11 @@ public partial class GoPrevisApp
         _animationSearch=new LineEdit{PlaceholderText="Find animated properties…",ClearButtonEnabled=true,CustomMinimumSize=new Vector2(130,0),SizeFlagsHorizontal=SizeFlags.ExpandFill};
         _animationSearch.TextChanged+=_=>{if(_animationSearch.Text.Trim().Length>0)ClearTimelinePropertyReveal();RefreshAnimationWorkspace();};toolbar.AddChild(_animationSearch);
         _animationAnimatedOnly=new CheckButton{Text="Animated only"};_animationSelectedOnly=new CheckButton{Text="Selected only"};_animationPinnedOnly=new CheckButton{Text="Pinned"};
-        _animationAnimatedOnly.TooltipText="Show only channels that already contain keys.";
+        _animationAnimatedOnly.TooltipText="Show only genuinely animated channels (2+ changing keyframes). Press U anywhere to toggle.";
         _animationSelectedOnly.TooltipText="Show the selected scene object's properties. Pinned channels remain available.";
         _animationPinnedOnly.TooltipText="Show only starred channels. Click a property's star to pin or unpin it.";
         foreach(var filter in new[]{_animationAnimatedOnly,_animationSelectedOnly,_animationPinnedOnly}){filter.AddThemeFontSizeOverride("font_size",11);filter.Toggled+=_=>RefreshAnimationWorkspace();toolbar.AddChild(filter);}
-        var expand=Button("Expand",ShowAnimationExpandMenu);_animationExpandButton=expand;expand.TooltipText="Expand all properties, expand animated properties, or collapse the hierarchy.";toolbar.AddChild(expand);
+        var expand=Button("Expand",ShowAnimationExpandMenu);_animationExpandButton=expand;expand.TooltipText="Expand all properties, expand animated properties (U), or collapse the hierarchy.";toolbar.AddChild(expand);
         var key=Button("◇ Key",()=>KeyAnimationChannels(ActiveAnimationChannels));_animationKeyButton=key;key.TooltipText="Key selected properties at the playhead (K). Each XYZ axis is an independent channel.";toolbar.AddChild(key);
         _animationGraphKind=new OptionButton();_animationGraphKind.AddItem("Value graph");_animationGraphKind.AddItem("Speed graph");_animationGraphKind.ItemSelected+=i=>{if(_animationGraph!=null){_animationGraph.SpeedMode=i==1;_animationGraph.FitValues();}};toolbar.AddChild(_animationGraphKind);
         _animationPreset=new OptionButton{TooltipText="Apply interpolation to selected keys"};_animationPreset.AddItem("Interpolation…");
@@ -102,7 +102,7 @@ public partial class GoPrevisApp
         _animationHierarchy=new AnimationTrackCanvas{App=this,HierarchyOnly=true,CustomMinimumSize=new Vector2(215,0),SizeFlagsHorizontal=SizeFlags.ExpandFill};
         var hierarchyScroll=new ScrollContainer{CustomMinimumSize=new Vector2(215,0),SizeFlagsHorizontal=SizeFlags.Fill,SizeFlagsVertical=SizeFlags.ExpandFill,HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled};hierarchyScroll.AddChild(_animationHierarchy);graphSplit.AddChild(hierarchyScroll);
         _animationGraph=new PropertyGraphEditor{Navigation=_animationTimeRange,SpaceHeld=()=>AnimationNavigationSpaceHeld,PanStarted=MarkAnimationNavigationPan,SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(280,100)};
-        _animationGraph.BeginEdit=()=>{StopHistoryPlayback();PushUndo();};_animationGraph.CancelEdit=()=>_documentStore.DiscardLastUndo();_animationGraph.Changed=AnimationWorkspaceChanged;_animationGraph.Scrub=t=>{StopHistoryPlayback();SetTime(t);};graphSplit.AddChild(_animationGraph);
+        _animationGraph.BeginEdit=()=>{StopHistoryPlayback();PushUndo();};_animationGraph.CancelEdit=()=>_documentStore.DiscardLastUndo();_animationGraph.Changed=AnimationWorkspaceChanged;_animationGraph.Scrub=t=>{StopHistoryPlayback();SetTime(t);};_animationGraph.StatusMessage=Status;graphSplit.AddChild(_animationGraph);
         _animationGraph.SelectionChanged+=RefreshAnimationKeyFields;
         _animationKeyControls=BuildAnimationKeyControls();workspace.AddChild(_animationKeyControls);workspace.MoveChild(_animationKeyControls,1);
         _animationGraphPanel=CompactPanel(graphSplit,2,2);_animationGraphPanel.SizeFlagsVertical=SizeFlags.ExpandFill;workspace.AddChild(_animationGraphPanel);
@@ -158,6 +158,12 @@ public partial class GoPrevisApp
     internal void SetAnimationWorkspaceMode(string mode)
     {
         if(!_animationModes.ContainsKey(mode))return;_animationWorkspaceMode=mode;
+        // Switching to Graph after clicking an entire object/group header in Dope sheet must never flood the graph with dozens of curves.
+        if(mode=="Graph"&&_animationSelectionFromGroup&&_animationSelectedChannels.Count>1)
+        {
+            _animationSelectedChannels.Clear();
+            _animationSelectionFromGroup=false;
+        }
         foreach(var pair in _animationModes)pair.Value.ButtonPressed=pair.Key==mode;
         if(_animationLegacyPanel!=null)_animationLegacyPanel.Visible=mode=="Clips";
         if(_animationDopePanel!=null)_animationDopePanel.Visible=mode=="Dope sheet";
@@ -179,12 +185,21 @@ public partial class GoPrevisApp
         if(_animationExpandMenu==null)
         {
             _animationExpandMenu=new PopupMenu();AddChild(_animationExpandMenu);
-            foreach(string label in new[]{"Expand all properties","Expand animated properties","Collapse all"})_animationExpandMenu.AddItem(label);
+            foreach(string label in new[]{"Expand all properties","Expand animated properties (U)","Collapse all"})_animationExpandMenu.AddItem(label);
             _animationExpandMenu.IdPressed+=id=>
             {
                 ClearTimelinePropertyReveal();
                 if(id==2)_animationExpanded.Clear();
-                else {if(id==1)_animationAnimatedOnly!.ButtonPressed=true;foreach(var channel in _animationAllChannels.Where(c=>id==0||AnimationHasKeys(c)))ExpandAnimationChannel(channel);}
+                else if(id==1)
+                {
+                    _animationExpanded.Clear();
+                    _animationAnimatedOnly!.ButtonPressed=true;
+                    foreach(var channel in _animationAllChannels.Where(AnimationIsAnimated))ExpandAnimationChannel(channel);
+                }
+                else
+                {
+                    foreach(var channel in _animationAllChannels)ExpandAnimationChannel(channel);
+                }
                 _animationStructureHash=0;RefreshAnimationWorkspace();
             };
         }
@@ -192,6 +207,21 @@ public partial class GoPrevisApp
     }
 
     static bool AnimationHasKeys(AnimationChannelBinding binding)=>binding.Curve()?.Keys.Count>0;
+    static bool AnimationIsAnimated(AnimationChannelBinding binding)
+    {
+        var curve=binding.Curve();
+        if(curve==null||curve.Keys.Count<2)return false;
+        double min=double.PositiveInfinity,max=double.NegativeInfinity;
+        bool hasSlope=false;
+        foreach(var k in curve.Keys)
+        {
+            if(!double.IsFinite(k.Time)||!double.IsFinite(k.Value))continue;
+            min=Math.Min(min,k.Value);
+            max=Math.Max(max,k.Value);
+            if(k.Interpolation=="Bezier"&&(Math.Abs(k.InSlope)>1e-6||Math.Abs(k.OutSlope)>1e-6))hasSlope=true;
+        }
+        return double.IsFinite(min)&&double.IsFinite(max)&&(max-min>1e-6||hasSlope);
+    }
     IEnumerable<AnimationChannelBinding> AnimationRowChannels(AnimationWorkspaceRow row)=>row.Channels.Where(_animationChannelMap.ContainsKey).Select(id=>_animationChannelMap[id]);
     void ExpandAnimationChannel(AnimationChannelBinding channel)
     {
@@ -200,8 +230,22 @@ public partial class GoPrevisApp
     }
     void SelectAnimationChannels(AnimationWorkspaceRow row,bool add)
     {
+        // In Graph mode, clicking a group row (like an Object or Transform header) only expands/collapses it
+        // rather than flooding the Graph with every child parameter curve. Users explicitly select individual
+        // parameter rows (and Shift+click to compare multiple curves).
+        if(_animationWorkspaceMode=="Graph"&&row.IsGroup)
+        {
+            if(!_animationExpanded.Add(row.Key))_animationExpanded.Remove(row.Key);
+            _animationStructureHash=0;
+            var groupEntry=_entries.FirstOrDefault(e=>e.Data.Id==row.TargetId);var groupCamera=_cameras.FirstOrDefault(c=>c.Id==row.TargetId);
+            if(groupEntry!=null&&_selected!=groupEntry)Select(groupEntry);else if(groupCamera!=null&&_selectedCamera!=groupCamera)SelectCamera(groupCamera);
+            RefreshAnimationWorkspace();
+            Status("Select a parameter row to edit its curve (Shift+click to compare multiple curves).");
+            return;
+        }
         var ids=row.Channels;bool remove=add&&ids.Count>0&&ids.All(_animationSelectedChannels.Contains);
-        if(!add)_animationSelectedChannels.Clear();
+        if(!add){_animationSelectedChannels.Clear();_animationSelectionFromGroup=row.IsGroup;}
+        else if(row.IsGroup)_animationSelectionFromGroup=true;
         foreach(string id in ids){if(remove)_animationSelectedChannels.Remove(id);else _animationSelectedChannels.Add(id);}
         var entry=_entries.FirstOrDefault(e=>e.Data.Id==row.TargetId);var camera=_cameras.FirstOrDefault(c=>c.Id==row.TargetId);
         if(entry!=null&&_selected!=entry)Select(entry);else if(camera!=null&&_selectedCamera!=camera)SelectCamera(camera);
@@ -221,10 +265,10 @@ public partial class GoPrevisApp
             string search=_animationSearch?.Text.Trim()??"";var terms=search.Split(' ',StringSplitOptions.RemoveEmptyEntries);
             var filtered=_animationAllChannels.Where(channel=>
                 (_animationSelectedOnly?.ButtonPressed!=true||channel.TargetId==selectedId||_animationPinnedChannels.Contains(channel.Identity))&&TimelineShortcutAllows(channel)&&
-                (_animationAnimatedOnly?.ButtonPressed!=true||AnimationHasKeys(channel))&&
+                (_animationAnimatedOnly?.ButtonPressed!=true||AnimationIsAnimated(channel))&&
                 (_animationPinnedOnly?.ButtonPressed!=true||_animationPinnedChannels.Contains(channel.Identity))&&
                 terms.All(term=>(channel.TargetName+" "+channel.Group+" "+channel.Label+" "+channel.Path).Contains(term,StringComparison.OrdinalIgnoreCase))).ToList();
-            var hash=new HashCode();foreach(var c in filtered){hash.Add(c.Identity);hash.Add(c.TargetName);hash.Add(c.Group);hash.Add(c.Label);hash.Add(AnimationHasKeys(c));}foreach(string value in _animationExpanded)hash.Add(value);hash.Add(search);hash.Add(selectedId);int nextHash=hash.ToHashCode();
+            var hash=new HashCode();foreach(var c in filtered){hash.Add(c.Identity);hash.Add(c.TargetName);hash.Add(c.Group);hash.Add(c.Label);hash.Add(AnimationHasKeys(c));hash.Add(AnimationIsAnimated(c));}foreach(string value in _animationExpanded)hash.Add(value);hash.Add(search);hash.Add(selectedId);int nextHash=hash.ToHashCode();
             if(nextHash!=_animationStructureHash)
             {
                 _animationStructureHash=nextHash;var roots=new List<AnimationHierarchyNode>();
@@ -246,7 +290,7 @@ public partial class GoPrevisApp
                         idx,
                         selectedRank: root.TargetId == selectedId ? 0 : 1,
                         pinnedRank: root.Channels.Any(_animationPinnedChannels.Contains) ? 0 : 1,
-                        animatedRank: root.Channels.Any(id => _animationChannelMap.TryGetValue(id, out var ch) && AnimationHasKeys(ch)) ? 0 : 1))
+                        animatedRank: root.Channels.Any(id => _animationChannelMap.TryGetValue(id, out var ch) && AnimationIsAnimated(ch)) ? 0 : 1))
                     .OrderBy(x => x.selectedRank)
                     .ThenBy(x => x.pinnedRank)
                     .ThenBy(x => x.animatedRank)
@@ -264,8 +308,8 @@ public partial class GoPrevisApp
             _animationDope?.RefreshRows();_animationHierarchy?.RefreshRows();
             if(_animationGraph!=null)
             {
+                // Graph displays strictly the channels explicitly selected by the user — never unrequested auto-dumped curves.
                 var selected=ActiveAnimationChannels;
-                if(selected.Count==0&&_animationWorkspaceMode=="Graph")selected=filtered.Where(AnimationHasKeys).Take(3).ToList();
                 _animationGraph.Channels=selected;_animationGraph.Duration=_duration;_animationGraph.Time=_time;_animationGraph.Fps=_fps;_animationGraph.RefreshView();
             }
             RefreshAnimationKeyFields();
@@ -295,11 +339,32 @@ public partial class GoPrevisApp
             }
             else _animationDope?.DeleteSelection();return true;
         }
-        if(_animationWorkspaceMode=="Dope sheet"&&key.CtrlPressed)
+        if(key.CtrlPressed&&!key.AltPressed&&!key.MetaPressed)
         {
-            if(key.Keycode==Key.C){_animationDope?.CopySelection();return true;}
-            if(key.Keycode==Key.V){_animationDope?.PasteSelection();return true;}
-            if(key.Keycode==Key.D){_animationDope?.DuplicateSelection();return true;}
+            if(key.Keycode==Key.C)
+            {
+                if(_animationWorkspaceMode=="Graph"&&_animationGraph?.SelectedKeyCount>0)_animationGraph.CopySelectedKeys();
+                else _animationDope?.CopySelection();
+                return true;
+            }
+            if(key.Keycode==Key.V)
+            {
+                if(_animationWorkspaceMode=="Graph"&&_animationGraph!=null&&_animationGraph.Channels.Count>0)_animationGraph.PasteKeys();
+                else _animationDope?.PasteSelection();
+                return true;
+            }
+            if(key.Keycode==Key.D)
+            {
+                if(_animationWorkspaceMode=="Graph"&&_animationGraph?.SelectedKeyCount>0)_animationGraph.DuplicateSelectedKeys();
+                else _animationDope?.DuplicateSelection();
+                return true;
+            }
+            if(key.Keycode==Key.A)
+            {
+                if(_animationWorkspaceMode=="Graph")_animationGraph?.SelectAllKeys();
+                else _animationDope?.SelectAllKeys();
+                return true;
+            }
         }
         return false;
     }
@@ -624,24 +689,68 @@ public partial class GoPrevisApp
         public void ApplySelectedPreset(string preset)
         {var keys=SelectedKeys();if(keys.Count==0)return;App.StopHistoryPlayback();App.PushUndo();foreach(var item in keys)PropertyCurveRuntime.ApplyPreset(item.Channel.EnsureCurve(),item.Key.Id,preset);App.AnimationWorkspaceChanged();}
         static ScalarKeyData CloneKey(ScalarKeyData k)=>new(){Id=k.Id,Time=k.Time,Value=k.Value,Interpolation=k.Interpolation,InSlope=k.InSlope,OutSlope=k.OutSlope,InWeight=k.InWeight,OutWeight=k.OutWeight,BrokenTangents=k.BrokenTangents};
+        public void SelectAllKeys()
+        {
+            _keys.Clear();
+            foreach(var row in App._animationRows.Where(r=>!r.IsGroup))
+                foreach(var item in RowKeys(row))_keys.Add((item.Channel.Identity,item.Key.Id));
+            QueueRedraw();
+            App.Status($"Selected {_keys.Count} key(s).");
+        }
+        static double ClampBindingValue(AnimationChannelBinding binding,double value)
+        {
+            if(!double.IsFinite(value))return binding.Read();
+            double next=double.IsFinite(binding.Minimum)&&double.IsFinite(binding.Maximum)&&binding.Maximum>binding.Minimum
+                ?Math.Clamp(value,binding.Minimum,binding.Maximum):value;
+            return binding.Discrete?Math.Round(next):next;
+        }
         public void CopySelection()
         {
             var keys=SelectedKeys();if(keys.Count==0)return;_clipboard.Clear();double first=keys.Min(k=>k.Key.Time);
-            foreach(var item in keys)_clipboard.Add(new(item.Channel.Identity,item.Channel.Path,item.Key.Time-first,CloneKey(item.Key)));App.Status("Copied "+keys.Count+" animation key(s).");
+            foreach(var item in keys)_clipboard.Add(new(item.Channel.Identity,item.Channel.Path,item.Key.Time-first,CloneKey(item.Key)));
+            App.Status($"Copied {keys.Count} animation key(s).");
         }
         public void PasteSelection()
         {
-            if(_clipboard.Count==0)return;var active=App.ActiveAnimationChannels;var operations=new List<(AnimationChannelBinding Channel,ClipboardKey Source,double Time)>();bool single=_clipboard.Select(k=>k.Channel).Distinct().Count()==1&&active.Count==1;
-            foreach(var source in _clipboard)
+            if(_clipboard.Count==0)return;
+            var active=App.ActiveAnimationChannels;
+            var sourceChannels=_clipboard.Select(k=>k.Channel).Distinct(StringComparer.Ordinal).ToList();
+            var operations=new List<(AnimationChannelBinding Channel,ClipboardKey Source,double Time)>();
+            if(sourceChannels.Count==1&&active.Count>=1)
             {
-                var destination=single?active[0]:active.FirstOrDefault(c=>c.Path==source.Path)??App._animationChannelMap.GetValueOrDefault(source.Channel);double time=Snap(App._time+source.Offset);if(destination!=null&&App._time+source.Offset<=App._duration)operations.Add((destination,source,time));
+                // Cross-parameter / cross-axis paste: paste copied single-channel curve into every selected target channel.
+                foreach(var dest in active)
+                    foreach(var source in _clipboard)
+                    {
+                        double time=Snap(App._time+source.Offset);
+                        if(App._time+source.Offset<=App._duration+.000001)operations.Add((dest,source,time));
+                    }
             }
-            if(operations.Count==0)return;App.StopHistoryPlayback();App.PushUndo();_keys.Clear();
+            else
+            {
+                var channelIndex=new Dictionary<string,int>(StringComparer.Ordinal);
+                for(int i=0;i<sourceChannels.Count;i++)channelIndex[sourceChannels[i]]=i;
+                foreach(var source in _clipboard)
+                {
+                    var destination=active.FirstOrDefault(c=>c.Path==source.Path)
+                        ??(active.Count>0?active[channelIndex[source.Channel]%active.Count]:App._animationChannelMap.GetValueOrDefault(source.Channel));
+                    double time=Snap(App._time+source.Offset);
+                    if(destination!=null&&App._time+source.Offset<=App._duration+.000001)operations.Add((destination,source,time));
+                }
+            }
+            if(operations.Count==0)return;
+            App.StopHistoryPlayback();App.PushUndo();_keys.Clear();
             foreach(var operation in operations)
             {
-                var src=operation.Source.Data;var key=PropertyCurveRuntime.Upsert(operation.Channel.EnsureCurve(),operation.Time,src.Value);key.Interpolation=src.Interpolation;key.InSlope=src.InSlope;key.OutSlope=src.OutSlope;key.InWeight=src.InWeight;key.OutWeight=src.OutWeight;key.BrokenTangents=src.BrokenTangents;_keys.Add((operation.Channel.Identity,key.Id));
+                var src=operation.Source.Data;
+                double clampedVal=ClampBindingValue(operation.Channel,src.Value);
+                var key=PropertyCurveRuntime.Upsert(operation.Channel.EnsureCurve(),operation.Time,clampedVal);
+                key.Interpolation=src.Interpolation;key.InSlope=src.InSlope;key.OutSlope=src.OutSlope;key.InWeight=src.InWeight;key.OutWeight=src.OutWeight;key.BrokenTangents=src.BrokenTangents;
+                _keys.Add((operation.Channel.Identity,key.Id));
             }
+            var targetNames=operations.Select(o=>o.Channel.Group+" / "+o.Channel.Label).Distinct().ToArray();
             App.AnimationWorkspaceChanged();QueueRedraw();
+            App.Status($"Pasted {operations.Count} key(s) to {(targetNames.Length==1?targetNames[0]:targetNames.Length+" parameters")} at {App._time:0.##} s.");
         }
         public void DuplicateSelection()
         {

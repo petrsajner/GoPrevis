@@ -35,8 +35,8 @@ public partial class GoPrevisApp
                 var correction=group=="Scale"?new Vector3(value.X/baseline.X,value.Y/baseline.Y,value.Z/baseline.Z):value-baseline;
                 TransformLayerRuntime.Upsert(list,_time,correction);
             }
-            else if(group=="Position"){if(entry.Data.Path.Enabled)entry.Data.PathOffset=Array3(value);else entry.Data.Position=Array3(value);}
-            else if(group=="Rotation")entry.Data.Rotation=Array3(value);else entry.Data.Scale=Array3(value);
+            else if(group=="Position"){if(TryUpdateParentedChildTransform(entry,group,value)){}else if(entry.Data.Path.Enabled)entry.Data.PathOffset=Array3(value);else entry.Data.Position=Array3(value);}
+            else if(group=="Rotation"){if(!TryUpdateParentedChildTransform(entry,group,value))entry.Data.Rotation=Array3(value);}else entry.Data.Scale=Array3(value);
         }
         SetTime(_time);
     }
@@ -50,6 +50,10 @@ public partial class GoPrevisApp
             ApplySelectedManualTransform(group,value);return;
         }
         if(_selected is not {} entry)return;
+        if(entry.Data.Parent!=null&&group is "Position" or "Rotation"&&!_autoKey&&!HasPropertyTransform(group)&&TransformLayerRuntime.Channel(entry.Data.TransformAnimation,group).Count==0)
+        {
+            if(TryUpdateParentedChildTransform(entry,group,finalLocal)){SetTime(_time);return;}
+        }
         Vector3 current=group=="Position"?entry.Node.Position:group=="Rotation"?entry.Node.RotationDegrees:entry.Node.Scale;
         Vector3 manual=ManualValue(entry,group);
         if(group=="Scale")manual=finalLocal;
@@ -60,9 +64,21 @@ public partial class GoPrevisApp
         }
         ApplySelectedManualTransform(group,manual);
     }
-    void RestoreInteractionSelection(string? objectId,string? cameraId)
+    void RestoreInteractionSelection(string? objectId,string? cameraId,System.Collections.Generic.IReadOnlyList<string>? multiIds=null)
     {
         if(cameraId!=null){var camera=_cameras.FirstOrDefault(c=>c.Id==cameraId);if(camera!=null){SelectCamera(camera);return;}}
+        if(multiIds!=null&&multiIds.Count>1)
+        {
+            var matched=_entries.Where(e=>multiIds.Contains(e.Data.Id)).ToList();
+            if(matched.Count>1)
+            {
+                _multiSelectedIds.Clear();
+                foreach(var m in matched)_multiSelectedIds.Add(m.Data.Id);
+                var primary=matched.FirstOrDefault(e=>e.Data.Id==objectId)??matched[0];
+                Select(primary,keepMultiSelection:true);
+                return;
+            }
+        }
         if(objectId!=null){var entry=_entries.FirstOrDefault(e=>e.Data.Id==objectId);if(entry!=null)Select(entry);}
     }
     void UpdateViewportModifiers(InputEvent input)

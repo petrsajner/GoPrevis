@@ -78,14 +78,24 @@ public partial class GoPrevisApp
     }
     bool CapturePropertyTransform(string group,bool history=true)
     {
-        string id=_selectedCamera?.Id??_selected?.Data.Id??"";if(id=="")return false;
-        if(history)PushUndo();var channels=AnimationBindings().Where(b=>b.TargetId==id&&(group=="All"?b.Path.StartsWith("Transform.")||b.Path=="Lens":group=="Lens"?b.Path=="Lens":b.Path.StartsWith("Transform."+group+"."))).ToList();
+        if(_selectedCamera==null&&_selected==null)return false;
+        if(history)PushUndo();
         if(_selectedCamera is {} camera)
         {
+            string id=camera.Id;
+            var channels=AnimationBindings().Where(b=>b.TargetId==id&&(group=="All"?b.Path.StartsWith("Transform.")||b.Path=="Lens":group=="Lens"?b.Path=="Lens":b.Path.StartsWith("Transform."+group+"."))).ToList();
             channels.RemoveAll(b=>b.Path.StartsWith("Transform.Position.")&&LiveAnimationPath(camera,"Position")!=null||b.Path.StartsWith("Transform.Rotation.")&&LiveAnimationPath(camera,"Rotation")!=null);
             foreach(string transform in group=="All"?new[]{"Position","Rotation"}:new[]{group})if(LiveAnimationPath(camera,transform) is string livePath)channels.AddRange(AnimationBindings().Where(b=>b.TargetId==id&&b.Path.StartsWith(livePath+".")));
+            foreach(var b in channels)PropertyCurveRuntime.Upsert(b.EnsureCurve(),_time,b.Read());
         }
-        foreach(var b in channels)PropertyCurveRuntime.Upsert(b.EnsureCurve(),_time,b.Read());
+        else
+        {
+            foreach(var entry in SelectedEntries())
+            {
+                var channels=AnimationBindings(entry.Data.Id).Where(b=>group=="All"?b.Path.StartsWith("Transform."):group=="Lens"?false:b.Path.StartsWith("Transform."+group+".")).ToList();
+                foreach(var b in channels)PropertyCurveRuntime.Upsert(b.EnsureCurve(),_time,b.Read());
+            }
+        }
         SetTime(_time);RefreshAnimatedProperties();Status(group+" key added at "+_time.ToString("0.###")+" s.");return true;
     }
 }

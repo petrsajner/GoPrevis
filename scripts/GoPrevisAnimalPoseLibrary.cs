@@ -33,9 +33,17 @@ public partial class GoPrevisApp
             var world=new Node3D();view.AddChild(world);world.AddChild(new WorldEnvironment{Environment=StudioLighting.CreateEnvironment()});
             var document=new GltfDocument();var state=new GltfState();if(document.AppendFromFile(ContentCatalog.MaterializeSource(model),state)!=Godot.Error.Ok)throw new InvalidDataException("The animal cover model could not be loaded.");
             var generated=(Node3D)document.GenerateScene(state);world.AddChild(generated);generated.Scale*=model.Scale;var player=Descendants(generated).OfType<AnimationPlayer>().First();var native=new NativeMotionTrack(generated,player);native.Evaluate(0,false,null,pose.Pose);
-            Vector3 min=native.GetPoseJointWorld(native.RootBoneName),max=min;foreach(string joint in native.PoseBoneNames){var point=native.GetPoseJointWorld(joint);min=min.Min(point);max=max.Max(point);}var bounds=new Aabb(min,max-min);Vector3 target=bounds.GetCenter();float radius=Math.Max(.4f,bounds.Size.Length()*1.4f);
-            var camera=new Camera3D{Current=true,Fov=38,Near=.01f};world.AddChild(camera);camera.Position=target+new Vector3(radius*.7f,radius*.35f,radius);camera.LookAt(target);
-            for(int i=0;i<3;i++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);if(SavedPoseLibrary.Exists(pose.Id))view.GetTexture().GetImage().SavePng(SavedPoseLibrary.ThumbnailPath(pose.Id));
+            var bounds=model.ActorFamily.StartsWith("animal-common-",StringComparison.Ordinal)?native.SkinnedBounds(world):PropFactory.CalculateBounds(world);
+            if(bounds.Size.LengthSquared()<1e-5f)
+            {
+                Vector3 min=native.GetPoseJointWorld(native.RootBoneName),max=min;
+                foreach(string joint in native.PoseBoneNames){var point=native.GetPoseJointWorld(joint);min=min.Min(point);max=max.Max(point);}
+                bounds=new Aabb(min,max-min);
+            }
+            Vector3 target=bounds.GetCenter();float radius=Math.Max(.4f,bounds.Size.Length()*1.15f);
+            var camera=new Camera3D{Current=true,Fov=38,Near=.01f};world.AddChild(camera);camera.Position=target+new Vector3(radius*.65f,radius*.35f,radius);camera.LookAt(target);
+            for(int i=0;i<3;i++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+            if(SavedPoseLibrary.Exists(pose.Id)){view.GetTexture().GetImage().SavePng(SavedPoseLibrary.ThumbnailPath(pose.Id));RefreshSavedPoseIcon(pose.Id);}
         }
         catch(Exception ex){GD.PushWarning("Saved animal pose thumbnail: "+ex.Message);}
         finally{view.QueueFree();}

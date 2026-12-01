@@ -100,6 +100,14 @@ public partial class GoPrevisApp
                 Line(2.5f, size - 3.5f, size * 0.32f, size * 0.68f, 0.85f);
                 Line(size - 3.5f, size - 3.5f, size * 0.68f, size * 0.68f, 0.85f);
                 break;
+            case "null":
+                Line(size * 0.5f, 1, size * 0.5f, size - 2);
+                Line(1, size * 0.5f, size - 2, size * 0.5f);
+                Line(size * 0.5f, 3, size - 4, size * 0.5f, 0.85f);
+                Line(size - 4, size * 0.5f, size * 0.5f, size - 4, 0.85f);
+                Line(size * 0.5f, size - 4, 3, size * 0.5f, 0.85f);
+                Line(3, size * 0.5f, size * 0.5f, 3, 0.85f);
+                break;
             case "prop":
                 StrokeRect(2, 3, size - 4, size - 5);
                 Line(2, 3, size * 0.5f, 1);
@@ -148,6 +156,14 @@ public partial class GoPrevisApp
             case "cam_inactive":
                 Circle(size * 0.5f, size * 0.5f, size * 0.28f, false, 0.7f);
                 break;
+            case "rail_outliner":
+                Rect(2, 2, 4, 3);
+                Line(4, 5, 4, size - 3);
+                Line(4, (int)(size * 0.50f), (int)(size * 0.62f), (int)(size * 0.50f));
+                Rect((int)(size * 0.62f), (int)(size * 0.40f), 4, 3);
+                Line(4, size - 3, (int)(size * 0.62f), size - 3);
+                Rect((int)(size * 0.62f), size - 4, 4, 3);
+                break;
             case "rail_models":
                 Circle(size * 0.5f, size * 0.28f, size * 0.16f, true);
                 Rect((int)(size * 0.24f), (int)(size * 0.52f), (int)(size * 0.52f), (int)(size * 0.34f));
@@ -193,8 +209,8 @@ public partial class GoPrevisApp
 
     Control BuildSceneOutlinerSection()
     {
-        var section = new VBoxContainer { CustomMinimumSize = new Vector2(180, 156), SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.Fill };
-        section.AddThemeConstantOverride("separation", 4);
+        var section = new VBoxContainer { CustomMinimumSize = new Vector2(180, 156), SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill };
+        section.AddThemeConstantOverride("separation", 5);
 
         _outlinerHeaderLabel = Text("SCENE", 11, true);
         _outlinerHeaderLabel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
@@ -267,6 +283,7 @@ public partial class GoPrevisApp
     Texture2D OutlinerTypeIcon(Entry entry)
     {
         if (IsSceneLightKind(entry.Data.Kind)) return UiIcon("light", new Color("f0cd67"));
+        if (IsNullHelperKind(entry.Data.Kind)) return UiIcon("null", new Color("7ce0d8"));
         if (entry.Node is RiggedActor || entry.Data.ActorFamily == "human") return UiIcon("actor", new Color("b9a8f0"));
         if (!string.IsNullOrEmpty(entry.Data.ActorFamily) || entry.NativeTrack != null) return UiIcon("animal", new Color("82cfb7"));
         return UiIcon("prop", new Color("9bb0cf"));
@@ -366,7 +383,7 @@ public partial class GoPrevisApp
         if (_outlinerHeaderLabel != null)
         {
             int lockedCount = _entries.Count(e => e.Data.Locked) + _cameras.Count(c => c.Locked);
-            _outlinerHeaderLabel.Text = lockedCount > 0 ? $"SCENE · {_entries.Count + _cameras.Count} ({lockedCount} locked)" : $"SCENE · {_entries.Count + _cameras.Count}";
+            _outlinerHeaderLabel.Text = lockedCount > 0 ? $"SCENE OUTLINER · {_entries.Count + _cameras.Count} ({lockedCount} locked)" : $"SCENE OUTLINER · {_entries.Count + _cameras.Count}";
         }
 
         SyncOutlinerSelection(force: true);
@@ -548,6 +565,7 @@ public partial class GoPrevisApp
         if (mouseButtonIndex != (long)MouseButton.Right || _outlinerContextMenu == null) return;
         _outlinerContextKey = "";
         _outlinerContextMenu.Clear();
+        _outlinerContextMenu.AddItem("Add Null / Pivot", 106);
         _outlinerContextMenu.AddItem("Add Point light", 100);
         _outlinerContextMenu.AddItem("Add Directional light", 101);
         _outlinerContextMenu.AddItem("Add Camera from view", 102);
@@ -579,6 +597,7 @@ public partial class GoPrevisApp
             _outlinerContextMenu.AddItem(entry.Data.Visible ? "Hide" : "Show", 4);
             _outlinerContextMenu.AddItem(entry.Data.Locked ? "Unlock" : "Lock", 5);
             _outlinerContextMenu.AddItem("Place on ground", 6);
+            _outlinerContextMenu.AddItem("Group under Null (Ctrl+G)", 10);
             if (entry.Data.Parent != null && !string.IsNullOrEmpty(entry.Data.Parent.TargetId))
                 _outlinerContextMenu.AddItem("Detach to World", 7);
         }
@@ -610,12 +629,14 @@ public partial class GoPrevisApp
             case 7: if (_selected != null) DetachObjectParent(_selected, keepWorldPose: true); break;
             case 8: DeleteSelected(); break;
             case 9: TogglePilot(); break;
+            case 10: GroupSelectedUnderNull(); break;
             case 100: AddSceneLight("point_light"); break;
             case 101: AddSceneLight("directional_light"); break;
             case 102: AddCameraFromView(false); break;
             case 103: LockEnvironmentObjects(); break;
             case 104: UnlockAllSceneItems(); break;
             case 105: ShowAllHiddenObjects(); break;
+            case 106: AddNullHelper(); break;
         }
     }
 
@@ -650,7 +671,7 @@ public partial class GoPrevisApp
 
     bool IsLikelyEnvironmentProp(Entry entry)
     {
-        if (entry.Node is RiggedActor || entry.NativeTrack != null || IsSceneLightKind(entry.Data.Kind)) return false;
+        if (entry.Node is RiggedActor || entry.NativeTrack != null || IsEditorHelperKind(entry.Data.Kind)) return false;
         if (entry.Data.Path.Enabled || entry.Data.MotionClips.Count > 0) return false;
         if (entry.Data.TransformAnimation.Position.Count + entry.Data.TransformAnimation.Rotation.Count + entry.Data.TransformAnimation.Scale.Count > 0) return false;
         if (entry.Data.PropertyAnimation.Channels.Values.Any(c => c.Keys.Count > 0)) return false;
@@ -666,7 +687,7 @@ public partial class GoPrevisApp
     void LockEnvironmentObjects()
     {
         var targets = _entries.Where(e => !e.Data.Locked && IsLikelyEnvironmentProp(e)).ToList();
-        if (targets.Count == 0) targets = _entries.Where(e => !e.Data.Locked && e.Node is not RiggedActor && e.NativeTrack == null && !IsSceneLightKind(e.Data.Kind) && !e.Data.Path.Enabled && e.Data.PropertyAnimation.Channels.Count == 0).ToList();
+        if (targets.Count == 0) targets = _entries.Where(e => !e.Data.Locked && e.Node is not RiggedActor && e.NativeTrack == null && !IsEditorHelperKind(e.Data.Kind) && !e.Data.Path.Enabled && e.Data.PropertyAnimation.Channels.Count == 0).ToList();
         if (targets.Count == 0) { Status("No unlocked static environment props to lock."); return; }
         PushUndo();
         foreach (var e in targets) e.Data.Locked = true;

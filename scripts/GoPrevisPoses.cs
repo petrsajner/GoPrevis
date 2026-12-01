@@ -19,7 +19,10 @@ public partial class GoPrevisApp
 
     void BuildPoseLibrary()
     {
-        BuildLibraryBrowser("Poses",AllLibraryPoses.Select(p=>new ContentCard(p.Id,p.Name,p.Category+(p.Pose.RigModelId==null?" · static human pose":" · static animal pose")+"\n"+p.Description+"\nDrop on a matching figure or empty ground.",null,null,p)));
+        var poses=AllLibraryPoses.ToArray();
+        BuildLibraryBrowser("Poses",poses.Select(p=>new ContentCard(p.Id,p.Name,p.Category+(p.Pose.RigModelId==null?" · static human pose":" · static animal pose")+"\n"+p.Description+"\nDrop on a matching figure or empty ground.",null,null,p)));
+        foreach(var pose in _userPoses)
+            if(!File.Exists(SavedPoseLibrary.ThumbnailPath(pose.Id)))_=RenderSavedPoseCover(pose);
         var saved=new LineEdit{PlaceholderText="Name for saved pose",TooltipText="Capture the selected figure at the current frame, without changing its animation."};_library.AddChild(saved);
         _library.AddChild(Button("Save current pose",()=>{try{SaveCapturedPose(string.IsNullOrWhiteSpace(saved.Text)?DefaultPoseName():saved.Text);}catch(Exception ex){Error(ex.Message);}}));
         _library.AddChild(Button("Edit selected pose",StartPoseEditing));_library.AddChild(Button("Reset pose",ClearSelectedPose));
@@ -67,7 +70,7 @@ public partial class GoPrevisApp
             var actor=new RiggedActor();world.AddChild(actor);actor.SetStaticPose(pose.Pose);var bounds=actor.GetPreparedPoseBounds();var camera=new Camera3D{Current=true,Fov=38,Near=.01f};world.AddChild(camera);
             Vector3 target=bounds.GetCenter();float radius=Math.Max(.4f,bounds.Size.Length()*1.1f);camera.Position=target+new Vector3(radius*.65f,radius*.35f,-radius);camera.LookAt(target);
             for(int i=0;i<3;i++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
-            if(SavedPoseLibrary.Exists(pose.Id))view.GetTexture().GetImage().SavePng(SavedPoseLibrary.ThumbnailPath(pose.Id));
+            if(SavedPoseLibrary.Exists(pose.Id)){view.GetTexture().GetImage().SavePng(SavedPoseLibrary.ThumbnailPath(pose.Id));RefreshSavedPoseIcon(pose.Id);}
         }
         catch(Exception ex){GD.PushWarning("Saved pose thumbnail: "+ex.Message);}
         finally{view.QueueFree();}

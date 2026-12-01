@@ -63,8 +63,9 @@ public partial class GoPrevisApp
         var content=expanded?parent:SceneSettingsFoldout(parent,"3D scene",false);
         var ptBtn=Button("+ Point light",()=>AddSceneLight("point_light"));ptBtn.SizeFlagsHorizontal=SizeFlags.ExpandFill;ptBtn.ClipText=true;ptBtn.AddThemeFontSizeOverride("font_size",11);ptBtn.TooltipText="Add a Point light to the scene";
         var dirBtn=Button("+ Directional light",()=>AddSceneLight("directional_light"));dirBtn.SizeFlagsHorizontal=SizeFlags.ExpandFill;dirBtn.ClipText=true;dirBtn.AddThemeFontSizeOverride("font_size",11);dirBtn.TooltipText="Add a Directional sun light to the scene";
+        var nullBtn=Button("+ Null / Pivot",()=>AddNullHelper());nullBtn.SizeFlagsHorizontal=SizeFlags.ExpandFill;nullBtn.ClipText=true;nullBtn.AddThemeFontSizeOverride("font_size",11);nullBtn.TooltipText="Add an empty 3D axis / pivot helper for hierarchical parenting (excluded from exports)";
         var addLights=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};addLights.AddThemeConstantOverride("separation",4);
-        addLights.AddChild(ptBtn);addLights.AddChild(dirBtn);
+        addLights.AddChild(ptBtn);addLights.AddChild(dirBtn);addLights.AddChild(nullBtn);
         content.AddChild(addLights);
 
         var background=SceneSettingsFoldout(content,"Background",true);

@@ -132,14 +132,15 @@ public partial class GoPrevisApp
     {
         if(_selected==null&&_selectedCamera==null){Status("Select an object or camera to add a key.");return;}
         if(_selectedCamera is {} constrained&&LiveAnimationPath(constrained,group) is string livePath){PushUndo();foreach(var b in AnimationBindings().Where(b=>b.TargetId==constrained.Id&&b.Path.StartsWith(livePath+".")))PropertyCurveRuntime.Upsert(b.EnsureCurve(),_time,b.Read());SetTime(_time);return;}PushUndo();
+        var targets=_selectedCamera!=null?new List<Entry>():SelectedEntries();
         foreach(string channel in group=="All"?new[]{"Position","Rotation","Scale"}:group=="Lens"?Array.Empty<string>():new[]{group})
         {
             if(_selectedCamera is {} camera){if(channel=="Position"&&CameraPositionControlled(camera)||channel=="Rotation"&&CameraRotationControlled(camera))continue;EnsureCameraAnimation(camera);var value=channel=="Position"?camera.Rig.GlobalPosition:channel=="Rotation"?camera.Rig.GlobalRotationDegrees:camera.Rig.Scale;TransformLayerRuntime.Upsert(TransformLayerRuntime.Channel(camera.Animation,channel),_time,value);}
-            else if(_selected is {} entry){var list=TransformLayerRuntime.Channel(entry.Data.TransformAnimation,channel);var correction=TransformLayerRuntime.EvaluateVector(list,_time,channel=="Scale"?Vector3.One:Vector3.Zero,channel=="Rotation");TransformLayerRuntime.Upsert(list,_time,correction);}
+            else foreach(var entry in targets){var list=TransformLayerRuntime.Channel(entry.Data.TransformAnimation,channel);var correction=TransformLayerRuntime.EvaluateVector(list,_time,channel=="Scale"?Vector3.One:Vector3.Zero,channel=="Rotation");TransformLayerRuntime.Upsert(list,_time,correction);}
         }
         if(_selectedCamera is {} cam&&(group=="All"||group=="Lens"))UpsertLens(cam,_time,cam.Rig.FocalLengthMm);
         CapturePropertyTransform(group,false);
-        _timeline.QueueRedraw();if(_selected!=null)_timeline.ExpandObject(_selected.Data.Id);UpdateTransformFields();SelectKeyInterpolation("Transform",_selected,_selectedCamera,group,_time);Status(group+" key added at "+_time.ToString("0.###")+" s.");
+        _timeline.QueueRedraw();foreach(var entry in targets)_timeline.ExpandObject(entry.Data.Id);UpdateTransformFields();SelectKeyInterpolation("Transform",_selected,_selectedCamera,group,_time);Status((targets.Count>1?$"{group} keys added for {targets.Count} objects":$"{group} key added")+" at "+_time.ToString("0.###")+" s.");
     }
     void UpsertLens(CameraEntry camera,double time,float value){var existing=camera.LensKeys.FirstOrDefault(k=>Math.Abs(k.Time-time)<.00001);if(existing==null)camera.LensKeys.Add(new LensKeyData{Time=time,Value=value});else existing.Value=value;}
     void ChangeCameraLens(double value)

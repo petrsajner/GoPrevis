@@ -26,7 +26,7 @@ public partial class GoPrevisApp
     bool TimelineShortcutAllows(AnimationChannelBinding channel)=>_timelinePropertyReveal switch
     {
         TimelinePropertyReveal.Groups=>_timelineAdditionalVisibleChannels.Contains(channel.Identity)||_timelinePropertyGroups.Any(group=>TimelineGroupMatches(channel,group)),
-        TimelinePropertyReveal.Animated=>_animationAnimatedOnly?.ButtonPressed!=true||AnimationHasKeys(channel),
+        TimelinePropertyReveal.Animated=>AnimationIsAnimated(channel),
         TimelinePropertyReveal.Modified=>TimelinePropertyModified(channel),
         TimelinePropertyReveal.Selected=>_timelineRevealedSelection.Contains(channel.Identity),
         _=>true
@@ -79,12 +79,18 @@ public partial class GoPrevisApp
         if(defaults is float or double or int)return Math.Abs(value-Convert.ToDouble(defaults))>1e-6;
         return false;
     }
-    bool TimelineKeyboardContext()
+    bool TimelineGlobalShortcutContext()
     {
         if(_animationWorkspace==null||!_animationWorkspace.IsVisibleInTree()||_exportBusy||_aiBusy)return false;
         if(Descendants(this).OfType<Window>().Any(w=>w.Visible))return false;
         var focus=GetViewport().GuiGetFocusOwner();
-        return focus!=null&&focus is not(LineEdit or TextEdit)&&(_animationWorkspace==focus||_animationWorkspace.IsAncestorOf(focus));
+        return focus is not(LineEdit or TextEdit);
+    }
+    bool TimelineKeyboardContext()
+    {
+        if(!TimelineGlobalShortcutContext())return false;
+        var focus=GetViewport().GuiGetFocusOwner();
+        return focus!=null&&(_animationWorkspace==focus||_animationWorkspace!.IsAncestorOf(focus));
     }
     void ApplyTimelinePropertyReveal(string? group=null,bool add=false,TimelinePropertyReveal mode=TimelinePropertyReveal.Groups)
     {
@@ -96,6 +102,7 @@ public partial class GoPrevisApp
         {
             ClearTimelinePropertyReveal();
             if(target!=null)_animationExpanded.RemoveWhere(key=>key=="target:"+target||key.StartsWith("target:"+target+"/",StringComparison.Ordinal));
+            else _animationExpanded.Clear();
         }
         else
         {
@@ -114,22 +121,44 @@ public partial class GoPrevisApp
             _timelinePropertyReveal=mode;
             if(mode==TimelinePropertyReveal.Groups&&_timelinePropertyGroups.Count==0&&_timelineAdditionalVisibleChannels.Count==0)
             {collapse=true;ClearTimelinePropertyReveal();if(target!=null)_animationExpanded.RemoveWhere(k=>k=="target:"+target||k.StartsWith("target:"+target+"/",StringComparison.Ordinal));}
-            else foreach(var channel in channels.Where(TimelineShortcutAllows))ExpandAnimationChannel(channel);
+            else
+            {
+                // Collapse non-matching branches so only genuinely revealed/animated properties expand.
+                if(target!=null)_animationExpanded.RemoveWhere(k=>k=="target:"+target||k.StartsWith("target:"+target+"/",StringComparison.Ordinal));
+                else _animationExpanded.Clear();
+                foreach(var channel in channels.Where(TimelineShortcutAllows))ExpandAnimationChannel(channel);
+            }
         }
         if(_animationWorkspaceMode=="Clips")SetAnimationWorkspaceMode("Dope sheet");
         if(_animationSearch!=null)_animationSearch.Text="";
         if(_animationPinnedOnly!=null)_animationPinnedOnly.ButtonPressed=false;
         if(_animationSelectedOnly!=null)_animationSelectedOnly.ButtonPressed=target!=null;
-        if(_animationAnimatedOnly!=null)_animationAnimatedOnly.ButtonPressed=_timelinePropertyReveal==TimelinePropertyReveal.Animated;
-        if(!collapse&&_timelinePropertyReveal!=TimelinePropertyReveal.Selected)
-        {_animationSelectedChannels.Clear();foreach(var b in channels.Where(TimelineShortcutAllows))_animationSelectedChannels.Add(b.Identity);}
+        if(_animationAnimatedOnly!=null)_animationAnimatedOnly.ButtonPressed=!collapse&&_timelinePropertyReveal==TimelinePropertyReveal.Animated;
+        if(!collapse&&_timelinePropertyReveal!=TimelinePropertyReveal.Selected&&_animationWorkspaceMode!="Graph")
+        {
+            var allowed=channels.Where(TimelineShortcutAllows).ToArray();
+            if(allowed.Length<=1){_animationSelectedChannels.Clear();foreach(var b in allowed)_animationSelectedChannels.Add(b.Identity);_animationSelectionFromGroup=false;}
+            else{_animationSelectedChannels.RemoveWhere(id=>!allowed.Any(a=>a.Identity==id));}
+        }
         _animationStructureHash=0;RefreshAnimationWorkspace();
-        Status(collapse?"Property tracks collapsed.":"Timeline: "+(_timelinePropertyReveal==TimelinePropertyReveal.Groups?string.Join(" + ",_timelinePropertyGroups):_timelinePropertyReveal.ToString())+" · Shift + property shortcut adds or hides tracks.");
+        int revealedCount=collapse?0:channels.Count(TimelineShortcutAllows);
+        Status(collapse?"Animated property tracks collapsed.":_timelinePropertyReveal==TimelinePropertyReveal.Animated?(revealedCount==0?"No animated properties on selection (press U again to restore).":$"Revealed {revealedCount} animated {(revealedCount==1?"property":"properties")} (press U again to collapse)."):"Timeline: "+(_timelinePropertyReveal==TimelinePropertyReveal.Groups?string.Join(" + ",_timelinePropertyGroups):_timelinePropertyReveal.ToString())+" · Shift + property shortcut adds or hides tracks.");
     }
     bool HandleTimelinePropertyShortcut(InputEvent input)
     {
-        if(input is not InputEventKey{Pressed:true,Echo:false} key||!TimelineKeyboardContext())return false;
+        if(input is not InputEventKey{Pressed:true,Echo:false} key)return false;
         bool command=key.CtrlPressed||key.MetaPressed;
+        // After Effects-style U / UU works globally from viewport, outliner, or timeline (as long as not typing text).
+        if(!command&&!key.ShiftPressed&&!key.AltPressed&&key.Keycode==Key.U)
+        {
+            if(!TimelineGlobalShortcutContext())return false;
+            ulong nowU=Time.GetTicksMsec();
+            bool twiceU=_timelineLastPropertyKey==Key.U&&nowU-_timelineLastPropertyTick<380;
+            _timelineLastPropertyKey=twiceU?Key.None:Key.U;_timelineLastPropertyTick=nowU;
+            ApplyTimelinePropertyReveal(mode:twiceU?TimelinePropertyReveal.Modified:TimelinePropertyReveal.Animated);
+            return true;
+        }
+        if(!TimelineKeyboardContext())return false;
         if(command&&key.Keycode==Key.F){ClearTimelinePropertyReveal();RefreshAnimationWorkspace();_animationSearch?.GrabFocus();_animationSearch?.SelectAll();return true;}
         if(command&&key.Keycode==Key.Quoteleft)
         {
@@ -143,14 +172,13 @@ public partial class GoPrevisApp
         if(command)return false;
         ulong now=Time.GetTicksMsec();bool twice=!key.ShiftPressed&&!key.AltPressed&&_timelineLastPropertyKey==key.Keycode&&now-_timelineLastPropertyTick<380;
         string? group=key.Keycode switch{Key.P=>"Position",Key.R=>twice?"Time remap":"Rotation",Key.S=>"Scale",Key.T=>"Opacity",Key.A=>twice?"Material":"Aim",_=>null};
-        if(group==null&&key.Keycode!=Key.U)return false;
+        if(group==null)return false;
         if(!twice){_timelineBeforePropertySelection.Clear();_timelineBeforePropertySelection.UnionWith(_animationSelectedChannels);}
         _timelineLastPropertyKey=twice?Key.None:key.Keycode;_timelineLastPropertyTick=now;
         if(key.AltPressed&&!key.ShiftPressed)return false;
-        if(key.AltPressed&&key.ShiftPressed&&group!=null)
+        if(key.AltPressed&&key.ShiftPressed)
         {ToggleTimelinePropertyKeys(group);return true;}
-        if(key.Keycode==Key.U)ApplyTimelinePropertyReveal(mode:twice?TimelinePropertyReveal.Modified:TimelinePropertyReveal.Animated);
-        else if(key.Keycode==Key.S&&twice){_animationSelectedChannels.Clear();_animationSelectedChannels.UnionWith(_timelineBeforePropertySelection);ApplyTimelinePropertyReveal(mode:TimelinePropertyReveal.Selected);}
+        if(key.Keycode==Key.S&&twice){_animationSelectedChannels.Clear();_animationSelectedChannels.UnionWith(_timelineBeforePropertySelection);ApplyTimelinePropertyReveal(mode:TimelinePropertyReveal.Selected);}
         else if(group=="Aim"&&_selectedCamera==null){Status("This object has no anchor-point tracks. P, R and S reveal its transform properties.");}
         else ApplyTimelinePropertyReveal(group,key.ShiftPressed);
         return true;
@@ -174,7 +202,7 @@ public partial class GoPrevisApp
     void ShowTimelineShortcutGuide()
     {
         var dialog=new AcceptDialog{Title="Timeline controls",MinSize=new Vector2I(620,400)};
-        dialog.DialogText="P  Position     R  Rotation     S  Scale     T  Opacity / light intensity\nU  Animated properties     UU  Modified properties     SS  Selected properties\nA  Camera point of interest     AA  Material     RR  Motion time remap\nShift + property key  Add or hide another property group\nAlt + Shift + property key  Capture a key at the playhead\nCtrl + F  Find properties     Ctrl + `  Collapse properties\n\nWheel over tracks / graph  Zoom time around the pointer\nCtrl + wheel over graph  Zoom values\nShift + wheel  Pan time\nHold Space + drag  Pan time (and values in Graph)\nTap Space  Play / pause     + / -  Zoom time\nFit shot  Full duration     Fit keys  Selected animation\nFit values  Value range in Graph\n\nThese view controls do not change keys, the shot duration or the export range.";
+        dialog.DialogText="U  Toggle animated properties (works anywhere)     UU  Modified properties     SS  Selected properties\nP  Position     R  Rotation     S  Scale     T  Opacity / light intensity\nA  Camera point of interest     AA  Material     RR  Motion time remap\nShift + property key  Add or hide another property group\nAlt + Shift + property key  Capture a key at the playhead\nCtrl + F  Find properties     Ctrl + `  Collapse / expand properties\n\nGraph & Dope Sheet Editing:\nClick parameter  Show only that curve in Graph     Shift+Click  Add/remove extra curves\nAlt + Click curve (or double-click)  Insert keyframe directly on that exact curve\nSelect 2+ keys in Graph  Drag bounding box handles to scale time & value (Alt = from center)\nCtrl + C / Ctrl + V  Copy selected keyframes and paste into any selected parameter (cross-axis supported)\nCtrl + A  Select all visible keys     Ctrl + D  Duplicate keys\n\nWheel over tracks / graph  Zoom time around pointer     Ctrl + wheel  Zoom values     Shift + wheel  Pan time\nHold Space + drag (or MMB)  Pan     F  Fit shot     Shift + F  Fit selected keys     Home / End  First / last frame";
         AddChild(dialog);dialog.Confirmed+=()=>dialog.QueueFree();dialog.Canceled+=()=>dialog.QueueFree();dialog.PopupCentered(new Vector2I(640,420));
     }
 }

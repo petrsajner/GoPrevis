@@ -84,7 +84,7 @@ public partial class GoPrevisApp
     }
     void UpdateViewportToolbarCompact(float windowWidth)
     {
-        bool compact=windowWidth<1260f||(_libraryExpanded&&windowWidth<1520f);
+        bool compact=windowWidth<1320f||(_libraryExpanded&&windowWidth<1560f);
         if(compact==_viewportToolbarCompact&&_arrangeButton!=null)return;
         _viewportToolbarCompact=compact;
         int padX=compact?3:6;
@@ -134,9 +134,9 @@ public partial class GoPrevisApp
     }
     void BeginArrangeDrag(Vector2 mouse)
     {
-        if(SelectedTargetLocked){Status("Item is locked. Unlock it in SCENE to move.");return;}
+        if(!SelectedGroupHasUnlocked){Status("Item is locked. Unlock it in SCENE to move.");return;}
         _arrangeNode=ObjectGizmoTarget;if(_arrangeNode==null)return;_playing=false;_play.Text="▶";
-        _arrangeNodeOrigin=_arrangeNode.GlobalPosition;_arrangePlaneOrigin=_arrangeNodeOrigin;
+        _arrangeNodeOrigin=HasMultiObjectSelection?GroupSelectionPivotWorld():_arrangeNode.GlobalPosition;_arrangePlaneOrigin=_arrangeNodeOrigin;
         _arrangeNormal=Vector3.Up;_arrangeMouse=mouse;_arrangeDragging=ArrangePlanePoint(mouse,out _arrangePointerStart);_arrangeGestureStarted=false;
     }
     bool HandleArrangeDrag(InputEvent input)
@@ -151,8 +151,14 @@ public partial class GoPrevisApp
             var world=_arrangeNodeOrigin+point-_arrangePointerStart;world.Y=_arrangeNodeOrigin.Y;
             float snapStep=_gizmoSnapEnabled?.25f:.01f;
             if(ObjectGizmoSnapActive(motion.CtrlPressed))world=new Vector3(Mathf.Snapped(world.X,snapStep),_arrangeNodeOrigin.Y,Mathf.Snapped(world.Z,snapStep));
-            var parent=_arrangeNode.GetParentNode3D();SetSelectedTransformFromGizmo("Position",parent==null?world:parent.GlobalTransform.AffineInverse()*world);
-            ApplyMultiTransformTranslation();
+            if(HasMultiObjectSelection&&_multiDragActive)
+            {
+                ApplyMultiGroupTranslation(world-_arrangeNodeOrigin);
+            }
+            else
+            {
+                var parent=_arrangeNode.GetParentNode3D();SetSelectedTransformFromGizmo("Position",parent==null?world:parent.GlobalTransform.AffineInverse()*world);
+            }
         }
         return true;
     }

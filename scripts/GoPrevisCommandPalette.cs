@@ -142,6 +142,7 @@ public partial class GoPrevisApp
             new("Tool", "Toggle World / Local axes", _gizmoLocalSpace ? "Now: Local" : "Now: World", ToggleGizmoSpace),
             new("Tool", "Toggle Snap magnet", _gizmoSnapEnabled ? "Now: ON" : "Now: OFF", ToggleGizmoSnap),
             new("Tool", "Toggle Auto key", _autoKey ? "Now: ON" : "Now: OFF", () => SetAutoKey(!_autoKey)),
+            new("Animation", "Toggle animated properties", "U (After Effects style)", () => ApplyTimelinePropertyReveal(mode: TimelinePropertyReveal.Animated)),
             new("Tool", "Edit body pose", "Pose corrections", StartPoseEditing),
             new("Tool", "Draw travel path", "Selected object", StartDrawingPath),
             new("Tool", "Place selected on ground", "Snap Y to floor", PlaceSelectedOnGround),
@@ -151,9 +152,12 @@ public partial class GoPrevisApp
             new("Tool", "Delete selected", "Del", DeleteSelected),
 
             // Scene & Outliner
+            new("Scene", "Open Scene Outliner", "Full-height hierarchy & locks", () => ShowCategory("Outliner")),
             new("Scene", "Lock environment / static props", "Protect background", LockEnvironmentObjects),
             new("Scene", "Unlock all scene items", "Outliner", UnlockAllSceneItems),
             new("Scene", "Show all hidden objects", "Outliner", ShowAllHiddenObjects),
+            new("Add", "Add Null / Pivot", "Empty 3D axis helper for parenting", () => AddNullHelper()),
+            new("Scene", "Group selected under Null", "Ctrl+G · parent selection to shared pivot", GroupSelectedUnderNull),
             new("Add", "Add Point light", "Scene light", () => AddSceneLight("point_light")),
             new("Add", "Add Directional light", "Scene light", () => AddSceneLight("directional_light")),
             new("Add", "Add Camera from current view", "New camera", () => AddCameraFromView(false)),

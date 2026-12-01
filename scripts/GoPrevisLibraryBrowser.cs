@@ -190,9 +190,33 @@ public partial class GoPrevisApp
     Texture2D? LibraryIcon(ContentCard item)
     {
         if(item.Animation!=null)return SavedAnimationIcon(item.Animation);
-        if(_libraryIcons.TryGetValue(item.Id,out var icon))return icon;string path="res://assets/content/thumbnails/"+item.Id+".png";
-        icon=ResourceLoader.Exists(path)?GD.Load<Texture2D>(path):null;string local=ProjectSettings.GlobalizePath(path);if(icon==null&&System.IO.File.Exists(local))icon=ImageTexture.CreateFromImage(Image.LoadFromFile(local));if(icon==null&&item.Pose!=null){string saved=SavedPoseLibrary.ThumbnailPath(item.Id);if(System.IO.File.Exists(saved))icon=ImageTexture.CreateFromImage(Image.LoadFromFile(saved));}
-        _libraryIcons[item.Id]=icon;return icon;
+        if(_libraryIcons.TryGetValue(item.Id,out var icon)&&icon!=null)return icon;
+        string path="res://assets/content/thumbnails/"+item.Id+".png";
+        icon=ResourceLoader.Exists(path)?GD.Load<Texture2D>(path):null;string local=ProjectSettings.GlobalizePath(path);
+        if(icon==null&&System.IO.File.Exists(local))icon=ImageTexture.CreateFromImage(Image.LoadFromFile(local));
+        if(icon==null&&item.Pose!=null){string saved=SavedPoseLibrary.ThumbnailPath(item.Id);if(System.IO.File.Exists(saved))icon=ImageTexture.CreateFromImage(Image.LoadFromFile(saved));}
+        if(icon!=null||item.Pose==null||item.Pose.Category!="My poses")_libraryIcons[item.Id]=icon;
+        return icon;
+    }
+    void RefreshSavedPoseIcon(string poseId)
+    {
+        _libraryIcons.Remove(poseId);
+        string saved=SavedPoseLibrary.ThumbnailPath(poseId);
+        if(!System.IO.File.Exists(saved))return;
+        var image=Image.LoadFromFile(saved);
+        if(image==null||image.IsEmpty())return;
+        var tex=ImageTexture.CreateFromImage(image);
+        _libraryIcons[poseId]=tex;
+        if(_category=="Poses"&&_libraryGrid!=null&&GodotObject.IsInstanceValid(_libraryGrid))
+        {
+            for(int i=0;i<_browserResults.Length&&i<_libraryGrid.ItemCount;i++)
+            {
+                if(_browserResults[i].Id!=poseId)continue;
+                _libraryGrid.SetItemIcon(i,tex);
+                if(_browserSelected?.Id==poseId)SelectBrowserItem(i,false);
+                break;
+            }
+        }
     }
     void ClearBrowserPreview(){if(_libraryPreviewHost==null)return;foreach(Node child in _libraryPreviewHost.GetChildren()){_libraryPreviewHost.RemoveChild(child);child.QueueFree();}}
     void SelectBrowserItem(int index,bool save)
@@ -223,8 +247,21 @@ public partial class GoPrevisApp
         public GoPrevisApp App=null!;
         public override Variant _GetDragData(Vector2 position)
         {
-            int index=GetItemAtPosition(position,true);if(index<0||index>=App._browserResults.Length)return default;var item=App._browserResults[index];App.SelectBrowserItem(index,true);Select(index);SetDragPreview(new Label{Text=item.Name});
-            return new Godot.Collections.Dictionary{{"goprevis_type",item.Animation!=null?"animation":item.Pose!=null?"pose":item.Motion!=null?"motion":"asset"},{"id",item.Id}};
+            int index=GetItemAtPosition(position,true);
+            if(index<0)
+            {
+                int near=GetItemAtPosition(position,false);
+                if(near>=0&&near<ItemCount&&GetItemRect(near).Grow(6).HasPoint(position))index=near;
+            }
+            if(index<0||index>=App._browserResults.Length)return default;
+            var item=App._browserResults[index];
+            if(App._browserSelected!=item)
+            {
+                int pickedIndex=index;
+                Callable.From(()=>{if(GodotObject.IsInstanceValid(this)&&pickedIndex<App._browserResults.Length&&App._browserResults[pickedIndex]==item){Select(pickedIndex);App.SelectBrowserItem(pickedIndex,true);}}).CallDeferred();
+            }
+            SetDragPreview(CreateLibraryDragPreview(item.Name,App.LibraryIcon(item)));
+            return new Godot.Collections.Dictionary{{"goprevis_type",item.Animation!=null?"animation":item.Pose!=null?"pose":item.Motion!=null?"motion":"asset"},{"id",item.Id},{"label",item.Name}};
         }
         public override void _GuiInput(InputEvent input)
         {if(input is InputEventKey{Pressed:true,Keycode:Key.Delete}){AcceptEvent();App.Status("Library assets stay in the catalog. Use Favorites or collections to organize them.");}}

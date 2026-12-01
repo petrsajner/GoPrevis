@@ -125,6 +125,7 @@ public partial class GoPrevisApp
         if (pushUndo) PushUndo();
 
         var anchor = ParentAnchorTransform(target, boneName);
+        var parentScale = string.IsNullOrEmpty(boneName) ? target.Node.GlobalBasis.Scale : Vector3.One;
         Vector3 offsetPos = Vector3.Zero;
         Vector3 offsetRot = Vector3.Zero;
         bool inheritRot = child.Data.Parent?.InheritRotation ?? true;
@@ -134,13 +135,30 @@ public partial class GoPrevisApp
             if (inheritRot)
             {
                 var local = anchor.AffineInverse() * childWorld;
-                offsetPos = local.Origin;
+                offsetPos = new Vector3(
+                    Math.Abs(parentScale.X) > 1e-5f ? local.Origin.X / parentScale.X : local.Origin.X,
+                    Math.Abs(parentScale.Y) > 1e-5f ? local.Origin.Y / parentScale.Y : local.Origin.Y,
+                    Math.Abs(parentScale.Z) > 1e-5f ? local.Origin.Z / parentScale.Z : local.Origin.Z);
                 offsetRot = local.Basis.Orthonormalized().GetEuler() * 180f / Mathf.Pi;
             }
             else
             {
-                offsetPos = childWorld.Origin - anchor.Origin;
+                var delta = childWorld.Origin - anchor.Origin;
+                offsetPos = new Vector3(
+                    Math.Abs(parentScale.X) > 1e-5f ? delta.X / parentScale.X : delta.X,
+                    Math.Abs(parentScale.Y) > 1e-5f ? delta.Y / parentScale.Y : delta.Y,
+                    Math.Abs(parentScale.Z) > 1e-5f ? delta.Z / parentScale.Z : delta.Z);
                 offsetRot = childWorld.Basis.GetEuler() * 180f / Mathf.Pi;
+            }
+            if (string.IsNullOrEmpty(boneName))
+            {
+                var childWorldScale = child.Node.GlobalBasis.Scale;
+                var relScale = new Vector3(
+                    Math.Abs(parentScale.X) > 1e-5f ? childWorldScale.X / parentScale.X : childWorldScale.X,
+                    Math.Abs(parentScale.Y) > 1e-5f ? childWorldScale.Y / parentScale.Y : childWorldScale.Y,
+                    Math.Abs(parentScale.Z) > 1e-5f ? childWorldScale.Z / parentScale.Z : childWorldScale.Z);
+                child.Data.Scale = Array3(relScale);
+                child.Node.Scale = relScale;
             }
         }
         child.Data.Parent = new ObjectParentData
@@ -166,6 +184,7 @@ public partial class GoPrevisApp
         {
             child.Data.Position = Array3(child.Node.GlobalPosition);
             child.Data.Rotation = Array3(child.Node.GlobalRotationDegrees);
+            child.Data.Scale = Array3(child.Node.GlobalBasis.Scale);
         }
         child.Data.Parent = null;
         SetTime(_time);
@@ -175,12 +194,36 @@ public partial class GoPrevisApp
         Status($"{child.Data.Name} detached to world space.");
     }
 
+    bool TryUpdateParentedChildTransform(Entry entry, string group, Vector3 desiredWorld)
+    {
+        if (entry.Data.Parent is not { } parentData || string.IsNullOrEmpty(parentData.TargetId)) return false;
+        if (group is not ("Position" or "Rotation")) return false;
+        var target = _entries.FirstOrDefault(e => e.Data.Id == parentData.TargetId);
+        if (target == null) return false;
+        var anchor = ParentAnchorTransform(target, parentData.BoneName);
+        var parentScale = string.IsNullOrEmpty(parentData.BoneName) ? target.Node.GlobalBasis.Scale : Vector3.One;
+        if (group == "Position")
+        {
+            Vector3 local = parentData.InheritRotation ? anchor.AffineInverse() * desiredWorld : desiredWorld - anchor.Origin;
+            parentData.OffsetPosition = Array3(new Vector3(
+                Math.Abs(parentScale.X) > 1e-5f ? local.X / parentScale.X : local.X,
+                Math.Abs(parentScale.Y) > 1e-5f ? local.Y / parentScale.Y : local.Y,
+                Math.Abs(parentScale.Z) > 1e-5f ? local.Z / parentScale.Z : local.Z));
+            return true;
+        }
+        var worldBasis = Basis.FromEuler(desiredWorld * Mathf.Pi / 180f).Orthonormalized();
+        var localBasis = parentData.InheritRotation ? (anchor.Basis.Inverse() * worldBasis).Orthonormalized() : worldBasis;
+        parentData.OffsetRotation = Array3(localBasis.GetEuler() * 180f / Mathf.Pi);
+        return true;
+    }
+
     void DetachChildrenOf(string deletedParentId)
     {
         foreach (var child in _entries.Where(e => e.Data.Parent?.TargetId == deletedParentId))
         {
             child.Data.Position = Array3(child.Node.GlobalPosition);
             child.Data.Rotation = Array3(child.Node.GlobalRotationDegrees);
+            child.Data.Scale = Array3(child.Node.GlobalBasis.Scale);
             child.Data.Parent = null;
         }
     }
@@ -205,6 +248,7 @@ public partial class GoPrevisApp
                 if (target.Data.Parent != null && !visiting.Contains(target.Data.Id))
                     Resolve(target);
                 var anchor = ParentAnchorTransform(target, parentData.BoneName);
+                var parentScale = string.IsNullOrEmpty(parentData.BoneName) ? target.Node.GlobalBasis.Scale : Vector3.One;
                 var localPos = Vector(parentData.OffsetPosition);
                 var localRot = Basis.FromEuler(Vector(parentData.OffsetRotation) * Mathf.Pi / 180f);
                 var scale = entry.Node.Scale;
@@ -213,15 +257,17 @@ public partial class GoPrevisApp
                 var animRotDelta = AnimatedObjectManual(entry, "Rotation", _time) - Vector(entry.Data.Rotation);
                 localPos += animPosDelta;
                 localRot = (localRot * Basis.FromEuler(animRotDelta * Mathf.Pi / 180f)).Orthonormalized();
+                var scaledOffset = new Vector3(localPos.X * parentScale.X, localPos.Y * parentScale.Y, localPos.Z * parentScale.Z);
+                var combinedScale = new Vector3(scale.X * parentScale.X, scale.Y * parentScale.Y, scale.Z * parentScale.Z);
 
                 if (parentData.InheritRotation)
                 {
-                    var world = anchor * new Transform3D(localRot, localPos);
-                    entry.Node.GlobalTransform = new Transform3D(world.Basis.Orthonormalized().Scaled(scale), world.Origin);
+                    var world = anchor * new Transform3D(localRot, scaledOffset);
+                    entry.Node.GlobalTransform = new Transform3D(world.Basis.Orthonormalized().Scaled(combinedScale), world.Origin);
                 }
                 else
                 {
-                    entry.Node.GlobalTransform = new Transform3D(localRot.Scaled(scale), anchor.Origin + localPos);
+                    entry.Node.GlobalTransform = new Transform3D(localRot.Scaled(combinedScale), anchor.Origin + scaledOffset);
                 }
             }
             finally { visiting.Remove(entry.Data.Id); }

@@ -111,57 +111,70 @@ public partial class GoPrevisApp
     {
         var data = entry.Data.PoseCorrections;
         var hash = new HashCode(); hash.Add(_fps);
-        double[] sourceTimes;
+        var authored = new List<(double Time, Vector3 Value, KeyInterpolationData? Interp)>();
         if (bone == null)
         {
-            foreach (var key in data.Root)
+            foreach (var key in data.Root.Where(k => double.IsFinite(k.Time) && k.Time >= 0).OrderBy(k => k.Time))
             {
                 hash.Add(key.Time); foreach (float value in key.Value ?? Array.Empty<float>()) hash.Add(value);
                 PoseInterpolationHash(ref hash, key.Interpolation);
+                authored.Add((key.Time, Vector(key.Value ?? Array.Empty<float>()), key.Interpolation));
             }
-            sourceTimes = data.Root.Where(k => double.IsFinite(k.Time) && k.Time >= 0).Select(k => k.Time).Distinct().OrderBy(t => t).ToArray();
         }
         else
         {
             data.Bones.TryGetValue(bone, out var keys);
-            foreach (var key in keys ?? new())
+            foreach (var key in (keys ?? new()).Where(PoseCorrectionRuntime.ValidRotation).OrderBy(k => k.Time))
             {
                 hash.Add(key.Time); foreach (float value in key.Rotation ?? Array.Empty<float>()) hash.Add(value);
                 PoseInterpolationHash(ref hash, key.Interpolation);
+                var r = key.Rotation!;
+                var q = new Quaternion(r[0], r[1], r[2], r[3]).Normalized();
+                var deg = q.GetEuler() * (180f / Mathf.Pi);
+                authored.Add((key.Time, deg, key.Interpolation));
             }
-            sourceTimes = (keys ?? new()).Where(PoseCorrectionRuntime.ValidRotation).Select(k => k.Time).Distinct().OrderBy(t => t).ToArray();
         }
         string cacheId = entry.Data.Id + "/" + (bone == null ? "root-offset" : "bone/" + bone);
         int signature = hash.ToHashCode();
         if (_poseMigrationCache.TryGetValue(cacheId, out var cached) && cached.Signature == signature) return cached.Curves;
         var curves = new[] { new ScalarAnimationCurve(), new ScalarAnimationCurve(), new ScalarAnimationCurve() };
-        if (sourceTimes.Length > 0)
+        if (authored.Count > 0)
         {
-            var samples = new SortedSet<double>(sourceTimes);
-            long first = (long)Math.Ceiling(sourceTimes[0] * Math.Max(1, _fps));
-            long last = (long)Math.Floor(sourceTimes[^1] * Math.Max(1, _fps));
-            for (long frame = first; frame <= last; frame++) samples.Add(frame / (double)Math.Max(1, _fps));
-            var values = new List<(double Time, double[] Value)>();
+            // Keep ONLY the user's authored pose keyframe times (never bake every frame into the Dope sheet / Graph!).
+            var unwrapped = new List<(double Time, double[] Value, KeyInterpolationData? Interp)>(authored.Count);
             double[]? previous = null;
-            foreach (double time in samples)
+            foreach (var item in authored)
             {
-                Vector3 sample = bone == null ? PoseCorrectionRuntime.EvaluateRoot(data, time) : LegacyPoseEuler(entry, bone, time);
-                var xyz = new[] { (double)sample.X, sample.Y, sample.Z };
+                var xyz = new[] { (double)item.Value.X, item.Value.Y, item.Value.Z };
                 if (bone != null && previous != null)
                     for (int axis = 0; axis < 3; axis++) xyz[axis] = previous[axis] + WrapPoseDegrees(xyz[axis] - previous[axis]);
-                values.Add((time, xyz)); previous = xyz;
+                unwrapped.Add((item.Time, xyz, item.Interp));
+                previous = xyz;
             }
-            // Preserve the sampled quaternion motion while dropping only nearly
-            // exact linear samples; the original authored times remain anchors.
             for (int axis = 0; axis < 3; axis++)
             {
-                int component = axis;
-                var retained = SimplifyPoseSamples(values, component, sourceTimes, bone == null ? 1e-7 : 1e-5);
-                foreach (int index in retained)
+                for (int i = 0; i < unwrapped.Count; i++)
                 {
-                    var sample = values[index];
+                    var sample = unwrapped[i];
                     var key = PropertyCurveRuntime.Upsert(curves[axis], sample.Time, sample.Value[axis]);
                     key.Id = "legacy-pose:" + (bone ?? "Root offset") + ":" + axis + ":" + sample.Time.ToString("R", CultureInfo.InvariantCulture);
+                    string mode = sample.Interp?.Mode ?? "Linear";
+                    key.Interpolation = mode == "Curved" ? "Bezier" : mode;
+                    if (key.Interpolation == "Bezier" && i + 1 < unwrapped.Count && sample.Interp != null)
+                    {
+                        var nextSample = unwrapped[i + 1];
+                        double dt = nextSample.Time - sample.Time;
+                        double dy = nextSample.Value[axis] - sample.Value[axis];
+                        var c1 = sample.Interp.Control1 ?? new[] { 0.33f, 0.33f };
+                        var c2 = sample.Interp.Control2 ?? new[] { 0.67f, 0.67f };
+                        double w1 = Math.Clamp(c1[0], 1e-3, 1), w2 = Math.Clamp(1 - c2[0], 1e-3, 1);
+                        key.OutWeight = w1;
+                        key.OutSlope = dt > 1e-6 ? dy * c1[1] / (dt * w1) : 0;
+                        var nextKey = PropertyCurveRuntime.Upsert(curves[axis], nextSample.Time, nextSample.Value[axis]);
+                        nextKey.Id = "legacy-pose:" + (bone ?? "Root offset") + ":" + axis + ":" + nextSample.Time.ToString("R", CultureInfo.InvariantCulture);
+                        nextKey.InWeight = w2;
+                        nextKey.InSlope = dt > 1e-6 ? dy * (1 - c2[1]) / (dt * w2) : 0;
+                    }
                 }
             }
         }
@@ -176,31 +189,6 @@ public partial class GoPrevisApp
         foreach (float value in interpolation.Control2 ?? Array.Empty<float>()) hash.Add(value);
     }
     static double WrapPoseDegrees(double value) => value - 360 * Math.Floor((value + 180) / 360);
-    static int[] SimplifyPoseSamples(List<(double Time, double[] Value)> points, int axis, double[] anchors, double tolerance)
-    {
-        var keep = new SortedSet<int>();
-        if (points.Count == 0) return Array.Empty<int>();
-        keep.Add(0); keep.Add(points.Count - 1);
-        for (int i = 0; i < points.Count; i++) if (Array.BinarySearch(anchors, points[i].Time) >= 0) keep.Add(i);
-        var spans = keep.Zip(keep.Skip(1), (first, last) => (first, last)).ToArray();
-        var pending = new Stack<(int First, int Last)>(spans);
-        while (pending.Count > 0)
-        {
-            var (first, last) = pending.Pop(); if (last <= first + 1) continue;
-            double duration = points[last].Time - points[first].Time;
-            double error = tolerance; int best = -1;
-            for (int i = first + 1; i < last; i++)
-            {
-                double progress = duration <= 0 ? 0 : (points[i].Time - points[first].Time) / duration;
-                double linear = points[first].Value[axis] + progress * (points[last].Value[axis] - points[first].Value[axis]);
-                double difference = Math.Abs(points[i].Value[axis] - linear);
-                if (difference > error) { error = difference; best = i; }
-            }
-            if (best < 0) continue;
-            keep.Add(best); pending.Push((first, best)); pending.Push((best, last));
-        }
-        return keep.ToArray();
-    }
 
     PoseCorrectionAnimationData EvaluatedPropertyPose(Entry entry, double time)
     {

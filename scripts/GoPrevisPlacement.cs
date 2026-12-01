@@ -14,7 +14,7 @@ public partial class GoPrevisApp
         var row=new HBoxContainer();_placeObjectButton=Button("Place on object",BeginPlaceOnObject);_placeGroundButton=Button("Place on ground",PlaceSelectedOnGround);_placeObjectButton.SizeFlagsHorizontal=SizeFlags.ExpandFill;_placeGroundButton.SizeFlagsHorizontal=SizeFlags.ExpandFill;row.AddChild(_placeObjectButton);row.AddChild(_placeGroundButton);_inspector.AddChild(row);
     }
     void UpdatePlacementInspector(){if(_placeGroundButton==null)return;_placeGroundButton.Disabled=_selected==null;_placeObjectButton.Disabled=_selected==null;}
-    Aabb PreparedEntryBounds(Entry entry)=>entry.Node is RiggedActor actor?actor.GetPreparedPoseBounds():entry.NativeTrack!=null&&entry.Data.ActorFamily.StartsWith("animal-common-",StringComparison.Ordinal)?entry.NativeTrack.SkinnedBounds(entry.Node):PropFactory.CalculateBounds(entry.Node);
+    Aabb PreparedEntryBounds(Entry entry)=>IsNullHelperKind(entry.Data.Kind)?new Aabb(new Vector3(-.35f,-.35f,-.35f),Vector3.One*.7f):entry.Node is RiggedActor actor?actor.GetPreparedPoseBounds():entry.NativeTrack!=null&&entry.Data.ActorFamily.StartsWith("animal-common-",StringComparison.Ordinal)?entry.NativeTrack.SkinnedBounds(entry.Node):PropFactory.CalculateBounds(entry.Node);
     Aabb PlacementWorldBounds(Entry entry)
     {
         var local=PreparedEntryBounds(entry);var min=entry.Node.GlobalTransform*local.GetEndpoint(0);var max=min;

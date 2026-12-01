@@ -85,6 +85,7 @@ public partial class GoPrevisApp
     {
         entry.Data.Appearance??=new();var color=AppearanceColor(entry.Data.Appearance);var state=EnsureObjectAppearanceState(entry);
         float opacity=entry.Data.Appearance.Opacity;
+        if(IsNullHelperKind(entry.Data.Kind)){RefreshObjectLabel(entry,state);return;}
         if(!SameAppearanceColor(state.AppliedColor,entry.Data.Appearance.ColorOverride)||(state.AppliedOpacity<.9999f)!=(opacity<.9999f))
         {
             RestoreObjectMaterials(state);
@@ -166,7 +167,7 @@ public partial class GoPrevisApp
         if(_objectAppearancePanel==null)return;bool old=_refreshing;_refreshing=true;bool item=_selected!=null,camera=_selectedCamera!=null;
         _objectAppearancePanel.Visible=_inspectorSection=="Object"&&(item||camera);_objectShowLabel.Disabled=!item&&!camera;_objectShowLabel.ButtonPressed=_selectedCamera?.ShowLabel??_selected?.Data.Appearance?.ShowLabel??true;
         _objectShowLabel.TooltipText=_sceneSettings.ObjectLabelsVisible?"Show this name in the working viewport. Labels are excluded from rendered exports.":"Global object labels are hidden in 3D scene settings.";
-        bool materialObject=item&&!IsSceneLightKind(_selected!.Data.Kind);_objectMaterialHeader.Visible=materialObject;_objectMaterialControls.Visible=materialObject&&_objectMaterialExpanded;
+        bool materialObject=item&&!IsEditorHelperKind(_selected!.Data.Kind);_objectMaterialHeader.Visible=materialObject;_objectMaterialControls.Visible=materialObject&&_objectMaterialExpanded;
         if(item)
         {
             if(_objectOpacity!=null)
