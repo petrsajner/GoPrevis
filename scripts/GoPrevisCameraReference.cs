@@ -147,6 +147,7 @@ public partial class GoPrevisApp
                     vec4 image=texture(reference_image,uv);
                     float inside=float(uv.x>=0.0&&uv.x<=1.0&&uv.y>=0.0&&uv.y<=1.0);
                     ALBEDO=mix(background_color.rgb,image.rgb,inside*image.a*opacity);
+                    DEPTH=0.0;
                 }
                 """}};
             _cameraReferencePlane=new MeshInstance3D{Name="EditorCameraReference",Layers=CameraReferenceLayer,Mesh=new QuadMesh(),MaterialOverride=_cameraReferenceMaterial,CastShadow=GeometryInstance3D.ShadowCastingSetting.Off,ExtraCullMargin=2,IgnoreOcclusionCulling=true};
@@ -156,7 +157,8 @@ public partial class GoPrevisApp
         _editorCamera.CullMask=_pilot?(enabled?1|CameraReferenceLayer:1):3;
         if(_cameraReferencePlane==null)return;_cameraReferencePlane.Visible=enabled;
         if(!enabled)return;
-        float distance=Math.Min(_previewCamera.Far,_shot.ShotCamera.Far)-1;
+        // The shader writes the far depth, so the plane only has to lie well inside the frustum to stay behind the whole scene.
+        float distance=(Math.Max(_previewCamera.Near,_shot.ShotCamera.Near)+Math.Min(_previewCamera.Far,_shot.ShotCamera.Far))*.5f;
         float width=2*distance*Mathf.Tan(Mathf.DegToRad(_shot.ShotCamera.Fov)*.5f);
         ((QuadMesh)_cameraReferencePlane.Mesh).Size=new Vector2(width,width/ProjectAspect);
         _cameraReferencePlane.GlobalTransform=new Transform3D(_shot.ShotCamera.GlobalBasis.Orthonormalized(),_shot.ShotCamera.GlobalPosition-_shot.ShotCamera.GlobalBasis.Orthonormalized().Z*distance);

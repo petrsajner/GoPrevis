@@ -62,6 +62,15 @@ public partial class GoPrevisApp
             if(DisplayServer.GetName()!="headless")
             {
                 var pixel=await Pixel("camera-b.png");Check(pixel.B>.9f&&pixel.R<.1f,"Camera B actually renders its blue background");
+                var lens=_shot.ShotCamera;var axes=lens.GlobalBasis.Orthonormalized();float reach=lens.Far-100,span=reach*Mathf.Tan(Mathf.DegToRad(lens.Fov)*.5f);
+                var distant=new MeshInstance3D{Mesh=new QuadMesh{Size=Vector2.One*span*.6f},MaterialOverride=new StandardMaterial3D{ShadingMode=BaseMaterial3D.ShadingModeEnum.Unshaded,AlbedoColor=Colors.Green}};
+                _world.AddChild(distant);distant.GlobalTransform=new Transform3D(axes,lens.GlobalPosition-axes.Z*reach+(axes.X+axes.Y)*span*.5f);await Settle();
+                using(var image=_previewViewport.GetTexture().GetImage())
+                {
+                    image.SavePng(Path.Combine(output,"camera-b-distant-object.png"));var far=image.GetPixel(image.GetWidth()*3/4,image.GetHeight()/4);
+                    Check(far.G>.9f&&far.B<.1f&&image.GetPixel(8,image.GetHeight()/2).B>.9f,"an object 100 m short of the camera's reach stays in front of its background");
+                }
+                distant.QueueFree();await Settle(2);
                 SelectCamera(A());pixel=await Pixel("camera-a.png");Check(pixel.R>.9f&&pixel.B<.1f,"switching to Camera A actually restores its red background");
                 string first=Path.Combine(output,"clean-a.png");await RenderFrame(first);SelectCamera(B());await Ready();string second=Path.Combine(output,"clean-b.png");await RenderFrame(second);
                 using var firstImage=Image.LoadFromFile(first);using var secondImage=Image.LoadFromFile(second);
