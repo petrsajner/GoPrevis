@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<guide version="0.31.4" date="7 December 2026">
+<guide version="0.31.5" date="7 December 2026">
 <chapter id="welcome" title="Start here">
 <p>GoPrevis is a straightforward 3D tool for planning a moving shot. Build a rough world, place people and animals, direct their movement, and compose the camera. Export a guide clip that communicates the shot to an external AI video tool or to another person.</p>
 <p>You do not need to be a 3D animator. Begin with simple objects, a ready-made motion and one camera. Detailed rig controls, independent property curves, parenting, control passes and AI assistance are available when you need them.</p>
@@ -11,12 +11,12 @@
 <h2>How to use this guide</h2>
 <p>To make your first shot, read the installation and workspace chapters, then try the street tutorial. For a handoff, use the chapters on scene archives, video export or animated 3D export. AI Director, external agents and the Python environment each have a separate chapter. Use the contents or the PDF bookmarks to jump straight to a task.</p>
 <p>Bold words identify interface labels. <b>File &gt; Save project as...</b> means open File and choose that action. LMB, RMB and MMB mean the left, right and middle mouse buttons. Distances are in metres; Y is height.</p>
-<note title="About this edition">This guide covers the GoPrevis 0.31.4 Alpha release for Windows x64. Interface names appear in English. Examples use metres, degrees and shot time in seconds.</note>
+<note title="About this edition">This guide covers the GoPrevis 0.31.5 Alpha release for Windows x64. Interface names appear in English. Examples use metres, degrees and shot time in seconds.</note>
 </chapter>
 
 <chapter id="install" title="Install GoPrevis and save your first project">
 <h2>Set up a Windows workstation</h2>
-<steps><li>Open <b>GoPrevis-0.31.4-Windows-x64-Setup.exe</b>. Choose the installation folder for your Windows account. The suggested location is <b>%LOCALAPPDATA%\Programs\GoPrevis</b>.</li><li>On the <b>Python environment</b> page, keep <b>Install environment</b> selected if this station will run asset-preparation scripts. <b>Skip for now</b> lets you add the environment later. Both choices allow you to build, animate and render shots in the editor.</li><li>Choose whether to create a desktop shortcut, select <b>Install</b>, then <b>Launch GoPrevis</b>. On subsequent visits, open <b>GoPrevis</b> from the Windows Start menu.</li></steps>
+<steps><li>Open <b>GoPrevis-0.31.5-Windows-x64-Setup.exe</b>. Choose the installation folder for your Windows account. The suggested location is <b>%LOCALAPPDATA%\Programs\GoPrevis</b>.</li><li>On the <b>Python environment</b> page, keep <b>Install environment</b> selected if this station will run asset-preparation scripts. <b>Skip for now</b> lets you add the environment later. Both choices allow you to build, animate and render shots in the editor.</li><li>Choose whether to create a desktop shortcut, select <b>Install</b>, then <b>Launch GoPrevis</b>. On subsequent visits, open <b>GoPrevis</b> from the Windows Start menu.</li></steps>
 <p>Setup includes the Godot and .NET runtimes, FFmpeg for video decoding and MP4 output, the local MCP helper, example projects and this guide. A graphics-capable Windows x64 computer is required. Larger scenes, high resolutions and several animated rigs use more resources. A short test at a modest resolution will show how a particular workstation handles your shot.</p>
 <figure src="python-setup.png" crop="55,148,954,442" width="462" caption="On a new workstation, Setup shows the available package versions and selects installation of the private environment."/>
 <h2>Using a portable ZIP</h2>
@@ -403,6 +403,7 @@
 <page/>
 <h2>Direct a live scene</h2>
 <steps><li>Open your project, bring its GoPrevis window to the front, and check <b>Tools &gt; Allow local AI agents (MCP)</b>. This setting applies to this Windows account. A first live request can start GoPrevis if it is closed.</li><li>Ask the client to read <b>get_scene</b> and report the project name, active camera, time, duration and selection. This identifies the document it is going to edit. A new client connection generally chooses the recently active eligible editor when several are open.</li><li>Describe a change and what must stay in place. The agent can find assets with <b>search_library</b>, read exact animatable channels with <b>get_properties</b>, and group edits in <b>apply_edits</b>. Each successful batch is one Undo step. A longer job can use several batches.</li><li>Ask for clean camera previews at a few specific times. To inspect the editor yourself, ask the client to select an object or set the playhead. A stale revision means the scene, time or selection has changed. The agent should reread it before editing again.</li><li>Ask explicitly to save. Give the client a new absolute filename for <b>save_project_as</b>, including <b>.goprevispack</b> for a transferable archive. <b>save_project</b> updates the named project. Opening another project requires resolving unsaved edits first.</li></steps>
+<p>The GoPrevis window can stay minimized while the agent works: camera previews and inspection views render the same pictures as with the window shown. If the editor does not finish a request within 45 seconds, the client receives an error that names the tool and says whether the editor was still running it. Ask the agent to read the scene again before it repeats an edit.</p>
 <note title="When a window closes">A live connection stays with its editor. Closing that editor ends the attached GoPrevis helper and session. Reconnect in the client if necessary, then ask for the project name again. Turning off local agent access disables live scene work and automatic editor launch. Offline help remains available.</note>
 <h2>Python, exports and client permissions</h2>
 <p>A client can ask <b>get_python_environment</b> whether the private Python environment is ready and obtain its interpreter path with GoPrevis closed. An external client with local process permissions can use that interpreter to run an asset script. For example, it can generate a self-contained GLB and ask GoPrevis to import it from the current project folder. The Python chapter covers installation and repair.</p>
@@ -515,6 +516,6 @@
 <ul><li>Save the editable project and keep its asset folder.</li><li>Verify the active camera (or All cameras), Work Area / Full shot range, image dimensions, fps and duration.</li><li>Play the start, every transition and the final framing.</li><li>Check forward-facing gait, parented props, contact, timing and occlusion.</li><li>Choose only passes supported by the destination tool (Color, 8/16-bit Depth, Normal, Mask, Pose).</li><li>Inspect a few PNG frames and the complete encoded video.</li><li>Keep manifest.json (including segmentationLegend and shot metadata) with the exported guidance.</li></ul>
 <h2>Before handing off editable work</h2>
 <ul><li>For another GoPrevis editor, send the .goprevispack archive. Open the copy and play the shot once.</li><li>For Blender or a glTF application, send the animated 3D export. Check the intended camera, lens and playback range on import.</li></ul>
-<p>GoPrevis 0.31.4 Alpha | English user guide | Copyright Petr Sajner 2026. See the supplied LICENSES directory for asset and tool notices.</p>
+<p>GoPrevis 0.31.5 Alpha | English user guide | Copyright Petr Sajner 2026. See the supplied LICENSES directory for asset and tool notices.</p>
 </chapter>
 </guide>
