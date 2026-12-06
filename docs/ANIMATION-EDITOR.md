@@ -144,7 +144,7 @@ Select one or more property rows, then choose Graph. XYZ curves are independent.
 - Use the **Time**, **Value** and **Speed** fields for exact selected-key edits.
 - The interpolation menu and key context menu offer Linear, Bezier, Ease in/out, Stop, Hold, Auto and Flat. Tangents can be broken or unified.
 - Wheel zooms time; Ctrl+wheel zooms values. Space+drag or middle-button drag pans, and the navigator's Fit controls frame the required range.
-- Ctrl+C / Ctrl+V copies and pastes selected keys at the playhead. Ctrl+D duplicates selected animation when the animation editor has focus. The graph and dope sheet share the clipboard.
+- Ctrl+C / Ctrl+V copies and pastes selected keys at the playhead. Ctrl+D duplicates selected animation when the animation editor has focus: each selected key gets a copy one frame later on its own curve, and the clipboard is left as it was. When the selection already reaches the last frame of the shot, nothing is duplicated and the status line says so. The graph and dope sheet share the clipboard.
 
 Linear keeps a constant interval rate. Bezier allows independent weighted handles and overshoot within the property's valid range. Ease in/out accelerates and settles. Stop settles at the interval ends. Hold keeps a value until the next key. Auto computes smooth tangents; Flat zeroes the selected tangents. Rotation channels retain authored turns: 0 to 720 degrees is two turns.
 

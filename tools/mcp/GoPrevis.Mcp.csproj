@@ -5,7 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>GoPrevis.Mcp</AssemblyName>
-    <Version>0.31.3</Version>
+    <Version>0.31.4</Version>
     <Authors>Petr Sajner</Authors>
     <Description>Local stdio MCP server for GoPrevis</Description>
     <Copyright>Copyright © Petr Sajner 2026</Copyright>
