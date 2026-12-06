@@ -1268,14 +1268,16 @@ public partial class PropertyGraphEditor : Control
         StatusMessage?.Invoke(breakAll ? "Tangents broken (independent left/right handles)." : "Tangents unified.");
     }
     public void PasteKeys() => PasteClipboard(Time);
+    public const string NoRoomToDuplicate = "Nothing was duplicated: the selection reaches the last frame of the shot, so no frame is left after it for the copy.";
     public void DuplicateSelectedKeys()
     {
         var selected = SelectedKeys().ToArray(); if (selected.Length == 0) return;
         double offset = 1.0 / Math.Max(1, Fps);
-        if (selected.Max(k => k.Key.Time) + offset > Duration + .000001) return;
+        if (selected.Max(k => k.Key.Time) + offset > Duration + .000001) { StatusMessage?.Invoke(NoRoomToDuplicate); return; }
         double first = selected.Min(k => k.Key.Time);
-        var items = selected.Select(key => new PropertyKeyClipboard.Key(key.Binding.Identity, key.Binding.Path, key.Key.Time - first, PropertyCurveRuntime.Copy(key.Key))).ToArray();
-        PasteItems(items, first + offset);
+        // A duplicate stays on the curve it came from, whichever other curves are displayed.
+        var destinations = selected.Select(key => (Item: new PropertyKeyClipboard.Key(key.Binding.Identity, key.Binding.Path, key.Key.Time - first, PropertyCurveRuntime.Copy(key.Key)), Target: key.Binding)).ToList();
+        PlaceKeys(destinations, first + offset, "Duplicated");
     }
     void PasteClipboard(double atTime) => PasteItems(Clipboard, atTime);
     void PasteItems(IReadOnlyList<PropertyKeyClipboard.Key> items, double atTime)
@@ -1302,6 +1304,10 @@ public partial class PropertyGraphEditor : Control
                 destinations.Add((item, target));
             }
         }
+        PlaceKeys(destinations, atTime, "Pasted");
+    }
+    void PlaceKeys(List<(PropertyKeyClipboard.Key Item, AnimationChannelBinding Target)> destinations, double atTime, string verb)
+    {
         if (destinations.Count == 0) return;
         double minOffset = destinations.Min(p => p.Item.Offset), span = destinations.Max(p => p.Item.Offset) - minOffset;
         double start = Math.Clamp(Snap(atTime), 0, Math.Max(0, Duration - span));
@@ -1318,7 +1324,7 @@ public partial class PropertyGraphEditor : Control
         NotifyChanged();
         FitValues();
         var targetNames = destinations.Select(d => d.Target.Group.Split('/').Last() + " / " + d.Target.Label).Distinct().ToArray();
-        StatusMessage?.Invoke($"Pasted {destinations.Count} key(s) to {(targetNames.Length == 1 ? targetNames[0] : targetNames.Length + " curves")} at {start:0.##} s.");
+        StatusMessage?.Invoke($"{verb} {destinations.Count} key(s) to {(targetNames.Length == 1 ? targetNames[0] : targetNames.Length + " curves")} at {start:0.##} s.");
     }
     void ShowMenu(Vector2 point)
     {

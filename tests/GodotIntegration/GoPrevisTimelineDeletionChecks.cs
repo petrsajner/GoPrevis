@@ -88,9 +88,9 @@ public partial class GoPrevisApp
             PropertyCurveRuntime.Upsert(Wide().PropertyAnimation.Channels["Movement.Radius"]=new(),1,8);
             PropertyCurveRuntime.Upsert(Wide().PropertyAnimation.Channels["Lens"]=new(),1,65);
             Car().Data.TransformAnimation=new();Select(Car());SetTime(1);UpdateTransformFields();
-            Check(_parameterKeyButtons["Position"].Text=="◆"&&_parameterKeyButtons["Rotation"].Text=="◇","transform inspector key indicator detects schema-14 Position channel at key time");
+            Check(_parameterKeyButtons["Position"].Text=="◆"&&_parameterKeyButtons["Rotation"].Text=="◈"&&_parameterKeyButtons["Scale"].Text=="◇","transform inspector key indicator detects schema-14 Position channel at key time");
             SetTime(2);UpdateTransformFields();
-            Check(_parameterKeyButtons["Position"].Text=="◇"&&_parameterKeyButtons["Rotation"].Text=="◆","transform inspector key indicator detects schema-14 Rotation channel at key time");
+            Check(_parameterKeyButtons["Position"].Text=="◈"&&_parameterKeyButtons["Rotation"].Text=="◆"&&_parameterKeyButtons["Scale"].Text=="◇","transform inspector key indicator detects schema-14 Rotation channel at key time");
             _timeline.ExpandObject(Car().Data.Id);await Settle();Header("Transform",Car().Data.Id,"Position",true);_timeline.InvokeItemMenuDelete();
             Check(!Car().Data.PropertyAnimation.Channels.ContainsKey("Transform.Position.X")&&Car().Data.PropertyAnimation.Channels.ContainsKey("Transform.Rotation.Y"),"deleting Position transform track clears matching schema-14 PropertyAnimation channels only");
             Header("Pose",Human().Data.Id,right:true);_timeline.InvokeItemMenuDelete();

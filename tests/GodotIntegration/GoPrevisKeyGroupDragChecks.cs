@@ -58,9 +58,20 @@ public partial class GoPrevisApp
             graph._GuiInput(new InputEventKey{Pressed=true,Keycode=Key.Escape});
             Check(Math.Abs(a.Time-timeBeforeEsc)<1e-9&&Math.Abs(a.Value-valBeforeEsc)<1e-9&&cancels==1,"pressing Escape during a graph drag restores original key values and cancels the Undo gesture");
             PropertyKeyClipboard.Items.Clear();PropertyKeyClipboard.Items.Add(new("sentinel","Path",0,new ScalarKeyData{Time=0,Value=99}));
+            bool ClipboardKept()=>PropertyKeyClipboard.Items.Count==1&&PropertyKeyClipboard.Items[0].Channel=="sentinel";
             Press(graph.KeyScreenPoint(bindA.Identity,a.Id));Release(graph.KeyScreenPoint(bindA.Identity,a.Id));
-            int keysBeforeDup=curveA.Keys.Count;a.Time=1.0;graph.DuplicateSelectedKeys();
-            Check(curveA.Keys.Count==keysBeforeDup+1&&PropertyKeyClipboard.Items.Count==1&&PropertyKeyClipboard.Items[0].Channel=="sentinel","duplicating selected graph keys preserves the user clipboard");
+            Check(graph.SelectedKeyCount==2,"clicking an already selected graph key keeps the whole group selected");
+            // b was retimed onto the last frame of the shot, so the group has no frame to be duplicated onto.
+            string? graphStatus=null;graph.StatusMessage=text=>graphStatus=text;double frame=1.0/graph.Fps;
+            int keysA=curveA.Keys.Count,keysB=curveB.Keys.Count,editsBeforeDup=gestures;a.Time=1.0;graph.DuplicateSelectedKeys();
+            Check(curveA.Keys.Count==keysA&&curveB.Keys.Count==keysB&&gestures==editsBeforeDup&&graph.SelectedKeyCount==2&&ClipboardKept()&&graphStatus!=null&&graphStatus.Contains("last frame"),"duplicating a group that ends on the last frame changes nothing and says why");
+            b.Time=1.5;graph.DuplicateSelectedKeys();
+            Check(curveA.Keys.Count==keysA+1&&curveB.Keys.Count==keysB+1&&gestures==editsBeforeDup+1
+                &&curveA.Keys.Any(k=>k!=a&&Math.Abs(k.Time-(1+frame))<1e-6&&Math.Abs(k.Value-a.Value)<1e-9)
+                &&curveB.Keys.Any(k=>k!=b&&Math.Abs(k.Time-(1.5+frame))<1e-6&&Math.Abs(k.Value-b.Value)<1e-9)&&ClipboardKept(),"duplicating selected graph keys preserves the user clipboard");
+            Press(graph.KeyScreenPoint(bindA.Identity,fixedA.Id));Release(graph.KeyScreenPoint(bindA.Identity,fixedA.Id));
+            keysA=curveA.Keys.Count;keysB=curveB.Keys.Count;graph.DuplicateSelectedKeys();
+            Check(graph.SelectedKeyCount==1&&curveA.Keys.Count==keysA+1&&curveB.Keys.Count==keysB&&curveA.Keys.Any(k=>k!=fixedA&&Math.Abs(k.Time-(fixedA.Time+frame))<1e-6&&Math.Abs(k.Value-fixedA.Value)<1e-9)&&ClipboardKept(),"duplicating a key on one curve leaves the other displayed curve untouched");
             PropertyKeyClipboard.Items.Clear();
 
             ClearObjects();_timeline.FitMotionSourceRange();_duration=6;_fps=24;_scrub.MaxValue=6;SetAnimationWorkspaceMode("Clips");
@@ -118,6 +129,13 @@ public partial class GoPrevisApp
             _timeline._GuiInput(new InputEventMouseButton{ButtonIndex=MouseButton.Left,Pressed=true,Position=lastPath});var lastForward=lastPath+Vector2.Right*(rowPath.Size.X/12);
             _timeline._GuiInput(new InputEventMouseMotion{Position=lastForward});_timeline._GuiInput(new InputEventMouseButton{ButtonIndex=MouseButton.Left,Pressed=false,Position=lastForward});
             Check(Math.Abs(routed.Data.Path.PointTimes[^1]-4.5)<1e-9&&Math.Abs(routed.Data.Path.Duration-4.5)<1e-9&&first.Data.TransformAnimation.Position.Any(k=>k.Id==keyA.Id&&Math.Abs(k.Time-2)<1e-9)&&routed.Data.PropertyAnimation.Channels.Count==pathCurves&&first.Data.PropertyAnimation.Channels.Count==objectCurves&&!routed.Data.PropertyAnimation.Channels.ContainsKey("Path.Duration")&&_undo.Count==history+1,"retiming the last waypoint and another object's key with Auto key changes path duration without creating parameter curves or extra Undo");
+            // The Dope sheet reports the same shot boundary instead of doing nothing without a word.
+            var edgeObject=_entries.Single(e=>e.Data.Id==firstId);var edgeCurve=edgeObject.Data.PropertyAnimation.Channels["Transform.Position.X"]=new();
+            PropertyCurveRuntime.Upsert(edgeCurve,2,1);PropertyCurveRuntime.Upsert(edgeCurve,_duration,3);
+            Select(edgeObject);SetAnimationWorkspaceMode("Dope sheet");ExpandAnimationChannel(AnimationBindings(firstId).First(b=>b.Path=="Transform.Position.X"));_animationStructureHash=0;RefreshAnimationWorkspace();
+            for(int i=0;i<3;i++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            _animationDope!.SelectAllKeys();int edgeSelected=_animationDope.SelectedKeyCount,edgeKeys=edgeCurve.Keys.Count;history=_undo.Count;_animationDope.DuplicateSelection();
+            Check(edgeSelected>=2&&_animationDope.SelectedKeyCount==edgeSelected&&edgeCurve.Keys.Count==edgeKeys&&_undo.Count==history&&_status.Text==PropertyGraphEditor.NoRoomToDuplicate,"Dope sheet duplication of keys that reach the last frame changes nothing and says why");
             return checks;
         }
         finally

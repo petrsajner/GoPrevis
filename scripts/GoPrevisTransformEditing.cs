@@ -110,8 +110,9 @@ public partial class GoPrevisApp
     void EvaluateCamera(CameraEntry camera,double time)
     {
         EnsureCameraAnimation(camera);camera.Rig.GlobalPosition=CameraBasePosition(camera,time);
-        camera.Rig.Quaternion=CameraBaseRotation(camera,time);
+        // Scale goes first: a rotation assigned after a position takes its scale from the previous basis, and the camera would then creep by a few bits on every evaluation.
         camera.Rig.Scale=AnimatedCameraVector(camera,"Scale",time,TransformLayerRuntime.EvaluateVector(camera.Animation.Scale,time,camera.BaseScale));
+        camera.Rig.Quaternion=CameraBaseRotation(camera,time);
         camera.Rig.FocalLengthMm=EvaluateLens(camera,time);
         ApplyCameraTracking(camera,time);
         ApplyCameraPropertyCorrections(camera,time);

@@ -17,7 +17,7 @@ public partial class GoPrevisApp
     }
     public async Task RunEditorRefinementChecks()
     {
-        var original=Snapshot();string project=_projectPath;double time=_time;var undo=_undo.ToArray();var redo=_redo.ToArray();var editor=_editorCamera.Transform;
+        var original=Snapshot();string project=_projectPath;double time=_time;string workspaceMode=_animationWorkspaceMode;var undo=_undo.ToArray();var redo=_redo.ToArray();var editor=_editorCamera.Transform;
         string output=ProjectSettings.GlobalizePath("res://output/editor-refinement-checks/run-"+Guid.NewGuid().ToString("N")[..10]);Directory.CreateDirectory(output);
         int checks=0;bool passed=false;string? failure=null;var observations=new List<object>();SubViewport? render=null;
         void Check(bool value,string message){observations.Add(new{message,passed=value});Require(value,"Editor refinements: "+message);checks++;GD.Print("PASS Editor refinements: "+message);}
@@ -30,6 +30,8 @@ public partial class GoPrevisApp
         void Send(InputEvent input)=>_sceneContainer.EmitSignal(Control.SignalName.GuiInput,input);
         try
         {
+            // The key tracks under test belong to the Clips timeline, which is laid out only while its workspace mode is shown.
+            SetAnimationWorkspaceMode("Clips");
             StopPoseEditing();StopHistoryPlayback();ClearObjects();ClearCameras();CreateCamera("Camera A",null,true);_duration=8;_scrub.MaxValue=8;SetTime(0);
             AddObject("box",Vector3.Zero);_projectPath="";
             SaveTo(Path.Combine(output,"My shot"));Check(File.Exists(Path.Combine(output,"My shot.goprevis")),"a bare project name saves a real .goprevis file");
@@ -104,6 +106,12 @@ public partial class GoPrevisApp
             Select(point);history=_undo.Count;_lightShadows.ButtonPressed=false;Check(!point.Node.GetNode<Light3D>("Light").ShadowEnabled&&_undo.Count==history+1,"the visible Cast shadows switch records an Undo action");
             Undo();point=_entries.Single(e=>e.Data.Id==pointId);directional=_entries.Single(e=>e.Data.Id==directionalId);Check(point.Node.GetNode<Light3D>("Light").ShadowEnabled,"Undo restores the shadow switch");
 
+            // Scrubbing to the time already shown, as every export frame does, must not move the camera by even one bit.
+            var steady=_cameras.Single();steady.Rig.LookAtFromPosition(new Vector3(5,4.5f,7),new Vector3(0,.2f,0));SyncCameraFromRig(steady);SetTime(_time);
+            var steadyRig=steady.Rig.GlobalTransform;var steadyLens=steady.Rig.ShotCamera.GlobalTransform;bool steadyCamera=true;
+            for(int i=0;i<6;i++){SetTime(_time);steadyCamera&=steady.Rig.GlobalTransform==steadyRig&&steady.Rig.ShotCamera.GlobalTransform==steadyLens;}
+            Check(steadyCamera,"evaluating the same time again leaves the shot camera transform exactly unchanged");
+
             if(DisplayServer.GetName()!="headless")
             {
                 render=new SubViewport{Size=new Vector2I(640,360),World3D=_world.GetWorld3D(),RenderTargetUpdateMode=SubViewport.UpdateMode.Always,PositionalShadowAtlasSize=2048};AddChild(render);
@@ -138,7 +146,7 @@ public partial class GoPrevisApp
         {
             render?.QueueFree();_fileDialog.Hide();ReleaseObjectGizmoDrag();_viewportShift=false;_viewportCtrl=false;StopPoseEditing();
             File.WriteAllText(Path.Combine(output,"report.json"),JsonSerializer.Serialize(new{status=passed?"passed":"failed",checks,failure,observations},_json));
-            Restore(original,"");_projectPath=project;SetTime(time);_editorCamera.Transform=editor;_undo.Clear();_redo.Clear();foreach(var item in undo.Reverse())_undo.Push(item);foreach(var item in redo.Reverse())_redo.Push(item);
+            Restore(original,"");_projectPath=project;SetTime(time);SetAnimationWorkspaceMode(workspaceMode);_editorCamera.Transform=editor;_undo.Clear();_redo.Clear();foreach(var item in undo.Reverse())_undo.Push(item);foreach(var item in redo.Reverse())_redo.Push(item);
         }
     }
 }

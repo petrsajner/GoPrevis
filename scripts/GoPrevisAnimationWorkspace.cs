@@ -955,7 +955,7 @@ public partial class GoPrevisApp
         {
             var keys=SelectedKeys();if(keys.Count==0)return;
             double offset=1.0/Math.Max(1,App._fps);
-            if(keys.Max(k=>k.Key.Time)+offset>App._duration+.000001)return;
+            if(keys.Max(k=>k.Key.Time)+offset>App._duration+.000001){App.Status(PropertyGraphEditor.NoRoomToDuplicate);return;}
             var clones=keys.Select(item=>(item.Channel,Data:CloneKey(item.Key),Time:Snap(item.Key.Time+offset))).ToArray();
             App.StopHistoryPlayback();App.PushUndo();_keys.Clear();
             foreach(var item in clones)
