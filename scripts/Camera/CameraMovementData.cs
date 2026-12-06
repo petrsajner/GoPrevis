@@ -38,7 +38,7 @@ public sealed class CameraMovementData
         var aimPath=System.Text.Json.JsonSerializer.Deserialize<ActorPathData>(System.Text.Json.JsonSerializer.Serialize(AimPath??new()))!;
         if(Mode=="Path")
         {
-            if(path.Points.Count<2||path.Points.Count>256||path.PointTimes.Count!=path.Points.Count)throw new ArgumentException("A camera path needs 2–256 points and matching arrival times.");
+            if(path.Points.Count<2||path.PointTimes.Count!=path.Points.Count)throw new ArgumentException("A camera path needs at least 2 points and matching arrival times.");
             double before=-1;foreach(var point in path.Points)Copy(point,"Camera path point");
             foreach(double time in path.PointTimes){if(!double.IsFinite(time)||time<0||time<=before||time>600)throw new ArgumentException("Camera path times must strictly increase.");before=time;}
             path.Enabled=true;

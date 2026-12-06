@@ -42,7 +42,7 @@ public static class SavedAnimationLibrary
     }
     public static string ValidName(string name)
     {
-        name=(name??"").Trim();if(name.Length is <1 or >120||name.Any(char.IsControl))throw new InvalidDataException("Enter an animation name of 1–120 characters.");return name;
+        name=(name??"").Trim();if(name.Length<1||name.Any(char.IsControl))throw new InvalidDataException("Enter an animation name without control characters.");return name;
     }
     public static IReadOnlyList<SavedAnimationPreset> Load(string? root=null)
     {
@@ -59,7 +59,6 @@ public static class SavedAnimationLibrary
     {root??=StoragePath;string file=FilePath(id,root);return File.Exists(file)?Read(file,root):null;}
     static SavedAnimationPreset Read(string file,string root)
     {
-        if(new FileInfo(file).Length>16*1024*1024)throw new InvalidDataException("The animation preset is too large.");
         var value=JsonSerializer.Deserialize<SavedAnimationPreset>(File.ReadAllText(file))??throw new InvalidDataException("The animation preset is empty.");Validate(value);
         if(Path.GetFileNameWithoutExtension(file)!=value.Id)throw new InvalidDataException("The animation file identity does not match its contents.");
         if(value.Object!=null)foreach(var clip in value.Object.MotionClips.Where(c=>!string.IsNullOrWhiteSpace(c.MotionPath)))
@@ -78,7 +77,7 @@ public static class SavedAnimationLibrary
         {
             string original=Path.IsPathRooted(clip.MotionPath)?clip.MotionPath:Path.Combine(root,clip.MotionPath);
             if(!File.Exists(original))throw new FileNotFoundException("The motion source must be available before saving the animation.",original);
-            using var input=File.OpenRead(original);if(input.Length>256*1024*1024)throw new InvalidDataException("The motion source is too large.");
+            using var input=File.OpenRead(original);
             string hash=Convert.ToHexString(SHA256.HashData(input)).ToLowerInvariant(),directory=Path.Combine(root,"sources"),target=Path.Combine(directory,hash+".bvh");Directory.CreateDirectory(directory);
             if(!File.Exists(target)){string temporary=target+"."+Guid.NewGuid().ToString("N")+".tmp";try{File.Copy(original,temporary);File.Move(temporary,target,true);}finally{if(File.Exists(temporary))File.Delete(temporary);}}
             clip.MotionPath="sources/"+hash+".bvh";
@@ -106,21 +105,21 @@ public static class SavedAnimationLibrary
         if(item.TargetNames==null)throw new InvalidDataException("The animation target list is invalid.");
         if(item.Version!=1||item.TargetKind is not("Object" or "Camera")||item.RigKind is not("None" or "Human" or "Native")||item.SourceFps is <1 or >120||!double.IsFinite(item.SourceStart)||item.SourceStart<0||item.SourceStart>600||!double.IsFinite(item.Duration)||item.Duration<=0||item.Duration>600)throw new InvalidDataException("Unsupported animation preset format or timing.");
         if(item.TargetKind=="Object"?(item.Object==null||item.Camera!=null):(item.Camera==null||item.Object!=null))throw new InvalidDataException("The animation preset target data is invalid.");
-        V(item.AnchorPosition,3);int count=0;
-        void Time(double t){if(!double.IsFinite(t)||t<0||t>item.Duration+.000001)throw new InvalidDataException("Animation key times must fit within the saved action's duration.");if(++count>100000)throw new InvalidDataException("The animation has too many keys.");}
+        V(item.AnchorPosition,3);
+        void Time(double t){if(!double.IsFinite(t)||t<0||t>item.Duration+.000001)throw new InvalidDataException("Animation key times must fit within the saved action's duration.");}
         void Properties(PropertyAnimationData p)
         {
-            if(p?.Channels==null||p.Channels.Count>4096)throw new InvalidDataException("The animation property list is invalid.");
+            if(p?.Channels==null)throw new InvalidDataException("The animation property list is invalid.");
             foreach(var pair in p.Channels)
             {
-                if(string.IsNullOrWhiteSpace(pair.Key)||pair.Key.Length>500||pair.Value?.Keys==null)throw new InvalidDataException("The animation property path is invalid.");
+                if(string.IsNullOrWhiteSpace(pair.Key)||pair.Value?.Keys==null)throw new InvalidDataException("The animation property path is invalid.");
                 foreach(var key in pair.Value.Keys){Time(key.Time);if(!double.IsFinite(key.Value)||Math.Abs(key.Value)>1e9||!double.IsFinite(key.InSlope)||!double.IsFinite(key.OutSlope)||!double.IsFinite(key.InWeight)||!double.IsFinite(key.OutWeight)||key.InWeight<0||key.InWeight>1||key.OutWeight<0||key.OutWeight>1)throw new InvalidDataException("An animation curve has an invalid value or tangent.");if(pair.Key is "Path.Start" or "Movement.Start" or "Movement.Path.Start" or "Movement.AimPath.Start")if(key.Value<0||key.Value>item.Duration+.000001)throw new InvalidDataException("Animated start values must fit within the saved action's duration.");}
             }
         }
         void Transform(TransformAnimationData t){foreach(var k in t.Position.Concat(t.Rotation).Concat(t.Scale)){Time(k.Time);V(k.Value,3);}}
         void PathData(ActorPathData p)
         {
-            if(p.Points==null||p.PointTimes==null||p.Points.Count>256||!double.IsFinite(p.Start)||p.Start<0||p.Start>600||!double.IsFinite(p.Duration)||p.Duration<=0||p.Duration>600)throw new InvalidDataException("The animation path is invalid.");
+            if(p.Points==null||p.PointTimes==null||!double.IsFinite(p.Start)||p.Start<0||p.Start>600||!double.IsFinite(p.Duration)||p.Duration<=0||p.Duration>600)throw new InvalidDataException("The animation path is invalid.");
             foreach(var point in p.Points)V(point,3);double previous=-1;
             if(p.PointTimes.Count!=0&&p.PointTimes.Count!=p.Points.Count)throw new InvalidDataException("The animation path arrival times are invalid.");
             foreach(double t in p.PointTimes){if(!double.IsFinite(t)||t<0||t<=previous||t>600)throw new InvalidDataException("Path arrival times must strictly increase.");previous=t;}
@@ -136,7 +135,6 @@ public static class SavedAnimationLibrary
             V(o.Position,3);V(o.Rotation,3);V(o.Scale,3);V(o.PathOffset,3);Properties(o.PropertyAnimation);Transform(o.TransformAnimation);PathData(o.Path);
             if(o.Path.Points.Count>=2&&(o.Path.Enabled||o.PropertyAnimation.Channels.Keys.Any(k=>k.StartsWith("Path.",StringComparison.Ordinal))))Controller(o.PropertyAnimation,"Path",o.Path.Start,Math.Max(o.Path.Duration,o.Path.PointTimes.DefaultIfEmpty(0).Max()));
             foreach(var k in o.PoseCorrections.Root){Time(k.Time);V(k.Value,3);}foreach(var keys in o.PoseCorrections.Bones.Values)foreach(var k in keys){Time(k.Time);V(k.Rotation,4);if(!PoseCorrectionRuntime.ValidRotation(k))throw new InvalidDataException("An animation pose rotation is invalid.");}
-            if(o.MotionClips.Count>1000)throw new InvalidDataException("The animation has too many motion clips.");
             foreach(var c in o.MotionClips){Time(c.Start);if(!double.IsFinite(c.Duration)||c.Duration<=0||c.Start+c.Duration>item.Duration+.000001||!double.IsFinite(c.SourceOffset)||c.SourceOffset<0||!double.IsFinite(c.Speed)||c.Speed<=0||!double.IsFinite(c.BlendIn)||c.BlendIn<0||!float.IsFinite(c.SourceScale)||c.SourceScale<=0)throw new InvalidDataException("A saved motion has invalid source or timing settings.");Properties(c.PropertyAnimation);}
         }
         if(item.Camera is {} camera)

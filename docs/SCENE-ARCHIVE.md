@@ -25,4 +25,4 @@ For the animated shot, open **project.goprevis** with its adjacent **assets** di
 | `scene.glb` | Textured static interchange scene at the captured playhead time. |
 | `assets/<sha256>.<extension>` | Original camera media and BVH files, and self-contained GLB models. The filename identifies the packaged bytes. |
 
-Models already stored as self-contained GLB retain their original bytes. glTF models with external images or buffers are packed into GLB and references are updated. FBX models are converted to GLB through Godot's runtime importer and exporter. Archive limits are 16,384 entries, 16 GiB per member, 64 GiB total uncompressed and 32 MiB for the project JSON. Model limits follow glTF's GLB container size and a maximum 64 MiB JSON header.
+Models already stored as self-contained GLB retain their original bytes. glTF models with external images or buffers are packed into GLB and references are updated. FBX models are converted to GLB through Godot's runtime importer and exporter. The archive itself has no entry-count or size caps; the project JSON is read as one in-memory text. Model limits follow glTF's GLB container size and a maximum 64 MiB JSON header.

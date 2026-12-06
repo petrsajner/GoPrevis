@@ -102,7 +102,7 @@ public static class AssetRuntimeCache
     /// Instantiates a fresh scene tree from a cached immutable PackedScene template and attaches
     /// cached immutable trimesh collision shapes to its meshes.
     /// </summary>
-    public static Node InstantiateModel(string path, Node3D sceneRoot)
+    public static Node InstantiateModel(string path, Node3D sceneRoot, bool deferStaticCollisions = false)
     {
         if (string.IsNullOrWhiteSpace(path)) throw new InvalidDataException("The model path is missing.");
         string fullPath = Path.GetFullPath(path);
@@ -128,13 +128,13 @@ public static class AssetRuntimeCache
 
             var template = document.GenerateScene(state)
                 ?? throw new InvalidDataException("No scene was found in the model.");
-            var shapes = BuildTrimeshShapes(template);
+            var shapes = new Shape3D?[CollectMeshes(template).Count];
             SetRecursiveOwner(template, template);
             var packed = new PackedScene();
             if (packed.Pack(template) != Godot.Error.Ok)
             {
                 packed.Dispose();
-                AttachCachedTrimeshCollisions(template, sceneRoot, shapes);
+                AttachCachedTrimeshCollisions(template, sceneRoot, shapes, deferStaticCollisions);
                 return template;
             }
             template.Free();
@@ -165,7 +165,7 @@ public static class AssetRuntimeCache
 
         var model = cached.Scene.Instantiate()
             ?? throw new InvalidDataException("No scene was found in the model.");
-        AttachCachedTrimeshCollisions(model, sceneRoot, cached.TrimeshShapes);
+        AttachCachedTrimeshCollisions(model, sceneRoot, cached.TrimeshShapes, deferStaticCollisions);
         return model;
     }
 
@@ -180,33 +180,109 @@ public static class AssetRuntimeCache
         }
     }
 
-    static Shape3D?[] BuildTrimeshShapes(Node model)
+    sealed class PendingMesh(int index, Mesh mesh, CollisionShape3D collider, Aabb bounds)
     {
-        var meshes = CollectMeshes(model);
-        var shapes = new Shape3D?[meshes.Count];
-        for (int i = 0; i < meshes.Count; i++)
-        {
-            var mesh = meshes[i].Mesh;
-            shapes[i] = mesh != null ? mesh.CreateTrimeshShape() : null;
-        }
-        return shapes;
+        public int Index { get; } = index;
+        public Mesh Mesh { get; } = mesh;
+        public CollisionShape3D Collider { get; } = collider;
+        public Aabb Bounds { get; } = bounds;
+        public ulong? ActivatedFrame { get; set; }
     }
+    sealed record PendingModel(Node3D Model, Aabb Bounds, List<PendingMesh> Meshes, Shape3D?[] Cache);
 
-    static void AttachCachedTrimeshCollisions(Node model, Node3D sceneRoot, Shape3D?[] shapes)
+    // Main-thread ownership matches the scene tree. Templates may be evicted while these live instances remain.
+    static readonly Dictionary<ulong, PendingModel> PendingCollisions = new();
+
+    static void AttachCachedTrimeshCollisions(Node model, Node3D sceneRoot, Shape3D?[] shapes, bool defer)
     {
         var meshes = CollectMeshes(model);
-        if (meshes.Count == 0) return;
-
+        bool canDefer = defer && model is Node3D && model.FindChildren("*", "AnimationPlayer", true, false).Count == 0
+            && model.FindChildren("*", "Skeleton3D", true, false).Count == 0;
+        var pending = new List<PendingMesh>();
+        Aabb bounds = default;
         for (int i = 0; i < meshes.Count; i++)
         {
-            var shape = i < shapes.Length ? shapes[i] : meshes[i].Mesh?.CreateTrimeshShape();
-            if (shape == null) continue;
+            var instance = meshes[i];
             var body = new StaticBody3D();
             body.SetMeta("scene_root", sceneRoot);
-            var collider = new CollisionShape3D { Shape = shape };
+            var collider = new CollisionShape3D();
             body.AddChild(collider);
-            meshes[i].AddChild(body);
+            instance.AddChild(body);
+            if (!canDefer || shapes[i] != null)
+            {
+                collider.Shape = shapes[i] ??= instance.Mesh.CreateTrimeshShape();
+                continue;
+            }
+            var local = Transform3D.Identity;
+            for (Node? node = instance; node != model && node != null; node = node.GetParent())
+                if (node is Node3D spatial) local = spatial.Transform * local;
+            var box = (local * instance.GetAabb()).Grow(.002f);
+            bounds = pending.Count == 0 ? box : bounds.Merge(box);
+            pending.Add(new PendingMesh(i, instance.Mesh, collider, box));
         }
+        if (pending.Count == 0) return;
+        ulong id = model.GetInstanceId();
+        PendingCollisions[id] = new PendingModel((Node3D)model, bounds, pending, shapes);
+        model.TreeExiting += () => PendingCollisions.Remove(id);
+    }
+
+    public static Godot.Collections.Dictionary IntersectRay(World3D world, PhysicsRayQueryParameters3D query)
+    {
+        var nearest = world.DirectSpaceState.IntersectRay(query);
+        if (!query.CollideWithBodies || PendingCollisions.Count == 0) return nearest;
+        var from = query.From;
+        var to = query.To;
+        float distance = nearest.Count == 0 ? float.PositiveInfinity : from.DistanceSquaredTo(nearest["position"].AsVector3());
+        ulong frame = Engine.GetPhysicsFrames();
+        var excluded = query.Exclude;
+        foreach (var entry in PendingCollisions.Values)
+        {
+            if (entry.Meshes.Count == 0 || !entry.Model.IsInsideTree() || entry.Model.GetWorld3D() != world) continue;
+            var transform = entry.Model.GlobalTransform;
+            if (Mathf.IsZeroApprox(transform.Basis.Determinant())) continue;
+            var inverse = transform.AffineInverse();
+            var a = inverse * from;
+            var b = inverse * to;
+            if (!entry.Bounds.IntersectsSegment(a, b)) continue;
+            for (int i = entry.Meshes.Count - 1; i >= 0; i--)
+            {
+                var mesh = entry.Meshes[i];
+                if (mesh.ActivatedFrame is ulong activated && frame > activated + 1)
+                {
+                    entry.Meshes.RemoveAt(i);
+                    continue;
+                }
+                if (!mesh.Bounds.IntersectsSegment(a, b)) continue;
+                var body = (StaticBody3D)mesh.Collider.GetParent();
+                if ((body.CollisionLayer & query.CollisionMask) == 0 || excluded.Contains(body.GetRid())) continue;
+                if (mesh.ActivatedFrame == null)
+                {
+                    mesh.Collider.Shape = entry.Cache[mesh.Index] ??= mesh.Mesh.CreateTrimeshShape();
+                    mesh.ActivatedFrame = frame;
+                }
+                // Newly attached shapes enter the physics broad phase on its next tick.
+                // Answer this click immediately with the same triangles in mesh-local space.
+                var triangles = mesh.Mesh.GenerateTriangleMesh();
+                if (triangles == null) continue;
+                var local = mesh.Collider.GlobalTransform.AffineInverse();
+                var result = triangles.IntersectSegment(local * from, local * to);
+                if (result.Count == 0) continue;
+                var position = mesh.Collider.GlobalTransform * result["position"].AsVector3();
+                float hitDistance = from.DistanceSquaredTo(position);
+                if (hitDistance >= distance) continue;
+                var normal = (local.Basis.Transposed() * result["normal"].AsVector3()).Normalized();
+                if (!query.HitBackFaces && normal.Dot(to - from) > 0) continue;
+                result["position"] = position;
+                result["normal"] = normal;
+                result["collider"] = body;
+                result["collider_id"] = body.GetInstanceId();
+                result["rid"] = body.GetRid();
+                result["shape"] = 0;
+                nearest = result;
+                distance = hitDistance;
+            }
+        }
+        return nearest;
     }
 
     static List<MeshInstance3D> CollectMeshes(Node root)

@@ -69,8 +69,10 @@ public partial class GoPrevisApp
             Check(_entries.Single(e => e.Data.Name == "Luggage tag").Data.Parent == null, "deleting a parent object cleanly detaches its children");
 
             // 3. Auto-fit Depth & 16-bit Depth Unpack
-            var (near, far) = ComputeAutoFitDepthRange(ActiveCameraId, 0, _duration);
-            Check(near >= 0.05f && far > near && far <= 500f, "Auto-fit depth measures visible scene geometry and returns a valid Near/Far range");
+            var testCamera = _shot.ShotCamera;
+            AddObject("box", testCamera.GlobalPosition - testCamera.GlobalBasis.Orthonormalized().Z * 1200f, "Distant landmark");
+            var (near, far) = ComputeAutoFitDepthRange(ActiveCameraId, _time, _time);
+            Check(near >= 0.05f && far > 1200f && far <= testCamera.Far && testCamera.Far == _previewCamera.Far && testCamera.Far == _editorCamera.Far, "Auto-fit depth measures visible scene geometry and returns a valid Near/Far range");
             using (var packed = Image.CreateEmpty(2, 1, false, Image.Format.Rgb8))
             {
                 packed.SetPixel(0, 0, new Color(1f, 1f, 0f)); // 0xFFFF

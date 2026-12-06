@@ -31,6 +31,7 @@ public partial class StudioCameraRig : Node3D
 {
     public const uint EditorLayer = 1u << 1;
     public const float SensorWidthMm = 36f;
+    public const float FarClipMeters = 4000f;
     private float _aspectRatio = 16f / 9f;
     public float AspectRatio
     {
@@ -68,7 +69,7 @@ public partial class StudioCameraRig : Node3D
         {
             Name = "ShotCamera",
             Near = 0.05f,
-            Far = 500f,
+            Far = FarClipMeters,
             CullMask = 1u,
             KeepAspect = Camera3D.KeepAspectEnum.Width,
             Fov = HorizontalFovDegrees(_focalLengthMm)

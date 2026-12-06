@@ -433,7 +433,7 @@ public partial class GoPrevisApp
         // working camera is inside it. Its still-present picker must not block
         // every other camera or frustum edge in that view.
         foreach(var hidden in _cameras.Where(c=>!c.Rig.IsVisibleInTree()||c.Locked))foreach(var body in Descendants(hidden.Rig).OfType<CollisionObject3D>())excluded.Add(body.GetRid());
-        query.Exclude=excluded;var physical=_world.GetWorld3D().DirectSpaceState.IntersectRay(query);
+        query.Exclude=excluded;var physical=IntersectSceneRay(query);
         float physicalDistance=physical.Count>0?from.DistanceTo(physical["position"].AsVector3()):float.PositiveInfinity;
         if(physical.Count>0&&physical["collider"].AsGodotObject() is Node collider)
         {

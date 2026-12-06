@@ -312,11 +312,11 @@ public partial class GoPrevisApp
             var hash=new HashCode();foreach(var c in filtered){hash.Add(c.Identity);hash.Add(c.TargetName);hash.Add(c.Group);hash.Add(c.Label);hash.Add(AnimationHasKeys(c));hash.Add(AnimationIsAnimated(c));}foreach(string value in _animationExpanded)hash.Add(value);hash.Add(search);hash.Add(selectedId);int nextHash=hash.ToHashCode();
             if(nextHash!=_animationStructureHash)
             {
-                _animationStructureHash=nextHash;var roots=new List<AnimationHierarchyNode>();
+                _animationStructureHash=nextHash;var roots=new List<AnimationHierarchyNode>();var rootsByKey=new Dictionary<string,AnimationHierarchyNode>(StringComparer.Ordinal);
                 foreach(var channel in filtered)
                 {
-                    string prefix="target:"+channel.TargetId;var root=roots.FirstOrDefault(n=>n.Key==prefix);
-                    if(root==null){root=new(){Key=prefix,Label=channel.TargetName,TargetId=channel.TargetId};roots.Add(root);}root.Channels.Add(channel.Identity);var node=root;
+                    string prefix="target:"+channel.TargetId;
+                    if(!rootsByKey.TryGetValue(prefix,out var root)){root=new(){Key=prefix,Label=channel.TargetName,TargetId=channel.TargetId};roots.Add(root);rootsByKey.Add(prefix,root);}root.Channels.Add(channel.Identity);var node=root;
                     foreach(string segment in channel.Group.Split(new[]{'/','.'},StringSplitOptions.RemoveEmptyEntries))
                     {
                         prefix+="/"+segment;var group=node.Children.FirstOrDefault(n=>n.Key==prefix);

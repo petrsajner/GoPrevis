@@ -53,9 +53,9 @@ public partial class GoPrevisApp
 
     static ArrayMesh BuildAgentProfileMesh(AiExtrusionProfile profile)
     {
-        if (profile.Outline is not { Length: >= 3 and <= 128 } || !float.IsFinite(profile.Depth) ||
+        if (profile.Outline is not { Length: >= 3 } || !float.IsFinite(profile.Depth) ||
             profile.Depth <= 0 || profile.Depth > 10000)
-            throw new ArgumentException("Use 3–128 outline vertices and a positive depth up to 10,000 metres.");
+            throw new ArgumentException("Use at least 3 outline vertices and a positive depth up to 10,000 metres.");
         var points = profile.Outline.Select(p => p is { Length: 2 } && p.All(v => float.IsFinite(v) && Math.Abs(v) <= 10000)
             ? new Vector2(p[0], p[1]) : throw new ArgumentException("Outline points must be finite local XY pairs in metres (±10,000).")).ToArray();
         int n = points.Length;

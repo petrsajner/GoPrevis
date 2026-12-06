@@ -125,7 +125,7 @@ public partial class GoPrevisApp
         box.AddChild(Row(_shotExportNormal,_shotExportSegmentation,_shotExportDepth16));
         _shotExportPoseLayout=new OptionButton{FitToLongestItem=false};_shotExportPoseLayout.AddItem("Human body · COCO-18");_shotExportPoseLayout.AddItem("All scene rigs · humans + animals");box.AddChild(_shotExportPoseLayout);
         var poseNote=Text("Animal poses use their native skeleton topology. Human facial anchors are inferred from the head rig.",11,true);poseNote.AutowrapMode=TextServer.AutowrapMode.WordSmart;box.AddChild(poseNote);
-        _shotExportDepthNear=Spin(0,499,.01,.05);_shotExportDepthFar=Spin(.1,500,.1,30);
+        _shotExportDepthNear=Spin(0,StudioCameraRig.FarClipMeters-1,.01,.05);_shotExportDepthFar=Spin(.1,StudioCameraRig.FarClipMeters,.1,30);
         var autoFitDepth=Button("Auto-fit",AutoFitShotExportDepth);autoFitDepth.TooltipText="Measure visible scene geometry across the export range and fit optimal depth Near/Far.";
         box.AddChild(Row(Text("Depth range (m)",11,true),_shotExportDepthNear,_shotExportDepthFar,autoFitDepth));
         var note=Text("All passes share exact frame times. A new folder is created; existing exports are kept.",11,true);note.AutowrapMode=TextServer.AutowrapMode.WordSmart;box.AddChild(note);
@@ -178,8 +178,8 @@ public partial class GoPrevisApp
         finally{SetTime(originalTime);}
         if(!float.IsFinite(minZ)||maxZ<=minZ)return(0.05f,30f);
         float span=Math.Max(0.5f,maxZ-minZ);
-        float near=Math.Clamp((float)Math.Round(Math.Max(0.05f,minZ-span*0.1f),2),0.05f,490f);
-        float far=Math.Clamp((float)Math.Round(maxZ+span*0.15f,2),near+0.5f,500f);
+        float near=Math.Clamp((float)Math.Round(Math.Max(0.05f,minZ-span*0.1f),2),0.05f,StudioCameraRig.FarClipMeters-1);
+        float far=Math.Clamp((float)Math.Round(maxZ+span*0.15f,2),near+0.5f,StudioCameraRig.FarClipMeters);
         return(near,far);
     }
     void AutoFitShotExportDepth()

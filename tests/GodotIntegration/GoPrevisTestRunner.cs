@@ -12,7 +12,9 @@ public partial class GoPrevisApp
     bool TryRunTestArguments()
     {
         var args = OS.GetCmdlineUserArgs();
-        if (args.Contains("--python-environment-test")) _ = RunPythonEnvironmentChecksAndQuit();
+        if (args.Contains("--large-scene-history-test")) _ = RunLargeSceneHistoryCheck();
+        else if (args.Contains("--scene-scale-test")) _ = RunSceneScaleChecksAndQuit();
+        else if (args.Contains("--python-environment-test")) _ = RunPythonEnvironmentChecksAndQuit();
         else if (args.Contains("--agent-inspection-test")) _ = RunAgentInspectionChecksAndQuit();
         else if (args.Contains("--agent-construction-test")) _ = RunAgentConstructionChecksAndQuit();
         else if (args.Contains("--ai-model-picker-test")) _ = RunAiModelPickerChecksAndQuit();

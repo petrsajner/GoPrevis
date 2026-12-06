@@ -19,17 +19,17 @@ internal static class EditorToolCatalog
             ["required"] = new JsonArray(required.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(v => (JsonNode?)JsonValue.Create(v)).ToArray())
         };
     }
-    static JsonObject Items(JsonNode item, int max) => new() { ["type"]="array", ["items"]=item, ["maxItems"]=max };
+    static JsonObject Items(JsonNode item) => new() { ["type"]="array", ["items"]=item };
     static JsonObject Vector(int size) => new() { ["type"]="array", ["items"]=Number(), ["minItems"]=size, ["maxItems"]=size };
     static JsonObject XYZ() => Vector(3);
     static JsonObject Edit(string op, string required, params (string,JsonNode)[] fields) =>
         Fields("op id " + required, new (string,JsonNode)[]{("op",new JsonObject {["const"]=op}),("id",Text())}.Concat(fields).ToArray());
-    static JsonObject Points() => Items(Fields("time position", ("time",Number()), ("position",XYZ()), ("easing",Text())),128);
+    static JsonObject Points() => Items(Fields("time position", ("time",Number()), ("position",XYZ()), ("easing",Text())));
     static JsonObject Profile() => Fields("outline depth",
-        ("outline",new JsonObject {["type"]="array",["minItems"]=3,["maxItems"]=128,["items"]=Vector(2)}),
+        ("outline",new JsonObject {["type"]="array",["minItems"]=3,["items"]=Vector(2)}),
         ("depth",Number()),("materialObjectId",Text()),("materialPart",Text()),("materialSurface",Type("integer")));
     static JsonObject Geometry() => Fields("vertices triangles",
-        ("vertices",Items(XYZ(),4096)),("triangles",Items(Type("integer"),24576)),("uvs",Items(Vector(2),4096)),
+        ("vertices",Items(XYZ())),("triangles",Items(Type("integer"))),("uvs",Items(Vector(2))),
         ("materialObjectId",Text()),("materialPart",Text()),("materialSurface",Type("integer")));
     static JsonObject Operations()
     {
@@ -49,7 +49,7 @@ internal static class EditorToolCatalog
             Edit("key_property","path value time",("path",Text()),("value",Number()),("time",Number()),("easing",Text())),
             Edit("camera_orbit","targetId radius duration",("targetId",Text()),("radius",Number()),("duration",Number()),("start",Number()),("degrees",Number()),("height",Number())),
             Edit("camera_path","points",("points",Points()),("targetId",Text()),("aimPoints",Points()),("timing",Text())));
-        return Items(new JsonObject {["oneOf"]=forms},128);
+        return Items(new JsonObject {["oneOf"]=forms});
     }
     static readonly Dictionary<string,JsonObject> EditSchemas = Operations()["items"]!["oneOf"]!.AsArray()
         .Select(x => x!.AsObject()).ToDictionary(x => x["properties"]!["op"]!["const"]!.GetValue<string>());

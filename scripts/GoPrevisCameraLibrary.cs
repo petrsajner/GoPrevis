@@ -146,8 +146,8 @@ public partial class GoPrevisApp
             var bounds=selected.Node is RiggedActor actor?actor.GetPreparedPoseBounds():PropFactory.CalculateBounds(selected.Node);return selected.Node.GlobalTransform*bounds.GetCenter();
         }
         Vector3 from=_shot.GlobalPosition,forward=-_shot.GlobalBasis.Orthonormalized().Z;
-        var query=PhysicsRayQueryParameters3D.Create(from+forward*.4f,from+forward*500,1);query.Exclude=new Godot.Collections.Array<Rid>(_cameras.SelectMany(c=>Descendants(c.Rig).OfType<CollisionObject3D>()).Select(c=>c.GetRid()));
-        var hit=_world.GetWorld3D().DirectSpaceState.IntersectRay(query);if(hit.Count>0){var point=hit["position"].AsVector3();if(from.DistanceSquaredTo(point)>.25f)return point;}
+        var query=PhysicsRayQueryParameters3D.Create(from+forward*.4f,from+forward*_shot.ShotCamera.Far,1);query.Exclude=new Godot.Collections.Array<Rid>(_cameras.SelectMany(c=>Descendants(c.Rig).OfType<CollisionObject3D>()).Select(c=>c.GetRid()));
+        var hit=IntersectSceneRay(query);if(hit.Count>0){var point=hit["position"].AsVector3();if(from.DistanceSquaredTo(point)>.25f)return point;}
         return from+forward*6;
     }
 

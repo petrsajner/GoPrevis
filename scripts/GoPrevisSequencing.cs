@@ -76,7 +76,7 @@ public partial class GoPrevisApp
     }
     void RefreshCameraChoices()
     {
-        if(_cameraChoice==null)return;bool old=_refreshing;_refreshing=true;_cameraChoice.Clear();
+        if(_restoringEntries||_cameraChoice==null)return;bool old=_refreshing;_refreshing=true;_cameraChoice.Clear();
         for(int i=0;i<_cameras.Count;i++){_cameraChoice.AddItem(_cameras[i].Name);if(_cameras[i].Rig==_shot)_cameraChoice.Select(i);}
         _refreshing=old;RefreshTimelineSize();
     }
@@ -182,7 +182,7 @@ public partial class GoPrevisApp
     }
     void EnsureDuration(double end){if(end<=_duration)return;_duration=Math.Min(MaxSceneDuration,Math.Ceiling(end));_scrub.MaxValue=_duration;_animationTimeRange.SetDocument(_duration,_fps);bool old=_refreshing;_refreshing=true;_durationField.Value=_duration;_refreshing=old;}
     void SelectTimelineClip(Entry entry,MotionClipData clip){_selectedClipId=clip.Id;Select(entry);ShowInspectorSection("Motion");RefreshSequenceInspector();_timeline.MarkMotionSelected(entry,clip);}
-    void RefreshTimelineSize(){if(_timeline!=null){_timeline.UpdateMinimumHeight();_timeline.QueueRedraw();}}
+    void RefreshTimelineSize(){if(!_restoringEntries&&_timeline!=null){_timeline.UpdateMinimumHeight();_timeline.QueueRedraw();}}
     void SelectPathKey(Entry entry,int index)
     {
         Select(entry);_selectedPathPoint=Math.Clamp(index,0,Math.Max(0,entry.Data.Path.Points.Count-1));ShowInspectorSection("Path");var times=ActorPathRuntime.PointTimes(entry.Data.Path);if(times.Length>0)SetTime(entry.Data.Path.Start+times[_selectedPathPoint]);RefreshSequenceInspector();SelectKeyInterpolation("Path",entry,null,"Path",_time,_selectedPathPoint);Status($"Path point {_selectedPathPoint+1} · drag its diamond to change arrival time.");

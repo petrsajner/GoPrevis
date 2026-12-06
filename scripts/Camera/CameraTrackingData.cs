@@ -20,8 +20,8 @@ public sealed class CameraTrackingData
     {
         static float[] Vector(float[]? value,string name)
         {
-            if(value is not {Length:3}||!float.IsFinite(value[0])||!float.IsFinite(value[1])||!float.IsFinite(value[2])||Math.Abs(value[0])>10000||Math.Abs(value[1])>10000||Math.Abs(value[2])>10000)
-                throw new ArgumentException(name+" must contain three finite values within 10000 metres/degrees.");
+            if(value is not {Length:3}||!float.IsFinite(value[0])||!float.IsFinite(value[1])||!float.IsFinite(value[2]))
+                throw new ArgumentException(name+" must contain three finite values.");
             return (float[])value.Clone();
         }
         if(!double.IsFinite(FollowSmoothness)||FollowSmoothness<0||FollowSmoothness>5||!double.IsFinite(LookAtSmoothness)||LookAtSmoothness<0||LookAtSmoothness>5)

@@ -295,7 +295,7 @@ public partial class GoPrevisApp
 
     void RefreshObjects()
     {
-        if (_outliner == null) return;
+        if (_restoringEntries || _outliner == null) return;
         _refreshingOutliner = true;
         _outliner.Clear();
         _outlinerItems.Clear();

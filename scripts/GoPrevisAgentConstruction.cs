@@ -18,8 +18,8 @@ public partial class GoPrevisApp
         var result = document.AppendFromScene(assetRoot, state);
         if (result != Godot.Error.Ok) throw new InvalidDataException("Could not encode this geometry: " + result);
         byte[] bytes = document.GenerateBuffer(state);
-        if (bytes.Length is < 20 or > 256 * 1024 * 1024)
-            throw new InvalidDataException("The generated GLB must fit within the 256 MiB model limit.");
+        if (bytes.Length < 20)
+            throw new InvalidDataException("The geometry could not be encoded: the generated GLB is incomplete.");
 
         string folder = ProjectSettings.GlobalizePath(DiagnosticRun
             ? "res://output/test-settings/agent-geometry" : "user://agent-geometry");

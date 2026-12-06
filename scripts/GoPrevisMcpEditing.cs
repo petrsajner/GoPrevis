@@ -16,8 +16,8 @@ public partial class GoPrevisApp
     {
         if(McpText(args,"expectedRevision")!=McpDocumentRevision())
             throw new InvalidOperationException("The scene changed. Call get_scene before retrying.");
-        if(args["operations"] is not JsonArray {Count: >=1 and <=128} operations)
-            throw new ArgumentException("Provide between one and 128 operations.");
+        if(args["operations"] is not JsonArray {Count: >=1} operations)
+            throw new ArgumentException("Provide at least one operation.");
         var before=Snapshot();
         var staged=AiClone(before);
         var propertyOps=new List<(string Kind,string Id,JsonObject Args)>();
@@ -47,7 +47,8 @@ public partial class GoPrevisApp
             if(structural)
             {
                 touched=true;
-                Restore(staged,"");
+                // Same document, same project: models whose construction inputs are unchanged stay loaded, as in Undo.
+                Restore(staged,"",true);
                 RestoreInteractionSelection(selectedObject,selectedCamera);
                 SetTime(oldTime);
             }
@@ -88,7 +89,7 @@ public partial class GoPrevisApp
             if(touched)
             {
                 _propertyEditBefore=null;
-                Restore(before,"");
+                Restore(before,"",true);
                 RestoreInteractionSelection(selectedObject,selectedCamera);
                 SetTime(oldTime);
                 RefreshProjectDirtyState();
@@ -153,7 +154,6 @@ public partial class GoPrevisApp
                     Position=VectorArg("position"),Rotation=VectorArg("rotation"),Scale=VectorArg("scale"),Color=VectorArg("color")});
                 break;
             case "import_glb":
-                if(doc.Objects.Count>=500||label.Length>120)throw new ArgumentException("Scene or name limit exceeded.");
                 string file=FindMcpModel(McpText(op,"file"));
                 var pos=VectorArg("position");var rotation=VectorArg("rotation");var scale=VectorArg("scale");
                 AiVector(pos,"Position");AiVector(rotation,"Rotation");AiVector(scale,"Scale",scale:true);
@@ -217,8 +217,8 @@ public partial class GoPrevisApp
     }
     static List<AiPathPoint> McpPoints(JsonObject op,string key)
     {
-        if(op[key] is not JsonArray {Count: >=2 and <=128} points)
-            throw new ArgumentException(key+" needs 2–128 points.");
+        if(op[key] is not JsonArray {Count: >=2} points)
+            throw new ArgumentException(key+" needs at least 2 points.");
         return points.Deserialize<List<AiPathPoint>>(AiDirectorClient.Json)??throw new ArgumentException("Invalid path points.");
     }
     string FindMcpModel(string relative)
@@ -240,11 +240,12 @@ public partial class GoPrevisApp
         }
         using var stream=File.OpenRead(full);
         Span<byte> header=stackalloc byte[20];stream.ReadExactly(header);
-        if(stream.Length>256*1024*1024||!header[..4].SequenceEqual("glTF"u8)||BinaryPrimitives.ReadUInt32LittleEndian(header[4..])!=2||
+        if(!header[..4].SequenceEqual("glTF"u8)||BinaryPrimitives.ReadUInt32LittleEndian(header[4..])!=2||
             BinaryPrimitives.ReadUInt32LittleEndian(header[8..])!=stream.Length||!header[16..20].SequenceEqual("JSON"u8))
-            throw new ArgumentException("Use a self-contained glTF 2 binary model (maximum 256 MiB).");
+            throw new ArgumentException("Use a self-contained glTF 2 binary (.glb) model whose header matches its file size.");
         uint length=BinaryPrimitives.ReadUInt32LittleEndian(header[12..]);
-        if(length>16*1024*1024||length>stream.Length-20)throw new ArgumentException("Invalid GLB metadata size.");
+        // The JSON chunk is parsed from one in-memory array; Array.MaxLength is that array's real bound.
+        if(length>Array.MaxLength||length>stream.Length-20)throw new ArgumentException("Invalid GLB metadata size.");
         var bytes=new byte[length];stream.ReadExactly(bytes);
         using var doc=JsonDocument.Parse(bytes);
         foreach(string field in new[]{"buffers","images"})

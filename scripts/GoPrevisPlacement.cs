@@ -52,15 +52,15 @@ public partial class GoPrevisApp
     }
     bool TryPlacementSurface(Entry source,Vector2 input,out Vector3 point)
     {
-        var screen=ObjectGizmoToViewport(input);var from=_editorCamera.ProjectRayOrigin(screen);var direction=_editorCamera.ProjectRayNormal(screen);var state=_world.GetWorld3D().DirectSpaceState;
-        var hit=state.IntersectRay(PlacementQuery(from,from+direction*_editorCamera.Far,source));point=Vector3.Zero;if(hit.Count==0)return false;
+        var screen=ObjectGizmoToViewport(input);var from=_editorCamera.ProjectRayOrigin(screen);var direction=_editorCamera.ProjectRayNormal(screen);
+        var hit=IntersectSceneRay(PlacementQuery(from,from+direction*_editorCamera.Far,source));point=Vector3.Zero;if(hit.Count==0)return false;
         point=hit["position"].AsVector3();var normal=hit["normal"].AsVector3();
         if(normal.Dot(Vector3.Up)<.5f)
         {
             Entry? target=null;Node? node=hit["collider"].AsGodotObject() as Node;
             while(node!=null){target=_entries.FirstOrDefault(e=>e.Node==node||node.HasMeta("scene_root")&&node.GetMeta("scene_root").AsGodotObject()==e.Node);if(target!=null)break;node=node.GetParent();}
             if(target==null)return false;var bounds=PlacementWorldBounds(target);var above=new Vector3(point.X,bounds.End.Y+Math.Max(.2f,bounds.Size.Y*.1f),point.Z);var below=new Vector3(point.X,bounds.Position.Y-.2f,point.Z);
-            hit=state.IntersectRay(PlacementQuery(above,below,source));if(hit.Count==0||hit["normal"].AsVector3().Dot(Vector3.Up)<.5f)return false;point=hit["position"].AsVector3();
+            hit=IntersectSceneRay(PlacementQuery(above,below,source));if(hit.Count==0||hit["normal"].AsVector3().Dot(Vector3.Up)<.5f)return false;point=hit["position"].AsVector3();
         }
         return point.IsFinite();
     }

@@ -18,9 +18,9 @@ public partial class GoPrevisApp
 {
     ObjectData AgentBuildMesh(string id, string name, AiMeshGeometry geometry)
     {
-        if (geometry.Vertices is not { Length: >= 3 and <= 4096 } ||
-            geometry.Triangles is not { Length: >= 3 and <= 24576 } || geometry.Triangles.Length % 3 != 0)
-            throw new ArgumentException("Provide 3–4,096 vertices and 1–8,192 triangles as triples of vertex indices.");
+        if (geometry.Vertices is not { Length: >= 3 } ||
+            geometry.Triangles is not { Length: >= 3 } || geometry.Triangles.Length % 3 != 0)
+            throw new ArgumentException("Provide at least 3 vertices and at least 1 triangle as triples of vertex indices.");
         if (geometry.Uvs == null || (geometry.Uvs.Length != 0 && geometry.Uvs.Length != geometry.Vertices.Length))
             throw new ArgumentException("Provide one UV pair per vertex, or an empty UV array for automatic texture coordinates.");
         var vertices = geometry.Vertices.Select(v => ValidCoordinates(v, 3) ? new Vector3(v[0], v[1], v[2])

@@ -14,8 +14,8 @@ public static class SceneArchive
 {
     public const string Extension = ".goprevispack";
     const string ProjectEntry = "project.goprevis", SceneEntry = "scene.glb", ManifestEntry = "manifest.json";
-    const int LimitEntries = 16384, MaxJson = 32 * 1024 * 1024;
-    const long GiB = 1024L * 1024 * 1024, MaxTotal = 64 * GiB, MaxSingle = 16 * GiB;
+    // Archive JSON is decoded into one string; this is the longest string .NET can hold, not a scene-size cap.
+    const int MaxText = 0x3FFFFFDF;
     static readonly JsonSerializerOptions Json = new() { WriteIndented=true, PropertyNamingPolicy=JsonNamingPolicy.CamelCase };
     static readonly JsonSerializerOptions ProjectJson = new() { WriteIndented=true };
     static readonly Regex AssetName = new(@"^assets/[a-f0-9]{64}\.[a-z0-9]{1,8}\z", RegexOptions.CultureInvariant);
@@ -109,12 +109,10 @@ public static class SceneArchive
             using(var output=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None))
             using(var zip=new ZipArchive(output,ZipArchiveMode.Create))
             {
-                long total=0;
                 void AddFile(string entryPath,string file,string role,string? expectedHash=null)
                 {
                     using var input=File.OpenRead(file);long size=input.Length;
-                    if(size==0||size>MaxSingle||(total+=size)>MaxTotal||records.Count>=LimitEntries-2)
-                        throw new InvalidDataException("The archive exceeds its entry or size limits, or a required asset is empty.");
+                    if(size==0)throw new InvalidDataException("A required archive asset is empty: "+Path.GetFileName(file));
                     string hash=WriteEntry(zip,entryPath,input,size,CompressionLevel.Fastest);
                     if(expectedHash!=null&&hash!=expectedHash)throw new IOException("An asset changed while the archive was being saved.");
                     records.Add(new(entryPath,hash,size,role));
@@ -144,7 +142,6 @@ public static class SceneArchive
                 VisitAssets(document,Asset,true);
                 text=JsonSerializer.Serialize(document,ProjectJson);
                 byte[] json=Encoding.UTF8.GetBytes(text);
-                if(json.Length>MaxJson)throw new InvalidDataException("The scene JSON exceeds 32 MiB.");
                 using(var stream=new MemoryStream(json,false))records.Add(new(ProjectEntry,WriteEntry(zip,ProjectEntry,stream,json.Length,CompressionLevel.Optimal),json.Length,"document"));
                 string preview=Path.Combine(stage,SceneEntry);
                 renderSceneGlb(preview);PortableGltf.ValidatePortable(preview);AddFile(SceneEntry,preview,"static-interchange");
@@ -168,28 +165,27 @@ public static class SceneArchive
         try
         {
             using var zip=ZipFile.OpenRead(path);
-            if(zip.Entries.Count>LimitEntries)throw new InvalidDataException("The archive contains too many entries.");
-            var dict=new Dictionary<string,ZipArchiveEntry>(StringComparer.OrdinalIgnoreCase);long total=0;
+            var dict=new Dictionary<string,ZipArchiveEntry>(StringComparer.OrdinalIgnoreCase);
             foreach(var entry in zip.Entries)
             {
                 string name=entry.FullName;
                 if(name!=ManifestEntry&&name!=ProjectEntry&&name!=SceneEntry&&!AssetName.IsMatch(name))
                     throw new InvalidDataException("Unexpected archive path: "+name);
-                if(!dict.TryAdd(name,entry)||entry.Length<1||entry.Length>MaxSingle||(total+=entry.Length)>MaxTotal)
-                    throw new InvalidDataException("Invalid archive member name, count or size.");
+                if(!dict.TryAdd(name,entry)||entry.Length<1)
+                    throw new InvalidDataException("Duplicate or empty archive member: "+name);
             }
-            if(!dict.TryGetValue(ManifestEntry,out var manifestEntry)||manifestEntry.Length>MaxJson)
-                throw new InvalidDataException("The archive manifest is missing or invalid.");
+            if(!dict.TryGetValue(ManifestEntry,out var manifestEntry))
+                throw new InvalidDataException("The archive manifest is missing.");
             string ReadText(ZipArchiveEntry entry)
             {
-                if(entry.Length>MaxJson)throw new InvalidDataException("Archive JSON exceeds 32 MiB.");
+                if(entry.Length>MaxText)throw new InvalidDataException("Archive JSON "+entry.FullName+" is longer than the largest text .NET can hold in memory.");
                 using var input=entry.Open();using var output=new MemoryStream((int)entry.Length);CopyAndHash(input,output,entry.Length);
                 return new UTF8Encoding(false,true).GetString(output.GetBuffer(),0,(int)output.Length);
             }
             var manifest=JsonSerializer.Deserialize<ArchiveManifest>(ReadText(manifestEntry),Json);
             if(manifest==null||manifest.Format!="GoPrevis Scene Archive"||manifest.Version!=1||manifest.Project!=ProjectEntry||
                 manifest.Scene!=SceneEntry||manifest.Files==null||manifest.Files.Count+1!=dict.Count||
-                !dict.ContainsKey(ProjectEntry)||!dict.ContainsKey(SceneEntry)||dict[ProjectEntry].Length>MaxJson)
+                !dict.ContainsKey(ProjectEntry)||!dict.ContainsKey(SceneEntry))
                 throw new InvalidDataException("Unsupported or incomplete GoPrevis scene archive.");
             var declared=new HashSet<string>(StringComparer.Ordinal);string? projectText=null;
             var stagedAssets=new List<(string File,string Member)>();

@@ -79,11 +79,14 @@ public partial class GoPrevisApp
         BaseMaterial3D tint=source is BaseMaterial3D material?(BaseMaterial3D)material.Duplicate():new StandardMaterial3D{Roughness=.8f};
         tint.ResourceName="GoPrevis appearance";if(color is {} chosen){tint.AlbedoTexture=null;tint.AlbedoColor=chosen;}return tint;
     }
-    bool ObjectAppearanceNeedsUpdate(Entry entry)=>_objectAppearanceStates.TryGetValue(entry.Data.Id,out var state)&&
+    bool ObjectAppearanceNeedsUpdate(Entry entry)=>!_objectAppearanceStates.TryGetValue(entry.Data.Id,out var state) ? entry.Data.Appearance.ColorOverride!=null || entry.Data.Appearance.Opacity<.9999f :
         (!SameAppearanceColor(state.AppliedColor,entry.Data.Appearance.ColorOverride)||Math.Abs(state.AppliedOpacity-entry.Data.Appearance.Opacity)>1e-6);
     void ApplyObjectAppearance(Entry entry)
     {
-        entry.Data.Appearance??=new();var color=AppearanceColor(entry.Data.Appearance);var state=EnsureObjectAppearanceState(entry);
+        entry.Data.Appearance??=new();var color=AppearanceColor(entry.Data.Appearance);
+        if(color==null && entry.Data.Appearance.Opacity>=.9999f && !(_sceneSettings.ObjectLabelsVisible && entry.Data.Appearance.ShowLabel)
+            && !_objectAppearanceStates.ContainsKey(entry.Data.Id)) return;
+        var state=EnsureObjectAppearanceState(entry);
         float opacity=entry.Data.Appearance.Opacity;
         if(IsNullHelperKind(entry.Data.Kind)){RefreshObjectLabel(entry,state);return;}
         if(!SameAppearanceColor(state.AppliedColor,entry.Data.Appearance.ColorOverride)||(state.AppliedOpacity<.9999f)!=(opacity<.9999f))
@@ -124,8 +127,18 @@ public partial class GoPrevisApp
     }
     void RefreshAllObjectLabels()
     {
-        foreach(string id in _objectAppearanceStates.Keys.Where(id=>!_entries.Any(e=>e.Data.Id==id)).ToArray()){ReleaseObjectAppearanceState(_objectAppearanceStates[id]);_objectAppearanceStates.Remove(id);}
-        foreach(var entry in _entries){var state=EnsureObjectAppearanceState(entry);RefreshObjectLabel(entry,state);}
+        if (_restoringEntries) return;
+        var ids = _entries.Select(e => e.Data.Id).ToHashSet(StringComparer.Ordinal);
+        foreach(string id in _objectAppearanceStates.Keys.Where(id=>!ids.Contains(id)).ToArray()){ReleaseObjectAppearanceState(_objectAppearanceStates[id]);_objectAppearanceStates.Remove(id);}
+        foreach(var entry in _entries)
+        {
+            if (!_objectAppearanceStates.TryGetValue(entry.Data.Id, out var state))
+            {
+                if (!_sceneSettings.ObjectLabelsVisible || !entry.Data.Appearance.ShowLabel) continue;
+                state = EnsureObjectAppearanceState(entry);
+            }
+            RefreshObjectLabel(entry,state);
+        }
         foreach(var camera in _cameras)foreach(var label in camera.Rig.GetChildren().OfType<Label3D>()){label.Text=camera.Name;label.Visible=_sceneSettings.ObjectLabelsVisible&&camera.ShowLabel;}
     }
 

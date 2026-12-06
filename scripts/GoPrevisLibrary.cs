@@ -165,7 +165,7 @@ public partial class GoPrevisApp
     }
     CameraEntry? PickCamera(Vector2 point)
     {
-        var start=_editorCamera.ProjectRayOrigin(point);var hit=_world.GetWorld3D().DirectSpaceState.IntersectRay(PhysicsRayQueryParameters3D.Create(start,start+_editorCamera.ProjectRayNormal(point)*500,1));
+        var start=_editorCamera.ProjectRayOrigin(point);var hit=IntersectSceneRay(PhysicsRayQueryParameters3D.Create(start,start+_editorCamera.ProjectRayNormal(point)*_editorCamera.Far,1));
         if(hit.Count>0&&hit["collider"].AsGodotObject() is Node n&&n.HasMeta("camera_id")){string id=n.GetMeta("camera_id").AsString();return _cameras.FirstOrDefault(c=>c.Id==id);}return null;
     }
     Entry? PickMotionTarget(Vector2 point)
