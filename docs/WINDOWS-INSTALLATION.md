@@ -1,6 +1,6 @@
 # Installing GoPrevis on Windows
 
-1. Open **GoPrevis-0.31.0-Windows-x64-Setup.exe** on 64-bit Windows.
+1. Open **GoPrevis-0.31.3-Windows-x64-Setup.exe** on 64-bit Windows.
 2. Use the suggested installation folder, or choose a different folder in the installer. Review the **Python environment** page. On a new workstation, keep the environment selected to install Python, NumPy and Pillow. Select **Create a desktop shortcut** if you want one.
 3. Select **Install**, then **Launch GoPrevis**. Next time, open **GoPrevis** from the Windows Start menu.
 
