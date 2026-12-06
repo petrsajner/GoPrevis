@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.IO;
 using System.IO.Pipes;
 using System.Text.Json;
@@ -14,29 +15,49 @@ internal sealed class GoPrevisMcpHost : IDisposable
 {
     private const int Connections = 4;
     private readonly Func<string, JsonElement, CancellationToken, Task<JsonNode>> _dispatch;
+    private readonly TimeSpan _requestTime;
     private readonly LocalMcpSession _session = LocalMcpSession.Create();
     private readonly CancellationTokenSource _stopping = new();
     private readonly ConcurrentQueue<Request> _requests = new();
     private readonly SemaphoreSlim _connectionSlots = new(Connections);
     private bool _started;
     private bool _disposed;
-    private int _executing;
+    private volatile Request? _running;
     private volatile string? _lastError;
-    private sealed record Request(string Method, JsonElement Parameters,
-        TaskCompletionSource<JsonNode> Result, CancellationToken Token);
+    private sealed class Request(string method, JsonElement parameters, CancellationToken token)
+    {
+        internal string Method => method;
+        internal JsonElement Parameters => parameters;
+        internal CancellationToken Token => token;
+        internal TaskCompletionSource<JsonNode> Result { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        /// <summary>Environment.TickCount64 at the moment the editor began the request; zero while it waits its turn.</summary>
+        internal long Started;
+        internal string Tool => method == "tools/call" && parameters.TryGetProperty("name", out var name)
+            && name.ValueKind == JsonValueKind.String && name.GetString() is { Length: > 0 } tool ? tool : method;
+    }
 
-    internal GoPrevisMcpHost(Func<string, JsonElement, CancellationToken, Task<JsonNode>> dispatch) => _dispatch = dispatch;
+    /// <param name="requestTime">How long one request may take from connection to result; 45 seconds unless a check shortens it.</param>
+    internal GoPrevisMcpHost(Func<string, JsonElement, CancellationToken, Task<JsonNode>> dispatch, TimeSpan? requestTime = null)
+    {
+        _dispatch = dispatch;
+        _requestTime = requestTime ?? TimeSpan.FromSeconds(45);
+    }
     internal int SessionId => _session.Pid;
+    internal string PipeName => _session.PipeName;
     internal string? LastError => _lastError;
     internal void MarkActive() => _session.MarkActive();
 
-    internal void Start()
+    /// <param name="advertise">False keeps the endpoint out of discovery, for a check that connects by <see cref="PipeName"/>.</param>
+    internal void Start(bool advertise = true)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_started) return;
         var listener = NewListener();
-        try { _session.Advertise(); }
-        catch { listener.Dispose(); throw; }
+        if (advertise)
+        {
+            try { _session.Advertise(); }
+            catch { listener.Dispose(); throw; }
+        }
         _started = true;
         _ = Task.Run(() => ListenAsync(listener, _stopping.Token));
     }
@@ -65,9 +86,12 @@ internal sealed class GoPrevisMcpHost : IDisposable
 
     private async Task ServeAsync(NamedPipeServerStream pipe, CancellationToken stop)
     {
-        using (var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stop))
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        lifetime.CancelAfter(_requestTime);
+        Request? request = null;
+        try
         {
-            lifetime.CancelAfter(TimeSpan.FromSeconds(45));
+            object reply;
             try
             {
                 var data = await LocalMcpPacket.ReadAsync(pipe, LocalMcpPacket.RequestLimit, lifetime.Token).ConfigureAwait(false);
@@ -75,43 +99,81 @@ internal sealed class GoPrevisMcpHost : IDisposable
                     || method.ValueKind != JsonValueKind.String || method.GetString() is not ("tools/list" or "tools/call")
                     || !data.TryGetProperty("params", out var parameters) || parameters.ValueKind != JsonValueKind.Object)
                     throw new InvalidDataException("Invalid editor request.");
-                var result = new TaskCompletionSource<JsonNode>(TaskCreationOptions.RunContinuationsAsynchronously);
-                // A disconnected or cancelled client cannot leave a request pending if the editor stalls.
                 if (_requests.Count >= Connections * 2) throw new InvalidOperationException("Editor MCP queue is full.");
-                _requests.Enqueue(new(method.GetString()!, parameters, result, lifetime.Token));
-                var disconnected = WaitForDisconnectAsync(pipe, lifetime.Token);
-                if (await Task.WhenAny(result.Task, disconnected).ConfigureAwait(false) == disconnected) return;
-                var value = await result.Task.ConfigureAwait(false);
-                await LocalMcpPacket.WriteAsync(pipe, new { result = value }, LocalMcpPacket.ResponseLimit, lifetime.Token).ConfigureAwait(false);
+                // Cancelling the token tells the editor to stop: the client left, the time ran out or the endpoint closes.
+                request = new(method.GetString()!, parameters, lifetime.Token);
+                _requests.Enqueue(request);
+                var left = ClientLeftAsync(pipe, lifetime.Token);
+                await Task.WhenAny(request.Result.Task, left).ConfigureAwait(false);
+                if (!request.Result.Task.IsCompleted)
+                {
+                    if (await left.ConfigureAwait(false)) return; // The client hung up: nobody is left to answer.
+                    throw new OperationCanceledException(lifetime.Token);
+                }
+                reply = new { result = await request.Result.Task.ConfigureAwait(false) };
             }
-            catch (OperationCanceledException) { }
-            catch (Exception error)
-            {
-                try { await LocalMcpPacket.WriteAsync(pipe, new { error = error.Message }, 32768, lifetime.Token).ConfigureAwait(false); }
-                catch (Exception sendError) when (sendError is IOException or OperationCanceledException or InvalidOperationException) { }
-            }
-            finally
-            {
-                lifetime.Cancel();
-                pipe.Dispose();
-                _connectionSlots.Release();
-            }
+            catch (OperationCanceledException)
+            { reply = new { error = Unanswered(request, lifetime.IsCancellationRequested, stop.IsCancellationRequested) }; }
+            catch (Exception error) { reply = new { error = error.Message }; }
+            // The answer is sent on its own clock. The request's time may be spent, and that must never close the pipe
+            // without a word: the client would only see an unexplained end of stream.
+            using var sending = new CancellationTokenSource(_requestTime);
+            try { await LocalMcpPacket.WriteAsync(pipe, reply, LocalMcpPacket.ResponseLimit, sending.Token).ConfigureAwait(false); }
+            catch (InvalidDataException error)
+            { await LocalMcpPacket.WriteAsync(pipe, new { error = error.Message }, LocalMcpPacket.ResponseLimit, sending.Token).ConfigureAwait(false); }
+        }
+        catch (Exception error) when (error is IOException or OperationCanceledException or InvalidOperationException or ObjectDisposedException) { }
+        finally
+        {
+            lifetime.Cancel();
+            pipe.Dispose();
+            _connectionSlots.Release();
         }
     }
 
-    private static async Task WaitForDisconnectAsync(Stream pipe, CancellationToken token)
+    /// <summary>Says why a request ends without a result, in words an agent can act on.</summary>
+    private string Unanswered(Request? request, bool ended, bool closing)
     {
-        try { await pipe.ReadAsync(new byte[1], token).ConfigureAwait(false); }
-        catch (Exception error) when (error is IOException or OperationCanceledException or ObjectDisposedException) { }
+        if (closing)
+            return request == null ? "GoPrevis closed its local endpoint."
+                : $"GoPrevis closed its local endpoint before it answered {request.Tool}: the editor is closing or local AI access was switched off.";
+        string limit = _requestTime.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture) + " seconds";
+        if (request == null) return $"GoPrevis received no complete request within {limit}.";
+        if (!ended) return $"GoPrevis stopped {request.Tool} before it finished.";
+        if (Volatile.Read(ref request.Started) != 0)
+            return $"GoPrevis did not finish {request.Tool} within {limit}, so this call returns without its result. " +
+                "The editor was told to stop it, but an edit or a file operation that had already begun may still complete: " +
+                "read the scene again (get_scene) before you retry.";
+        if (_running is { } busy)
+        {
+            string running = ((Environment.TickCount64 - Volatile.Read(ref busy.Started)) / 1000.0).ToString("0", CultureInfo.InvariantCulture);
+            return $"GoPrevis did not start {request.Tool} within {limit}: the editor was still working on {busy.Tool}, " +
+                $"which it began {running} seconds ago. This call changed nothing; retry it once the editor answers again.";
+        }
+        return $"GoPrevis did not start {request.Tool} within {limit}: the editor ran no requests in that time " +
+            "(it may be loading or saving a project, or waiting on a system dialog). This call changed nothing; retry it once the editor responds.";
+    }
+
+    /// <summary>True when the client closed its end, false when the token ended the wait first.</summary>
+    private static async Task<bool> ClientLeftAsync(Stream pipe, CancellationToken token)
+    {
+        try { await pipe.ReadAsync(new byte[1], token).ConfigureAwait(false); return true; }
+        catch (OperationCanceledException) { return false; }
+        catch (Exception error) when (error is IOException or ObjectDisposedException) { return true; }
     }
 
     internal void Pump()
     {
-        if (_disposed || Volatile.Read(ref _executing) != 0) return;
+        if (_disposed) return;
+        // A request nobody waits for any more leaves the queue even while another one runs,
+        // so the queue only counts requests that can still be answered.
+        while (_requests.TryPeek(out var head) && head.Token.IsCancellationRequested) _requests.TryDequeue(out _);
+        if (_running != null) return;
         while (_requests.TryDequeue(out var work))
         {
             if (work.Token.IsCancellationRequested) continue;
-            Volatile.Write(ref _executing, 1);
+            Volatile.Write(ref work.Started, Environment.TickCount64);
+            _running = work;
             _ = RunOnMainThreadAsync(work);
             break;
         }
@@ -126,7 +188,7 @@ internal sealed class GoPrevisMcpHost : IDisposable
         }
         catch (OperationCanceledException) { work.Result.TrySetCanceled(work.Token); }
         catch (Exception error) { work.Result.TrySetException(error); }
-        finally { Volatile.Write(ref _executing, 0); }
+        finally { _running = null; }
     }
 
     internal void CloseWithEditor()

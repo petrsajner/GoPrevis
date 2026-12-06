@@ -168,7 +168,7 @@ public partial class GoPrevisApp
             var world=new Node3D();view.AddChild(world);world.AddChild(new WorldEnvironment{Environment=StudioLighting.CreateEnvironment()});
             var actor=new RiggedActor();world.AddChild(actor);actor.SetStaticPose(pose.Pose);var bounds=actor.GetPreparedPoseBounds();var camera=new Camera3D{Current=true,Fov=38,Near=.01f};world.AddChild(camera);
             Vector3 target=bounds.GetCenter();float radius=Math.Max(.4f,bounds.Size.Length()*1.1f);camera.Position=target+new Vector3(radius*.65f,radius*.35f,-radius);camera.LookAt(target);
-            for(int i=0;i<3;i++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+            for(int i=0;i<3;i++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);await DrawnFrame();
             if(SavedPoseLibrary.Exists(pose.Id)){view.GetTexture().GetImage().SavePng(SavedPoseLibrary.ThumbnailPath(pose.Id));RefreshSavedPoseIcon(pose.Id);}
         }
         catch(Exception ex){GD.PushWarning("Saved pose thumbnail: "+ex.Message);}

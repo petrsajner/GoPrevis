@@ -13,6 +13,7 @@ public partial class GoPrevisApp
     {
         var args = OS.GetCmdlineUserArgs();
         if (args.Contains("--large-scene-history-test")) _ = RunLargeSceneHistoryCheck();
+        else if (args.Contains("--mcp-endpoint-test")) _ = RunMcpEndpointChecksAndQuit();
         else if (args.Contains("--scene-scale-test")) _ = RunSceneScaleChecksAndQuit();
         else if (args.Contains("--python-environment-test")) _ = RunPythonEnvironmentChecksAndQuit();
         else if (args.Contains("--agent-inspection-test")) _ = RunAgentInspectionChecksAndQuit();

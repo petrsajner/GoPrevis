@@ -44,6 +44,8 @@ Call **get_python_environment** to check the private Python installation beside 
 4. Review the rendered shot with **preview_frame** at the moments that matter. The preview returns a PNG and restores the playhead. Use **undo_edit** for the latest MCP batch if needed.
 5. Save explicitly. Time, selection, file changes or a different editor can invalidate a previous revision. Read the scene again before retrying an edit.
 
+The editor window can stay minimized while an agent works: **preview_frame**, **inspect_view** and shot exports render the same pictures as with the window shown. A request the editor does not finish within 45 seconds ends with an error that names the tool and says whether the editor was still running it or had not reached it yet. After such an error, call **get_scene** before retrying an edit, because an operation that had already begun may still complete.
+
 For set construction, **inspect_view** renders a temporary orthographic, reverse or perspective view anywhere in the scene. **inspect_object** reports mesh paths, surface materials, texture dimensions and measured bounds. **apply_edits** accepts **copy_geometry** to repeat a model or mesh and **extrude_profile** to build a new solid that can share an existing surface finish. These objects can be placed, animated and saved through the same project tools.
 
 Use **create_mesh** with local vertices, triangle indices and optional UV coordinates to author a custom 3D shape. **set_shot** changes the timeline duration, frame rate or resolution. **remove_item** removes an object or camera.

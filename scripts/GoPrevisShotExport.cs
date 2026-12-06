@@ -278,8 +278,18 @@ public partial class GoPrevisApp
     {
         cancellation.ThrowIfCancellationRequested();view.RenderTargetUpdateMode=SubViewport.UpdateMode.Once;
         for(int i=0;i<2;i++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
-        await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);cancellation.ThrowIfCancellationRequested();
+        await DrawnFrame();cancellation.ThrowIfCancellationRequested();
         var image=view.GetTexture().GetImage();if(image==null||image.IsEmpty())throw new IOException("The renderer returned an empty frame.");image.Convert(Image.Format.Rgb8);return image;
+    }
+    /// <summary>Completes when the engine has drawn its viewports. While no window can draw (a minimized editor) the main
+    /// loop keeps stepping but skips the draw and never emits FramePostDraw, so the next step draws the viewports here.</summary>
+    async Task DrawnFrame()
+    {
+        var waiting=new TaskCompletionSource<bool>();
+        Action drawn=()=>waiting.TrySetResult(true),stepped=()=>waiting.TrySetResult(false);
+        RenderingServer.FramePostDraw+=drawn;GetTree().ProcessFrame+=stepped;
+        try{if(!await waiting.Task)RenderingServer.ForceDraw(false);}
+        finally{RenderingServer.FramePostDraw-=drawn;GetTree().ProcessFrame-=stepped;}
     }
     static void SaveShotPng(Image image,string path){var error=image.SavePng(path);if(error!=Godot.Error.Ok)throw new IOException("Could not save frame: "+path+" ("+error+").");}
     static void RemoveShotScratch(string scratch,string exportDirectory)

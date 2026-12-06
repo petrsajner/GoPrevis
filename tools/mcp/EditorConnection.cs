@@ -141,7 +141,15 @@ internal sealed class EditorConnection(int? requestedPid, bool allowLaunch) : ID
             PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
         await pipe.ConnectAsync(2500, cancel).ConfigureAwait(false);
         await LocalMcpPacket.WriteAsync(pipe, new { method, @params = parameters }, LocalMcpPacket.RequestLimit, cancel);
-        var packet = await LocalMcpPacket.ReadAsync(pipe, LocalMcpPacket.ResponseLimit, cancel);
+        JsonElement packet;
+        try { packet = await LocalMcpPacket.ReadAsync(pipe, LocalMcpPacket.ResponseLimit, cancel); }
+        catch (EndOfStreamException)
+        {
+            // The editor answers every request it accepts, so a bare end of stream means the editor itself went away.
+            string tool = method == "tools/call" && parameters.TryGetProperty("name", out var name) ? name.GetString() ?? method : method;
+            throw new IOException($"GoPrevis closed the connection before it answered {tool}. The editor may have been closed or " +
+                "restarted; call get_scene to see whether it responds, then retry.");
+        }
         if (packet.TryGetProperty("error", out var error)) throw new InvalidOperationException(error.GetString());
         return JsonNode.Parse(packet.GetProperty("result").GetRawText()) ?? throw new InvalidDataException("Missing editor result.");
     }
