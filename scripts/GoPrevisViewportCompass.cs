@@ -32,7 +32,8 @@ public partial class GoPrevisApp
             if (_uiPreferences != null) return _uiPreferences;
             try
             {
-                if (File.Exists(UiPreferencesPath))
+                // A diagnostic run starts from the default preferences, whatever an earlier run saved.
+                if (!DiagnosticRun && File.Exists(UiPreferencesPath))
                     _uiPreferences = JsonSerializer.Deserialize<EditorUiPreferences>(File.ReadAllText(UiPreferencesPath));
             }
             catch { }

@@ -8,7 +8,8 @@ namespace GoPrevis;
 public partial class GoPrevisApp
 {
     LibraryPreferences? _libraryPreferences;
-    LibraryPreferences LibraryPrefs=>_libraryPreferences??=LibraryPreferences.Load(LibraryPreferencesPath);
+    // A diagnostic run starts from the default Library, whatever an earlier run saved; it still saves to its own file.
+    LibraryPreferences LibraryPrefs=>_libraryPreferences??=DiagnosticRun?new():LibraryPreferences.Load(LibraryPreferencesPath);
     string LibraryPreferencesPath=>ProjectSettings.GlobalizePath(DiagnosticRun?"res://output/test-settings/library-browser.json":"user://settings/library-browser.json");
     bool _libraryExpanded,_refreshingBrowser,_libraryFiltersOpen;
     Button? _libraryExpandButton,_libraryFavorite,_libraryUseButton,_libraryFilterToggle,_libraryResetFilters,_libraryRenamePoseButton,_libraryDeletePoseButton;
@@ -41,9 +42,11 @@ public partial class GoPrevisApp
         float panel=_libraryGrid.GetThemeStylebox("panel").GetMinimumSize().X;
         float scrollbar=Math.Max(14,_libraryGrid.GetVScrollBar().GetCombinedMinimumSize().X);
         float separation=Math.Max(4,_libraryGrid.GetThemeConstant("h_separation"));
-        int column=_libraryExpanded?132:Math.Max(64,(int)Math.Floor((_libraryGrid.Size.X-panel-scrollbar-separation*3)/2));
+        int twoColumns=Math.Max(64,(int)Math.Floor((_libraryGrid.Size.X-panel-scrollbar-separation*3)/2));
+        // A narrow window leaves the expanded Library less than two full columns; it then keeps two narrower ones rather than a single column.
+        int column=_libraryExpanded?Math.Min(132,twoColumns):twoColumns;
         _libraryGrid.MaxColumns=_libraryExpanded?0:2;_libraryGrid.FixedColumnWidth=column;
-        _libraryGrid.FixedIconSize=_libraryExpanded?new Vector2I(112,82):new Vector2I(Math.Min(78,Math.Max(42,column-10)),58);
+        _libraryGrid.FixedIconSize=_libraryExpanded?new Vector2I(column-20,82):new Vector2I(Math.Min(78,Math.Max(42,column-10)),58);
     }
     int ActiveLibraryFilterCount()
     {

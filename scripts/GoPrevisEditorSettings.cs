@@ -11,14 +11,7 @@ public partial class GoPrevisApp
 {
     const string CameraBackgroundDirectory="camera_background";
     EditorFileLocations? _editorFileLocations;
-    EditorFileLocations FileLocations
-    {
-        get
-        {
-            bool diagnostic=OS.GetCmdlineUserArgs().Any(argument=>argument.EndsWith("-test",StringComparison.Ordinal)||argument=="--test-ui");
-            return _editorFileLocations??=new EditorFileLocations(ProjectSettings.GlobalizePath(diagnostic?"res://output/test-settings/file-locations.json":"user://settings/file-locations.json"));
-        }
-    }
+    EditorFileLocations FileLocations=>_editorFileLocations??=new EditorFileLocations(ProjectSettings.GlobalizePath(DiagnosticRun?"res://output/test-settings/file-locations.json":"user://settings/file-locations.json"));
     void RestoreBackgroundDirectory(FileDialog dialog,CameraEntry camera)
     {
         string? fallback=string.IsNullOrEmpty(camera.Reference.Path)?null:Path.GetDirectoryName(camera.Reference.Path);

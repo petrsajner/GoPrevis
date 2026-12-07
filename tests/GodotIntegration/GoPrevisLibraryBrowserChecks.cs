@@ -32,6 +32,18 @@ public partial class GoPrevisApp
             Check(_layoutLibraryDock.Size.X>compactWidth+200&&Columns()>compactColumns,"Expand gives the library more real width and more thumbnail columns");
             ToggleLibrarySize();await Settle();Check(Columns()==2,"Collapse restores two columns after the panel has actually resized");GetViewport().GetTexture().GetImage().SavePng(Path.Combine(folder,"compact-two-column-browser.png"));ToggleLibrarySize();await Settle();
             Check(_sceneContainer.Size.X>=330&&_layoutInspectorDock.GetGlobalRect().End.X<=GetViewportRect().Size.X+2,"the expanded library retains a usable scene and inspector");
+            var window=GetWindow();var windowSize=window.Size;var windowMode=window.Mode;float windowScale=window.ContentScaleFactor;
+            try
+            {
+                window.Mode=Window.ModeEnum.Windowed;window.ContentScaleFactor=1;
+                foreach(string workspace in new[]{"Layout","Camera"})foreach(var size in new[]{new Vector2I(1100,700),new Vector2I(1920,1080)})
+                {
+                    ApplyWorkspacePreset(workspace);window.Size=size;await Settle();await Settle();float width=GetViewportRect().Size.X;
+                    Check(Math.Abs(width-size.X)<=1&&_layoutRoot.Size.X<=width+1&&_layoutInspectorDock.GetGlobalRect().End.X<=width+1&&_layoutLibraryDock.Size.X>=238&&Columns()>=2,$"the expanded library keeps two or more columns and fits a {size.X} × {size.Y} window beside the inspector in the {workspace} workspace");
+                    if(size.X==1100&&workspace=="Layout")GetViewport().GetTexture().GetImage().SavePng(Path.Combine(folder,"expanded-browser-minimum-window.png"));
+                }
+            }
+            finally{ApplyWorkspacePreset("Layout");window.ContentScaleFactor=windowScale;window.Mode=Window.ModeEnum.Windowed;window.Size=windowSize;window.Mode=windowMode;await Settle();}
             _librarySearch!.Text="sitting talking";PopulateLibraryBrowser(true);await Settle();Check(_browserResults.Length>0&&_browserResults.All(c=>LibraryPreferences.Matches(c.Name+" "+c.Detail+" "+string.Join(' ',c.Motion!.Tags),"sitting talking")),"multiword searching narrows a large catalog by all typed words");
             _librarySearch.Text="";Choose(_librarySource!,"Universal Animation Library 1");Check(_browserResults.Length==42,"the source facet isolates the 42 animations from the first Standard pack");
             _libraryGrid.Select(0);_libraryGrid.EmitSignal(ItemList.SignalName.ItemSelected,0L);await Settle();string favorite=BrowserKey(_browserSelected!);_libraryFavorite!.EmitSignal(BaseButton.SignalName.Pressed);Choose(_libraryScope!,"Favorites");

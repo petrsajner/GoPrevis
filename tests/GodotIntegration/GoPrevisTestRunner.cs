@@ -66,6 +66,8 @@ public partial class GoPrevisApp
         else if (args.Contains("--features-test")) _ = RunFeaturesChecksAndQuit();
         else if (args.Contains("--smoke-test")) _ = RunSmokeChecks();
         else return false;
+        // A suite that is not a diagnostic run would read and overwrite the user's own settings.
+        if (!DiagnosticRun) { GD.PushError("TEST_SETUP_FAILED this switch does not start a diagnostic run; end its name with -test or add it to DiagnosticRun."); GetTree().Quit(1); }
         return true;
     }
 

@@ -9,7 +9,8 @@ namespace GoPrevis;
 public partial class GoPrevisApp
 {
     const string LegacyDataFolderName="GenPrevis";
-    static bool DiagnosticRun=>OS.GetCmdlineUserArgs().Any(argument=>argument=="--test-ui"||argument.StartsWith("--",StringComparison.Ordinal)&&!argument.Contains('=')&&argument.EndsWith("-test",StringComparison.Ordinal));
+    /// <summary>True for every test and diagnostic switch. Such a run keeps its settings in res://output/test-settings and does not touch the user's settings or recovery snapshot.</summary>
+    static bool DiagnosticRun=>OS.GetCmdlineUserArgs().Any(argument=>argument is "--test-ui" or "--ux-clickthrough" or "--release-022-media"||argument.StartsWith("--",StringComparison.Ordinal)&&!argument.Contains('=')&&argument.EndsWith("-test",StringComparison.Ordinal));
 
     void MigrateLegacyUserData()
     {

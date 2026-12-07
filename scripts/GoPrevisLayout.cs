@@ -163,7 +163,7 @@ public partial class GoPrevisApp
         _layoutLibraryDock=CompactPanel(leftStack,6,6);_layoutLibraryDock.CustomMinimumSize=new Vector2(260,0);_layoutLibraryDock.SizeFlagsHorizontal=SizeFlags.Fill;_layoutLibraryDock.SizeFlagsVertical=SizeFlags.ExpandFill;_layoutLibrarySplit.AddChild(_layoutLibraryDock);
 
         _layoutInspectorSplit=new HSplitContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ExpandFill,DraggerVisibility=SplitContainer.DraggerVisibilityEnum.Visible};
-        _layoutInspectorSplit.AddThemeConstantOverride("separation",5);_layoutLibrarySplit.AddChild(_layoutInspectorSplit);
+        _layoutInspectorSplit.AddThemeConstantOverride("separation",5);_layoutLibrarySplit.AddChild(_layoutInspectorSplit);_layoutInspectorSplit.MinimumSizeChanged+=FitLibraryDock;
         var center=new VBoxContainer{CustomMinimumSize=new Vector2(340,180),SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ExpandFill};center.AddThemeConstantOverride("separation",1);_layoutInspectorSplit.AddChild(center);
         _drawPathButton=Button("Draw path",StartDrawingPath,true);_finishPathButton=Button("Finish",FinishDrawingPath);_finishPathButton.Visible=false;
         center.AddChild(CompactPanel(BuildUnifiedViewportToolbar(),4,2));
@@ -237,10 +237,9 @@ public partial class GoPrevisApp
     void ApplyResponsiveLayout()
     {
         if(_layoutRoot==null)return;float width=GetViewportRect().Size.X,height=GetViewportRect().Size.Y;int breakpoint=width<1450?0:width<2150?1:2;
-        if(breakpoint!=_layoutBreakpoint||_libraryExpanded)
+        if(breakpoint!=_layoutBreakpoint)
         {
             _layoutBreakpoint=breakpoint;
-            _layoutLibraryDock.CustomMinimumSize=new Vector2(_libraryExpanded?Math.Clamp(width*.38f,320,Math.Max(320,Math.Min(1000,width-740))):breakpoint==0?238:breakpoint==1?260:280,0);
             if(_workspacePreset=="Layout")_layoutInspectorDock.CustomMinimumSize=new Vector2(breakpoint==0?270:286,0);
         }
         if(_workspacePreset=="Animate")
@@ -261,7 +260,19 @@ public partial class GoPrevisApp
             _layoutLibraryDock.Visible=true;
             _layoutTimelinePane.CustomMinimumSize=new Vector2(0,Math.Clamp(height*.30f,250,430));
         }
-        FitCompactPreview();UpdateViewportToolbarCompact(width);UpdateCompactChrome();
+        FitCompactPreview();UpdateViewportToolbarCompact(width);UpdateCompactChrome();FitLibraryDock();
+    }
+    /// <summary>Sizes the Library dock. Expanded, it takes the width the 3D view and the inspector can spare, so the row never grows wider than the window.</summary>
+    void FitLibraryDock()
+    {
+        if(_layoutRoot==null)return;float width=GetViewportRect().Size.X,compact=width<1450?238:width<2150?260:280,wanted=compact;
+        if(_libraryExpanded)
+        {
+            // The rest of the row is measured: the inspector and the viewport toolbar change their minimum width with the workspace and the selection.
+            float others=_layoutLibrarySplit.GetParent<Control>().GetCombinedMinimumSize().X-(_layoutLibraryDock.Visible?_layoutLibraryDock.GetCombinedMinimumSize().X:0);
+            wanted=Math.Clamp(width*.38f,compact,Math.Max(compact,Math.Min(1000,width-others)));
+        }
+        if(_layoutLibraryDock.CustomMinimumSize.X!=wanted)_layoutLibraryDock.CustomMinimumSize=new Vector2(wanted,0);
     }
     void FitCompactPreview(){if(_previewAspect==null||_previewAspect.Size.X<1)return;float height=Math.Min(280,Mathf.Round(_previewAspect.Size.X/ProjectAspect));if(Math.Abs(_previewAspect.CustomMinimumSize.Y-height)>.5f)_previewAspect.CustomMinimumSize=new Vector2(0,height);_previewAspect.Ratio=ProjectAspect;}
     void UpdateCompactChrome(){if(_finishPathButton!=null)_finishPathButton.Visible=_drawingPath;}
