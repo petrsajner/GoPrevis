@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 using System.IO;
 
 namespace GoPrevis;
@@ -7,18 +8,44 @@ namespace GoPrevis;
 public partial class GoPrevisApp
 {
     RecoveryService? _recovery;
+    string _recoveryFolder = "";
+    // Snapshots of editors that are no longer running, claimed at start and offered one at a time.
+    readonly List<AbandonedRecovery> _abandonedRecoveries = new();
+    AbandonedRecovery? _offeredRecovery;
+    ConfirmationDialog? _recoveryDialog;
     MenuButton? _viewportViewMenu;
     string _editorViewPreset = "Perspective";
 
     void InitializeRecovery()
     {
         if (DiagnosticRun) return;
-        _recovery = new RecoveryService(ProjectSettings.GlobalizePath("user://recovery"));
+        UseRecoveryFolder(ProjectSettings.GlobalizePath("user://recovery"));
+    }
+
+    /// <summary>Every editor of this user shares the folder. This editor keeps its snapshot in a folder of its own below it.</summary>
+    void UseRecoveryFolder(string folder)
+    {
+        ReleaseRecovery();
+        _recoveryFolder = folder;
+        _recovery = RecoveryService.ForRunningEditor(folder);
+    }
+
+    /// <summary>The editor stops. A snapshot it did not clear, and those it claimed without an answer, stay for the next editor that starts.</summary>
+    void ReleaseRecovery()
+    {
+        if (_recoveryDialog != null && IsInstanceValid(_recoveryDialog)) _recoveryDialog.QueueFree();
+        _recoveryDialog = null;
+        _offeredRecovery?.Dispose();
+        _offeredRecovery = null;
+        foreach (var abandoned in _abandonedRecoveries) abandoned.Dispose();
+        _abandonedRecoveries.Clear();
+        _recovery?.Dispose();
+        _recovery = null;
     }
 
     void PollAutoSave(double delta)
     {
-        if (DiagnosticRun || _recovery == null || IsBusy || _playing || _dirtyTrackingSuspended > 0) return;
+        if (_recovery == null || IsBusy || _playing || _dirtyTrackingSuspended > 0) return;
         if (!_recovery.Tick(delta, _projectDirty, _documentStore.Revision)) return;
         try
         {
@@ -32,40 +59,67 @@ public partial class GoPrevisApp
 
     void ClearRecoverySnapshot() => _recovery?.ClearRecovery();
 
+    /// <summary>Offers what editors that are no longer running left behind. The snapshot of an editor that still runs is not touched.</summary>
     void OfferCrashRecoveryIfPresent()
     {
-        if (DiagnosticRun || _recovery == null || !_recovery.HasRecovery) return;
-        var loaded = _recovery.LoadRecovery();
-        if (loaded == null) { _recovery.ClearRecovery(); return; }
-        var (document, metadata) = loaded.Value;
-        var dialog = new ConfirmationDialog
+        if (_recovery == null) return;
+        _abandonedRecoveries.AddRange(RecoveryService.ClaimAbandoned(_recoveryFolder));
+        OfferNextAbandonedRecovery();
+    }
+
+    void OfferNextAbandonedRecovery()
+    {
+        if (_abandonedRecoveries.Count == 0) return;
+        var abandoned = _offeredRecovery = _abandonedRecoveries[0];
+        _abandonedRecoveries.RemoveAt(0);
+        var metadata = abandoned.Metadata;
+        int others = _abandonedRecoveries.Count;
+        var dialog = _recoveryDialog = new ConfirmationDialog
         {
             Title = "Recover unsaved work",
             Exclusive = true,
             Transient = true,
             WrapControls = false,
-            DialogText = $"GoPrevis found an unsaved recovery snapshot from {metadata.SavedUtc.ToLocalTime():g}"
-                + (string.IsNullOrEmpty(metadata.OriginalProjectPath) ? " (Untitled)." : $" ({Path.GetFileName(metadata.OriginalProjectPath)}).")
-                + "\n\nWould you like to recover it?"
+            // The project name has a line of its own: behind the date it did not fit into the dialog.
+            DialogText = "GoPrevis found an unsaved recovery snapshot:\n"
+                + (string.IsNullOrEmpty(metadata.OriginalProjectPath) ? "Untitled" : Path.GetFileName(metadata.OriginalProjectPath))
+                + $", saved {metadata.SavedUtc.ToLocalTime():g}\n\nWould you like to recover it?"
+                + (others == 0 ? "" : others == 1
+                    ? "\n\nOne more snapshot was found. Discard shows it next.\nAfter Recover, it is offered the next time GoPrevis starts."
+                    : $"\n\n{others} more snapshots were found. Discard shows the next one.\nAfter Recover, they are offered the next time GoPrevis starts.")
         };
         dialog.GetOkButton().Text = "Recover";
         dialog.GetCancelButton().Text = "Discard";
         dialog.Confirmed += () =>
         {
+            _recoveryDialog = null; _offeredRecovery = null; dialog.QueueFree();
+            // Only one scene can be recovered into this editor. The other snapshots go back for the next editor that starts.
+            foreach (var other in _abandonedRecoveries) other.Dispose();
+            _abandonedRecoveries.Clear();
             try
             {
                 string baseDir = string.IsNullOrEmpty(metadata.OriginalProjectPath) ? "" : Path.GetDirectoryName(Path.GetFullPath(metadata.OriginalProjectPath)) ?? "";
-                Restore(document, baseDir);
+                Restore(abandoned.Document, baseDir);
                 _projectPath = metadata.OriginalProjectPath;
                 SetProjectDirty(true);
+                abandoned.Discard();
                 Status("Recovered unsaved work from auto-save snapshot. Save project to keep your changes.");
             }
-            catch (Exception ex) { Error("Could not recover snapshot: " + ex.Message); }
-            finally { _recovery.ClearRecovery(); dialog.QueueFree(); }
+            catch (Exception ex)
+            {
+                abandoned.Dispose();
+                Error("Could not recover the snapshot. It was kept and is offered again the next time GoPrevis starts. " + ex.Message);
+            }
         };
-        dialog.Canceled += () => { _recovery.ClearRecovery(); dialog.QueueFree(); };
+        dialog.Canceled += () =>
+        {
+            // Hidden at once: the next dialog is exclusive too.
+            _recoveryDialog = null; _offeredRecovery = null; dialog.Hide(); dialog.QueueFree();
+            abandoned.Discard();
+            OfferNextAbandonedRecovery();
+        };
         AddChild(dialog);
-        dialog.PopupCentered(new Vector2I(490, 175));
+        dialog.PopupCentered(new Vector2I(490, others == 0 ? 175 : 245));
     }
 
     internal string EditorViewPreset => _editorViewPreset;

@@ -36,6 +36,7 @@ internal static class Program
         Run("TimelineNavigationAndSetup", TestTimelineNavigationAndSetup);
         Run("WorkAreaAndPng16AndMasks", TestWorkAreaAndPng16AndMasks);
         Run("ParentingAndRecovery", TestParentingAndRecovery);
+        Run("RecoveryWithSeveralEditors", TestRecoveryWithSeveralEditors);
         Run("AI model settings", TestDirectorModelSettings);
         await RunAsync("AiDirectorClient", TestAiDirectorClientAsync);
         await RunAsync("DirectorModelCatalog", () => DirectorModelCatalogChecks.Run(Check));
@@ -400,6 +401,87 @@ internal static class Program
             Check(!rec.HasRecovery, "ClearRecovery deletes recovery files");
         }
         finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+    }
+
+    static void TestRecoveryWithSeveralEditors()
+    {
+        string shared = Path.Combine(Path.GetTempPath(), "goprevis-rec-shared-" + Guid.NewGuid().ToString("N")[..8]);
+        static ProjectData Scene(int duration) => new() { Duration = duration, Fps = 24 };
+        static int Held(RecoveryService editor) => (int)Math.Round((double)(editor.LoadRecovery()?.Document.Duration ?? 0));
+        static int[] Offered(List<AbandonedRecovery> claimed) => claimed.Select(c => (int)Math.Round((double)c.Document.Duration)).ToArray();
+        // Released in the end even after a failed check, so the folder can be deleted and the failure stays readable.
+        var open = new List<IDisposable>();
+        RecoveryService Editor(string? folder = null) { var editor = folder == null ? RecoveryService.ForRunningEditor(shared) : new RecoveryService(folder); open.Add(editor); return editor; }
+        List<AbandonedRecovery> Claim() { var claimed = RecoveryService.ClaimAbandoned(shared); open.AddRange(claimed); return claimed; }
+        try
+        {
+            // Two editors that run side by side.
+            var first = Editor();
+            var second = Editor();
+            first.SaveRecovery(Scene(11), "C:/shots/first.goprevis", 1);
+            Check(first.HasRecovery && !second.HasRecovery, "a second running editor does not take the first editor's snapshot for its own");
+            Check(Claim().Count == 0 && Held(first) == 11, "a starting editor is not offered the snapshot of an editor that is still running");
+            second.ClearRecovery();
+            second.Dispose();
+            Check(Held(first) == 11, "an editor that saves or closes clean leaves the snapshot of the other editor alone");
+            second = Editor();
+            second.SaveRecovery(Scene(22), "", 4);
+            Check(Held(first) == 11 && Held(second) == 22, "two editors with unsaved work keep separate snapshots");
+            first.ClearRecovery();
+            Check(!first.HasRecovery && Held(second) == 22, "clearing removes only the editor's own snapshot");
+
+            // The first editor stops without clearing its snapshot: a crash, or an exit with unsaved changes.
+            first.SaveRecovery(Scene(13), "C:/shots/first.goprevis", 2);
+            first.Dispose();
+            var claimed = Claim();
+            Check(Offered(claimed).SequenceEqual(new[] { 13 }) && claimed[0].Metadata.OriginalProjectPath == "C:/shots/first.goprevis" && claimed[0].Metadata.DocumentRevision == 2,
+                "the snapshot of an editor that stopped is offered to the next editor that starts");
+            Check(Claim().Count == 0, "a snapshot that one starting editor offers is not offered by another one at the same time");
+            claimed[0].Dispose();
+            claimed = Claim();
+            Check(Offered(claimed).SequenceEqual(new[] { 13 }), "a snapshot that was not answered is offered again at the next start");
+            claimed[0].Discard();
+            Check(Claim().Count == 0 && Directory.GetDirectories(shared).Length == 1 && Held(second) == 22, "discarding an abandoned snapshot removes it and nothing else");
+
+            // Several editors stopped. One of them was GoPrevis 0.31.5 or older, which wrote into the shared folder itself.
+            second.Dispose();
+            Thread.Sleep(30);
+            var third = Editor();
+            third.SaveRecovery(Scene(33), "C:/shots/third.goprevis", 9);
+            third.Dispose();
+            Thread.Sleep(30);
+            var old = Editor(shared);
+            old.SaveRecovery(Scene(44), "C:/shots/old.goprevis", 3);
+            old.Dispose();
+            File.Delete(Path.Combine(shared, "editor.lock"));
+            var running = Editor();
+            running.SaveRecovery(Scene(55), "", 1);
+            claimed = Claim();
+            Check(Offered(claimed).SequenceEqual(new[] { 44, 33, 22 }), "every abandoned snapshot is offered, the newest first, including one in the layout of 0.31.5");
+            foreach (var abandoned in claimed) abandoned.Discard();
+            Check(!File.Exists(Path.Combine(shared, "autosave.goprevis")) && Directory.GetDirectories(shared).Length == 1 && Held(running) == 55, "discarding them all leaves only the running editor's snapshot");
+
+            // Folders that hold nothing to offer.
+            string leftover = Path.Combine(shared, "editor-1-leftover"), unreadable = Path.Combine(shared, "editor-2-unreadable"), partial = Path.Combine(shared, "editor-3-partial");
+            foreach (string folder in new[] { leftover, unreadable, partial }) Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(leftover, "editor.lock"), "");
+            File.WriteAllText(Path.Combine(unreadable, "autosave.goprevis"), "{ not a project");
+            File.WriteAllText(Path.Combine(unreadable, "recovery-meta.json"), "{}");
+            File.WriteAllText(Path.Combine(partial, "autosave.goprevis"), JsonSerializer.Serialize(Scene(66)));
+            Check(Claim().Count == 0 && !Directory.Exists(leftover) && !Directory.Exists(unreadable),
+                "the empty folder of a stopped editor and an unreadable snapshot are removed without an offer");
+            Check(File.Exists(Path.Combine(partial, "autosave.goprevis")) && Held(running) == 55, "a snapshot without its description is neither offered nor deleted");
+            Directory.Delete(partial, true);
+            string kept = Path.Combine(shared, "my copies");
+            Directory.CreateDirectory(kept);
+            File.Copy(running.SnapshotPath, Path.Combine(kept, "autosave.goprevis"));
+            File.Copy(running.MetadataPath, Path.Combine(kept, "recovery-meta.json"));
+            Check(Claim().Count == 0 && Directory.GetFiles(kept).Length == 2, "a folder that no editor made is neither offered nor changed");
+            Directory.Delete(kept, true);
+            running.ClearRecovery();
+            Check(!Directory.EnumerateFileSystemEntries(shared).Any(), "an editor that clears its snapshot leaves nothing behind");
+        }
+        finally { foreach (var item in open) item.Dispose(); if (Directory.Exists(shared)) Directory.Delete(shared, true); }
     }
 
     static void TestDirectorModelSettings()

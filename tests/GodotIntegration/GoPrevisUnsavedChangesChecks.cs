@@ -78,9 +78,43 @@ public partial class GoPrevisApp
             Check(_unsavedDialog!.Visible&&!_aiDialog!.Visible,"the save prompt can open even when AI Director was an exclusive child window");Cancel();await Settle();
             LoadProjectFromPath(first);Select(_entries[0]);await Settle();_name.GrabFocus();_name.Text="Pending inspector rename";RequestProjectTransition(()=>transitions++,"closing GoPrevis");await Settle();
             Check(_unsavedDialog!.Visible&&_projectDirty&&_entries[0].Data.Name=="Pending inspector rename","a pending inspector name is committed before checking whether it needs saving");Cancel();
+            // Crash recovery beside another editor. A diagnostic run has recovery switched off, so these checks point it at a folder of their own.
+            string recoveryFolder=Path.Combine(folder,"recovery");void Recover()=>_recoveryDialog!.GetOkButton().EmitSignal(BaseButton.SignalName.Pressed);void DiscardSnapshot()=>_recoveryDialog!.GetCancelButton().EmitSignal(BaseButton.SignalName.Pressed);
+            bool RecoveryFolderEmpty()=>!Directory.Exists(recoveryFolder)||!Directory.EnumerateFileSystemEntries(recoveryFolder).Any();
+            LoadProjectFromPath(first);UseRecoveryFolder(recoveryFolder);_recovery!.IntervalSeconds=1;
+            var otherEditor=RecoveryService.ForRunningEditor(recoveryFolder);var otherScene=Snapshot();otherScene.Duration=_duration+3;otherEditor.SaveRecovery(otherScene,second,7);
+            OfferCrashRecoveryIfPresent();await Settle();
+            Check(_recoveryDialog==null&&otherEditor.HasRecovery,"a starting editor does not offer the recovery snapshot of an editor that is still running");
+            Edit();PollAutoSave(2);
+            Check(_recovery.HasRecovery&&_recovery.SnapshotPath!=otherEditor.SnapshotPath&&otherEditor.LoadRecovery()!.Value.Document.Duration==otherScene.Duration&&_recovery.LoadRecovery()!.Value.Document.Duration==_duration,"two running editors with unsaved work keep separate recovery snapshots");
+            SaveProject();Check(!_recovery.HasRecovery&&otherEditor.HasRecovery,"saving clears this editor's recovery snapshot and leaves the other editor's alone");
+            // The two calls _ExitTree makes when a clean editor closes.
+            ClearRecoverySnapshot();ReleaseRecovery();Check(otherEditor.HasRecovery,"closing a clean editor leaves the other editor's recovery snapshot alone");
+            // The other editor stops without clearing its snapshot, as it does in a crash, and this one starts again.
+            otherEditor.Dispose();UseRecoveryFolder(recoveryFolder);OfferCrashRecoveryIfPresent();await Settle();
+            Check(_recoveryDialog?.Visible==true&&_recoveryDialog.DialogText.Contains("Other shot.goprevis",StringComparison.Ordinal)&&!_recoveryDialog.DialogText.Contains("more snapshot",StringComparison.Ordinal)&&_recoveryDialog.GetOkButton().Text=="Recover"&&_recoveryDialog.GetCancelButton().Text=="Discard","the snapshot of an editor that stopped is offered at the next start");
+            await Screenshot("recovery-dialog.png");Recover();await Settle();
+            Check(_recoveryDialog==null&&_duration==otherScene.Duration&&_projectDirty&&Path.GetFullPath(_projectPath)==second&&RecoveryFolderEmpty(),"Recover loads the abandoned snapshot as unsaved work and removes it from disk");
+            // Three editors stopped. The oldest wrote into the shared folder itself, as GoPrevis 0.31.5 and older did.
+            LoadProjectFromPath(first);var stopped=new RecoveryService(recoveryFolder);stopped.SaveRecovery(Snapshot(),"",1);stopped.Dispose();File.Delete(Path.Combine(recoveryFolder,"editor.lock"));
+            foreach(string path in new[]{first,second}){System.Threading.Thread.Sleep(30);stopped=RecoveryService.ForRunningEditor(recoveryFolder);stopped.SaveRecovery(Snapshot(),path,2);stopped.Dispose();}
+            OfferCrashRecoveryIfPresent();await Settle();
+            Check(_recoveryDialog?.Visible==true&&_recoveryDialog.DialogText.Contains("Other shot.goprevis",StringComparison.Ordinal)&&_recoveryDialog.DialogText.Contains("2 more snapshots were found",StringComparison.Ordinal),"several abandoned snapshots are offered newest first and the dialog says how many wait");
+            await Screenshot("recovery-dialog-several.png");DiscardSnapshot();await Settle();
+            Check(_recoveryDialog?.Visible==true&&_recoveryDialog.DialogText.Contains("Unsaved shot.goprevis",StringComparison.Ordinal)&&_recoveryDialog.DialogText.Contains("One more snapshot was found",StringComparison.Ordinal)&&!_projectDirty,"Discard removes that snapshot and shows the next one");
+            Recover();await Settle();
+            Check(_recoveryDialog==null&&Path.GetFullPath(_projectPath)==first&&File.Exists(Path.Combine(recoveryFolder,"autosave.goprevis"))&&Directory.GetDirectories(recoveryFolder).Length==0,"Recover keeps the snapshots that were not shown yet, here the one in the 0.31.5 layout");
+            ReleaseRecovery();UseRecoveryFolder(recoveryFolder);OfferCrashRecoveryIfPresent();await Settle();
+            Check(_recoveryDialog?.Visible==true&&_recoveryDialog.DialogText.Contains("Untitled",StringComparison.Ordinal)&&!_recoveryDialog.DialogText.Contains("more snapshot",StringComparison.Ordinal),"a snapshot that was kept is offered at the next start");
+            DiscardSnapshot();await Settle();Check(_recoveryDialog==null&&RecoveryFolderEmpty(),"answering every offer leaves the recovery folder empty");
+            // An editor started by opening a project file, as a double-click in Explorer does, loads that project before it offers.
+            stopped=RecoveryService.ForRunningEditor(recoveryFolder);stopped.SaveRecovery(Snapshot(),second,3);stopped.Dispose();
+            ReleaseRecovery();UseRecoveryFolder(recoveryFolder);LoadProjectFromPath(first);OfferCrashRecoveryIfPresent();await Settle();
+            Check(_recoveryDialog?.Visible==true&&_recoveryDialog.DialogText.Contains("Other shot.goprevis",StringComparison.Ordinal),"an editor that starts by opening a project still offers the snapshot a stopped editor left");
+            DiscardSnapshot();await Settle();ReleaseRecovery();
             LoadProjectFromPath(first);Edit();await Screenshot("dirty-project-header.png");passed=true;GD.Print("UNSAVED_CHANGES_OK checks="+checks+" output="+folder);
         }
         catch(Exception error){failure=error.ToString();throw;}
-        finally{CancelProjectTransition();_fileDialog.Hide();File.WriteAllText(Path.Combine(folder,"report.json"),JsonSerializer.Serialize(new{status=passed?"passed":"failed",checks,failure,observations},_json));}
+        finally{ReleaseRecovery();CancelProjectTransition();_fileDialog.Hide();File.WriteAllText(Path.Combine(folder,"report.json"),JsonSerializer.Serialize(new{status=passed?"passed":"failed",checks,failure,observations},_json));}
     }
 }
