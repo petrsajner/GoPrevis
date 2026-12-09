@@ -57,6 +57,7 @@ public partial class GoPrevisApp
         else if (args.Contains("--animal-pose-test")) _ = RunAnimalPoseChecksAndQuit();
         else if (args.Contains("--scene-settings-test")) _ = RunSceneSettingsChecksAndQuit();
         else if (args.Contains("--shot-export-test")) _ = RunShotExportChecksAndQuit();
+        else if (args.Contains("--batch-render-test")) _ = RunBatchRenderAndQuit();
         else if (args.Contains("--correction-test")) _ = RunPoseCorrectionChecksAndQuit();
         else if (args.Contains("--interaction-test")) _ = RunInteractionChecksAndQuit();
         else if (args.Contains("--manual-pose-test")) _ = RunManualPoseChecksAndQuit();
