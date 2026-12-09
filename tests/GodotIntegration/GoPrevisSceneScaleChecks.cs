@@ -116,6 +116,10 @@ public partial class GoPrevisApp
         var travel = _cameras.Single(c => c.Id == "mcp-cam").Movement;
         Check(_entries.Single(e => e.Data.Id == "mcp-box-0").Data.Path.Points.Count == 300, "an object path keeps 300 points");
         Check(travel.Mode == "Path" && travel.Path.Points.Count == 300 && travel.AimPathEnabled && travel.AimPath.Points.Count == 300, "a camera path and its aim path keep 300 points each");
+        var travelCamera = _cameras.Single(c => c.Id == "mcp-cam");
+        double travelTime = travel.Start + travel.Duration * .5;
+        var travelAim = (CameraAimCenter(travelCamera, travelTime) - CameraBasePosition(travelCamera, travelTime)).Normalized();
+        Check((CameraBaseRotation(travelCamera, travelTime) * Vector3.Forward).Dot(travelAim) > .9999f, "a camera path looks at its aim path");
         Check(_entries.Any(e => e.Data.Id == "mcp-mesh" && e.Data.Kind == "imported") && vertices.Count == 5041 && triangles.Count == 29400, "a mesh of 5,041 vertices and 9,800 triangles is built");
         Check(_entries.Any(e => e.Data.Id == "mcp-profile" && e.Data.Kind == "imported"), "a 200 point outline is extruded");
         Check(_entries.Single(e => e.Data.Id == "mcp-named").Data.Name == longName, "a 200 character object name is kept");

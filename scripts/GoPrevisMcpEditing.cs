@@ -188,7 +188,8 @@ public partial class GoPrevisApp
                     move.Start=move.Path[0].Time;move.Duration=move.Path[^1].Time-move.Start;
                     move.TargetId=op["targetId"]?.GetValue<string>()??"";
                     move.AimAtTarget=move.TargetId!="";
-                    if(op.ContainsKey("aimPoints"))move.AimPath=McpPoints(op,"aimPoints");
+                    // An aim path owns the camera rotation, as the Animated aim path switch does in the inspector.
+                    if(op.ContainsKey("aimPoints")){move.AimPath=McpPoints(op,"aimPoints");move.AimAtTarget=true;}
                     move.PathTiming=move.AimPathTiming=op["timing"]?.GetValue<string>()??"Smooth authored";
                 }
                 else
