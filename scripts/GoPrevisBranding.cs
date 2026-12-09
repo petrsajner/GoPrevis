@@ -4,6 +4,6 @@ namespace GoPrevis;
 
 public partial class GoPrevisApp
 {
-    static string AppVersion=>ProjectSettings.GetSetting("application/config/version","0.31.6").AsString();
+    static string AppVersion=>ProjectSettings.GetSetting("application/config/version","0.31.7").AsString();
     const string AppCopyright="© Petr Sajner 2026";
 }

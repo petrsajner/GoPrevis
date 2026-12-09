@@ -85,7 +85,7 @@ Inspect the start, turn and end from an oblique camera. Check that the face and 
 
 ## Move a camera
 
-For a continuous orbit, use the built-in orbit controller and a subject ID. A camera's travel path and its aim may also be authored independently through `camera_path` with timed `points` and optional `aimPoints`. Use `camera_follow` for a live Follow / Look at relationship. The subject's route can then change while the camera still tracks it.
+For a continuous orbit, use the built-in orbit controller and a subject ID. A camera's travel path and its aim may also be authored independently through `camera_path` with timed `points` and optional `aimPoints`. With `aimPoints` the camera looks along that aim path for the whole move; a `targetId` is not needed. Use `camera_follow` for a live Follow / Look at relationship. The subject's route can then change while the camera still tracks it.
 
 ```json
 {
