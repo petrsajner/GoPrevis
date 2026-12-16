@@ -2,6 +2,7 @@ using Godot;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Security.Cryptography;
 
 namespace GoPrevis;
 
@@ -27,10 +28,10 @@ public static class AssetRuntimeCache
 
     sealed class CachedModel
     {
-        public required FileStamp Stamp;
+        public required string Key;
         public required PackedScene Scene;
         public required Shape3D?[] TrimeshShapes;
-        public LinkedListNode<FileStamp>? LruNode;
+        public LinkedListNode<string>? LruNode;
     }
 
     static readonly object Sync = new();
@@ -38,8 +39,9 @@ public static class AssetRuntimeCache
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
     static readonly Dictionary<FileStamp, CachedBvh> BvhCache = new(new FileStampComparer());
     static readonly LinkedList<FileStamp> BvhLru = new();
-    static readonly Dictionary<FileStamp, CachedModel> ModelCache = new(new FileStampComparer());
-    static readonly LinkedList<FileStamp> ModelLru = new();
+    static readonly Dictionary<FileStamp, string> ModelStampToKey = new(new FileStampComparer());
+    static readonly Dictionary<string, CachedModel> ModelCache = new(StringComparer.Ordinal);
+    static readonly LinkedList<string> ModelLru = new();
 
     sealed class FileStampComparer : IEqualityComparer<FileStamp>
     {
@@ -98,6 +100,19 @@ public static class AssetRuntimeCache
         }
     }
 
+    static string ComputeModelCacheKey(string fullPath, FileStamp stamp)
+    {
+        // Self-contained binary .glb files are uniquely determined by their byte content:
+        // deduplicating by SHA-256 lets identical copies in different folders (e.g. after Save As
+        // or relocating a project) reuse the exact same PackedScene and GPU RIDs (GP-007).
+        if (Path.GetExtension(fullPath).Equals(".glb", StringComparison.OrdinalIgnoreCase) && stamp.Length <= 256L * 1024 * 1024)
+        {
+            using var stream = File.OpenRead(fullPath);
+            return "glb:" + Convert.ToHexStringLower(SHA256.HashData(stream));
+        }
+        return $"path:{stamp.FullPath}|{stamp.Length}|{stamp.LastWriteUtcTicks}";
+    }
+
     /// <summary>
     /// Instantiates a fresh scene tree from a cached immutable PackedScene template and attaches
     /// cached immutable trimesh collision shapes to its meshes.
@@ -111,10 +126,24 @@ public static class AssetRuntimeCache
 
         var stamp = new FileStamp(fullPath, info.Length, info.LastWriteTimeUtc.Ticks);
         CachedModel? cached = null;
+        string? cacheKey = null;
         lock (Sync)
         {
-            if (ModelCache.TryGetValue(stamp, out cached))
+            if (ModelStampToKey.TryGetValue(stamp, out cacheKey) && ModelCache.TryGetValue(cacheKey, out cached))
                 Touch(ModelLru, cached.LruNode!);
+        }
+
+        if (cached == null)
+        {
+            cacheKey ??= ComputeModelCacheKey(fullPath, stamp);
+            lock (Sync)
+            {
+                if (ModelCache.TryGetValue(cacheKey, out cached))
+                {
+                    ModelStampToKey[stamp] = cacheKey;
+                    Touch(ModelLru, cached.LruNode!);
+                }
+            }
         }
 
         if (cached == null)
@@ -141,9 +170,10 @@ public static class AssetRuntimeCache
 
             lock (Sync)
             {
-                if (ModelCache.TryGetValue(stamp, out var existing))
+                if (ModelCache.TryGetValue(cacheKey!, out var existing))
                 {
                     packed.Dispose();
+                    ModelStampToKey[stamp] = cacheKey!;
                     Touch(ModelLru, existing.LruNode!);
                     cached = existing;
                 }
@@ -156,9 +186,10 @@ public static class AssetRuntimeCache
                             evicted.Scene.Dispose();
                         ModelLru.RemoveLast();
                     }
-                    var node = ModelLru.AddFirst(stamp);
-                    cached = new CachedModel { Stamp = stamp, Scene = packed, TrimeshShapes = shapes, LruNode = node };
-                    ModelCache[stamp] = cached;
+                    var node = ModelLru.AddFirst(cacheKey!);
+                    cached = new CachedModel { Key = cacheKey!, Scene = packed, TrimeshShapes = shapes, LruNode = node };
+                    ModelCache[cacheKey!] = cached;
+                    ModelStampToKey[stamp] = cacheKey!;
                 }
             }
         }
@@ -302,7 +333,7 @@ public static class AssetRuntimeCache
         return list;
     }
 
-    static void Touch(LinkedList<FileStamp> lru, LinkedListNode<FileStamp> node)
+    static void Touch<T>(LinkedList<T> lru, LinkedListNode<T> node)
     {
         if (lru.First != node)
         {
@@ -327,6 +358,7 @@ public static class AssetRuntimeCache
             foreach (var entry in ModelCache.Values)
                 entry.Scene.Dispose();
             ModelCache.Clear();
+            ModelStampToKey.Clear();
             ModelLru.Clear();
         }
     }

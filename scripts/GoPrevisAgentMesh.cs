@@ -82,4 +82,100 @@ public partial class GoPrevisApp
         if (axes.Y >= axes.Z) return new Vector2(point.X, -Math.Sign(normal.Y) * point.Z);
         return new Vector2(Math.Sign(normal.Z) * point.X, point.Y);
     }
+
+    /// <summary>GP-005: Builds a self-contained textured image plane GLB with exact metre dimensions, UV rect and lighting mode.</summary>
+    ObjectData AgentBuildImagePlane(
+        string id,
+        string name,
+        string imagePath,
+        float width,
+        float height,
+        bool unshaded,
+        bool doubleSided,
+        string alphaMode,
+        float[]? uvRect,
+        float roughness,
+        float metallic)
+    {
+        if (!float.IsFinite(width) || !float.IsFinite(height) || width < 0.001f || height < 0.001f || width > 10000f || height > 10000f)
+            throw new ArgumentException("Image plane width and height must be between 0.001 and 10,000 metres.");
+        if (!float.IsFinite(roughness) || roughness < 0 || roughness > 1 || !float.IsFinite(metallic) || metallic < 0 || metallic > 1)
+            throw new ArgumentException("roughness and metallic must be between 0 and 1.");
+
+        float u0 = 0f, v0 = 0f, u1 = 1f, v1 = 1f;
+        if (uvRect is { Length: > 0 })
+        {
+            if (uvRect.Length != 4 || uvRect.Any(x => !float.IsFinite(x) || Math.Abs(x) > 10000f))
+                throw new ArgumentException("uvRect must be [u0, v0, u1, v1] of finite UV coordinates.");
+            u0 = uvRect[0]; v0 = uvRect[1]; u1 = uvRect[2]; v1 = uvRect[3];
+        }
+
+        using var img = Image.LoadFromFile(imagePath);
+        if (img == null || img.IsEmpty())
+            throw new InvalidOperationException("Could not decode image file: " + System.IO.Path.GetFileName(imagePath));
+        var tex = ImageTexture.CreateFromImage(img);
+
+        string mode = string.IsNullOrWhiteSpace(alphaMode) ? "opaque" : alphaMode.Trim().ToLowerInvariant();
+        if (mode is not ("opaque" or "alpha" or "scissor"))
+            throw new ArgumentException("alphaMode must be 'opaque', 'alpha', or 'scissor'.");
+
+        var mat = new StandardMaterial3D
+        {
+            ResourceName = "Image plane",
+            AlbedoTexture = tex,
+            AlbedoColor = Colors.White,
+            Roughness = roughness,
+            Metallic = metallic,
+            ShadingMode = unshaded ? BaseMaterial3D.ShadingModeEnum.Unshaded : BaseMaterial3D.ShadingModeEnum.PerPixel,
+            CullMode = doubleSided ? BaseMaterial3D.CullModeEnum.Disabled : BaseMaterial3D.CullModeEnum.Back,
+            Transparency = mode switch
+            {
+                "alpha" => BaseMaterial3D.TransparencyEnum.Alpha,
+                "scissor" => BaseMaterial3D.TransparencyEnum.AlphaScissor,
+                _ => BaseMaterial3D.TransparencyEnum.Disabled
+            }
+        };
+
+        float hw = width * 0.5f, hh = height * 0.5f;
+        var tl = new Vector3(-hw, hh, 0);
+        var tr = new Vector3(hw, hh, 0);
+        var br = new Vector3(hw, -hh, 0);
+        var bl = new Vector3(-hw, -hh, 0);
+        var uvTl = new Vector2(u0, v0);
+        var uvTr = new Vector2(u1, v0);
+        var uvBr = new Vector2(u1, v1);
+        var uvBl = new Vector2(u0, v1);
+
+        using var surface = new SurfaceTool();
+        surface.Begin(Mesh.PrimitiveType.Triangles);
+        surface.SetMaterial(mat);
+        void Emit(Vector3 p, Vector2 uv)
+        {
+            surface.SetNormal(Vector3.Back);
+            surface.SetUV(uv);
+            surface.AddVertex(p);
+        }
+        // Clockwise when viewed from +Z => Godot front face pointing +Z.
+        Emit(tl, uvTl); Emit(tr, uvTr); Emit(br, uvBr);
+        Emit(tl, uvTl); Emit(br, uvBr); Emit(bl, uvBl);
+        surface.Index();
+        surface.GenerateTangents();
+
+        var root = new Node3D { Name = "ImagePlane" };
+        try
+        {
+            var part = new MeshInstance3D { Name = "Surface", Mesh = surface.Commit() };
+            root.AddChild(part);
+            part.Owner = root;
+            return new ObjectData
+            {
+                Id = id,
+                Name = string.IsNullOrWhiteSpace(name) ? id : name,
+                Kind = "imported",
+                ModelPath = AgentStoreGeometry(root),
+                ModelAnimation = ""
+            };
+        }
+        finally { root.Free(); }
+    }
 }

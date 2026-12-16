@@ -760,13 +760,19 @@ public partial class GoPrevisApp : Control
     static float[] Array3(Vector3 v) => new[] { v.X, v.Y, v.Z };
     static Vector3 Vector(float[] v, Vector3 fallback = default) => v.Length == 3 && v.All(float.IsFinite) ? new Vector3(v[0], v[1], v[2]) : fallback;
     ObjectData SnapshotObject(Entry e) {var d=JsonSerializer.Deserialize<ObjectData>(JsonSerializer.Serialize(e.Data))!;d.ModelAnimation=e.Animation;return d;}
-    ProjectData Snapshot() => new() { Fps = _fps, Duration = _duration, Objects = _entries.Select(SnapshotObject).ToList(), CameraKeys = _shot.Keys.Select(k => new CameraData { Time = k.TimeSeconds, Position = Array3(k.Position), Quaternion = new[] { k.Rotation.X, k.Rotation.Y, k.Rotation.Z, k.Rotation.W }, FocalLength = k.FocalLengthMm }).ToList(), ShotPosition = Array3(_shot.GlobalPosition), ShotRotation = Array3(_shot.GlobalRotationDegrees), FocalLength = _shot.FocalLengthMm,Cameras=_cameras.Select(SnapshotCamera).ToList(),ActiveCameraId=ActiveCameraId,DirectionalLightEnabled=StudioKeyBase,SceneSettings=SnapshotSceneSettings(),Setup=SnapshotProjectSetup(),WorkArea=SnapshotWorkArea(),PropertyAnimation=CloneAnimationState(_sceneAnimation) };
+    ProjectData Snapshot() => new() { Fps = _fps, Duration = _duration, Objects = _entries.Select(SnapshotObject).ToList(), CameraKeys = _shot.Keys.Select(k => new CameraData { Time = k.TimeSeconds, Position = Array3(k.Position), Quaternion = new[] { k.Rotation.X, k.Rotation.Y, k.Rotation.Z, k.Rotation.W }, FocalLength = k.FocalLengthMm }).ToList(), ShotPosition = Array3(_shot.GlobalPosition), ShotRotation = Array3(_shot.GlobalRotationDegrees), FocalLength = _shot.FocalLengthMm,Cameras=_cameras.Select(SnapshotCamera).ToList(),ActiveCameraId=ActiveCameraId,DirectionalLightEnabled=StudioKeyBase,SceneSettings=SnapshotSceneSettings(),Setup=SnapshotProjectSetup(),WorkArea=SnapshotWorkArea(),PropertyAnimation=CloneAnimationState(_sceneAnimation),Provenance=_projectProvenance==null?null:JsonSerializer.Deserialize<ProjectProvenanceData>(JsonSerializer.Serialize(_projectProvenance)) };
     Entry RestoreObject(ObjectData data, string baseDirectory, Entry? retained = null)
     {
         var copy = JsonSerializer.Deserialize<ObjectData>(JsonSerializer.Serialize(data))!;
         if (!string.IsNullOrEmpty(copy.MotionPath) && !Path.IsPathRooted(copy.MotionPath)) copy.MotionPath = Path.GetFullPath(Path.Combine(baseDirectory, copy.MotionPath));
         if (!string.IsNullOrEmpty(copy.ModelPath) && !Path.IsPathRooted(copy.ModelPath)) copy.ModelPath = Path.GetFullPath(Path.Combine(baseDirectory, copy.ModelPath));
         foreach(var clip in copy.MotionClips)if(!string.IsNullOrWhiteSpace(clip.MotionPath)&&!Path.IsPathRooted(clip.MotionPath))clip.MotionPath=Path.GetFullPath(Path.Combine(baseDirectory,clip.MotionPath));
+        if (copy.Appearance?.PartOverrides != null && !string.IsNullOrEmpty(baseDirectory))
+        {
+            foreach (var ov in copy.Appearance.PartOverrides)
+                if (!string.IsNullOrWhiteSpace(ov.AlbedoTexturePath) && !Path.IsPathRooted(ov.AlbedoTexturePath))
+                    ov.AlbedoTexturePath = Path.GetFullPath(Path.Combine(baseDirectory, ov.AlbedoTexturePath));
+        }
         Entry e = retained ?? (copy.Kind == "imported" ? ImportModelData(copy) : AddObject(copy.Kind, Vector(copy.Position), copy.Name,false));
         if (retained != null) _entries.Add(e);
         e.Data = copy;if(e.Node is RiggedActor&&copy.ActorFamily=="")copy.ActorFamily="human"; e.Node.SetMeta("entry_id", copy.Id); e.Node.Position = Vector(copy.Position); e.Node.RotationDegrees = Vector(copy.Rotation); e.Node.Scale = Vector(copy.Scale, Vector3.One);
@@ -798,7 +804,7 @@ public partial class GoPrevisApp : Control
                 retained.Remove(obj.Id);
             }
             ClearCameras();if(data.Cameras.Count>0){foreach(var camera in data.Cameras)CreateCamera(camera.Name,camera,false);SetActiveCamera(data.Cameras.Any(c=>c.Id==data.ActiveCameraId)?data.ActiveCameraId:data.Cameras[0].Id);}else{var legacy=new CameraTrackData{Name="Camera A",Position=data.ShotPosition.Length==3?data.ShotPosition:new float[]{6,3,7},Rotation=data.ShotRotation,FocalLength=data.FocalLength,Keys=data.CameraKeys};CreateCamera("Camera A",legacy,true);}
-            _sceneAnimation=data.PropertyAnimation??new();_studioKeyBase=data.DirectionalLightEnabled;_lighting.DirectionalEnabled=data.DirectionalLightEnabled;ApplySceneSettings(data.SceneSettings??new());
+            _sceneAnimation=data.PropertyAnimation??new();_projectProvenance=data.Provenance==null?null:JsonSerializer.Deserialize<ProjectProvenanceData>(JsonSerializer.Serialize(data.Provenance));_studioKeyBase=data.DirectionalLightEnabled;_lighting.DirectionalEnabled=data.DirectionalLightEnabled;ApplySceneSettings(data.SceneSettings??new());
             var setup=JsonSerializer.Deserialize<ProjectSetupData>(JsonSerializer.Serialize(data.Setup??new()))!;
             RestoreCameraReferences(data,baseDirectory);
             ApplyProjectSetup(setup);ApplyWorkArea(data.WorkArea);
@@ -830,9 +836,10 @@ public partial class GoPrevisApp : Control
         string text=WritePlainProject(path);
         RebindSavedProjectHistory(_projectPath,path);_projectPath = path;MarkProjectClean(text); Status("Saved cameras, motion clips, paths and assets: " + Path.GetFileName(path));
     }
-    string WritePlainProject(string path)
+    string WritePlainProject(string path) => WritePlainProjectDocument(Snapshot(), path);
+    string WritePlainProjectDocument(ProjectData document, string path)
     {
-        var document = Snapshot(); string baseDirectory = Path.GetDirectoryName(Path.GetFullPath(path))!;
+        string baseDirectory = Path.GetDirectoryName(Path.GetFullPath(path))!;
         string assetFolder = Path.GetFileNameWithoutExtension(path) + ".assets"; string assetDirectory = Path.Combine(baseDirectory, assetFolder); Directory.CreateDirectory(assetDirectory);
         var pathComparer=OperatingSystem.IsWindows()?StringComparer.OrdinalIgnoreCase:StringComparer.Ordinal;
         var bundled=new Dictionary<string,string>(pathComparer);
@@ -883,6 +890,17 @@ public partial class GoPrevisApp : Control
             }
             if(item.MotionClips.Count>0)item.MotionPath=null;
             else if(!string.IsNullOrEmpty(item.MotionPath))item.MotionPath=BundleFile(item.MotionPath,item.Id+"_motion"+Path.GetExtension(item.MotionPath));
+            if(item.Appearance?.PartOverrides!=null)
+            {
+                for(int oi=0;oi<item.Appearance.PartOverrides.Count;oi++)
+                {
+                    var ov=item.Appearance.PartOverrides[oi];
+                    if(string.IsNullOrWhiteSpace(ov.AlbedoTexturePath))continue;
+                    string texExt=Path.GetExtension(ov.AlbedoTexturePath);
+                    string keyHash=ProjectDocumentStore.ComputeSha256Hex(item.Id+"|"+ov.PartPath+"|"+(ov.SurfaceIndex?.ToString()??"all")+"|"+ov.AlbedoTexturePath)[..16];
+                    ov.AlbedoTexturePath=BundleFile(ov.AlbedoTexturePath,item.Id+"_part_"+keyHash+texExt);
+                }
+            }
         }
         string temporary = path + ".tmp";string text=JsonSerializer.Serialize(document,_json);
         try

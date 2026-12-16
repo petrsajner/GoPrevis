@@ -10,6 +10,8 @@ public partial class GoPrevisApp
     sealed class ObjectMaterialState
     {
         public MeshInstance3D Mesh=null!;
+        public string PartPath="";
+        public bool OriginalVisible=true;
         public Material? OriginalOverride;
         public Material?[] OriginalSurfaces=Array.Empty<Material?>();
         public readonly List<Material> Tints=new();
@@ -22,6 +24,7 @@ public partial class GoPrevisApp
         public Label3D Label=null!;
         public float[]? AppliedColor;
         public float AppliedOpacity=1;
+        public string AppliedPartOverridesHash="";
     }
     readonly Dictionary<string,ObjectAppearanceState> _objectAppearanceStates=new(StringComparer.Ordinal);
     VBoxContainer _objectAppearancePanel=null!,_objectMaterialControls=null!;
@@ -49,7 +52,7 @@ public partial class GoPrevisApp
         state=new ObjectAppearanceState{Root=entry.Node};
         foreach(var mesh in Descendants(entry.Node).OfType<MeshInstance3D>().Where(m=>m.Mesh!=null))
         {
-            var materials=new ObjectMaterialState{Mesh=mesh,OriginalOverride=mesh.MaterialOverride,OriginalSurfaces=Enumerable.Range(0,mesh.GetSurfaceOverrideMaterialCount()).Select(mesh.GetSurfaceOverrideMaterial).ToArray()};state.Meshes.Add(materials);
+            var materials=new ObjectMaterialState{Mesh=mesh,PartPath=entry.Node.GetPathTo(mesh).ToString(),OriginalVisible=mesh.Visible,OriginalOverride=mesh.MaterialOverride,OriginalSurfaces=Enumerable.Range(0,mesh.GetSurfaceOverrideMaterialCount()).Select(mesh.GetSurfaceOverrideMaterial).ToArray()};state.Meshes.Add(materials);
         }
         state.Label=new Label3D{Name="ObjectLabel",Text=entry.Data.Name,Layers=StudioCameraRig.EditorLayer,FontSize=32,OutlineSize=6,PixelSize=.00045f,FixedSize=true,Billboard=BaseMaterial3D.BillboardModeEnum.Enabled,NoDepthTest=false,Modulate=new Color("eeeaf5"),OutlineModulate=new Color("121216"),TopLevel=true};
         entry.Node.AddChild(state.Label);_objectAppearanceStates[entry.Data.Id]=state;return state;
@@ -60,6 +63,7 @@ public partial class GoPrevisApp
         {
             if(GodotObject.IsInstanceValid(material.Mesh))
             {
+                material.Mesh.Visible=material.OriginalVisible;
                 material.Mesh.MaterialOverride=material.OriginalOverride;
                 for(int i=0;i<material.OriginalSurfaces.Length;i++)material.Mesh.SetSurfaceOverrideMaterial(i,material.OriginalSurfaces[i]);
             }
@@ -74,41 +78,110 @@ public partial class GoPrevisApp
     {
         foreach(var state in _objectAppearanceStates.Values)ReleaseObjectAppearanceState(state);_objectAppearanceStates.Clear();
     }
+    static string PartOverridesHash(List<PartOverrideData>? overrides) =>
+        overrides == null || overrides.Count == 0 ? "" : System.Text.Json.JsonSerializer.Serialize(overrides);
+    static bool HasPartMaterialChange(PartOverrideData ov) =>
+        !string.IsNullOrWhiteSpace(ov.AlbedoTexturePath) || ov.AlbedoColor != null || ov.Unshaded.HasValue ||
+        ov.DoubleSided.HasValue || !string.IsNullOrWhiteSpace(ov.AlphaMode) || ov.Roughness.HasValue ||
+        ov.Metallic.HasValue || ov.UvScale != null || ov.UvOffset != null;
+    static BaseMaterial3D BuildPartOverrideMaterial(Material? source, PartOverrideData ov)
+    {
+        BaseMaterial3D mat = source is BaseMaterial3D existing ? (BaseMaterial3D)existing.Duplicate() : new StandardMaterial3D { Roughness = 0.85f };
+        mat.ResourceName = "GoPrevis part override";
+        if (!string.IsNullOrWhiteSpace(ov.AlbedoTexturePath))
+        {
+            if (!System.IO.File.Exists(ov.AlbedoTexturePath))
+                throw new System.IO.FileNotFoundException("Part override texture not found: " + System.IO.Path.GetFileName(ov.AlbedoTexturePath), ov.AlbedoTexturePath);
+            using var img = Image.LoadFromFile(ov.AlbedoTexturePath);
+            if (img == null || img.IsEmpty())
+                throw new InvalidOperationException("Could not decode part override image: " + System.IO.Path.GetFileName(ov.AlbedoTexturePath));
+            mat.AlbedoTexture = ImageTexture.CreateFromImage(img);
+            if (ov.AlbedoColor == null) mat.AlbedoColor = Colors.White;
+        }
+        if (ov.AlbedoColor is { Length: >= 3 } col)
+            mat.AlbedoColor = new Color(col[0], col[1], col[2], col.Length >= 4 ? col[3] : 1f);
+        if (ov.Unshaded.HasValue)
+            mat.ShadingMode = ov.Unshaded.Value ? BaseMaterial3D.ShadingModeEnum.Unshaded : BaseMaterial3D.ShadingModeEnum.PerPixel;
+        if (ov.DoubleSided.HasValue)
+            mat.CullMode = ov.DoubleSided.Value ? BaseMaterial3D.CullModeEnum.Disabled : BaseMaterial3D.CullModeEnum.Back;
+        if (!string.IsNullOrWhiteSpace(ov.AlphaMode))
+        {
+            mat.Transparency = ov.AlphaMode.Trim().ToLowerInvariant() switch
+            {
+                "alpha" => BaseMaterial3D.TransparencyEnum.Alpha,
+                "scissor" => BaseMaterial3D.TransparencyEnum.AlphaScissor,
+                _ => BaseMaterial3D.TransparencyEnum.Disabled
+            };
+        }
+        if (ov.Roughness.HasValue) mat.Roughness = Mathf.Clamp(ov.Roughness.Value, 0f, 1f);
+        if (ov.Metallic.HasValue) mat.Metallic = Mathf.Clamp(ov.Metallic.Value, 0f, 1f);
+        if (ov.UvScale is { Length: 2 } uvs) mat.Uv1Scale = new Vector3(uvs[0], uvs[1], 1f);
+        if (ov.UvOffset is { Length: 2 } uvo) mat.Uv1Offset = new Vector3(uvo[0], uvo[1], 0f);
+        return mat;
+    }
     static BaseMaterial3D ObjectTintMaterial(Material? source,Color? color)
     {
         BaseMaterial3D tint=source is BaseMaterial3D material?(BaseMaterial3D)material.Duplicate():new StandardMaterial3D{Roughness=.8f};
         tint.ResourceName="GoPrevis appearance";if(color is {} chosen){tint.AlbedoTexture=null;tint.AlbedoColor=chosen;}return tint;
     }
-    bool ObjectAppearanceNeedsUpdate(Entry entry)=>!_objectAppearanceStates.TryGetValue(entry.Data.Id,out var state) ? entry.Data.Appearance.ColorOverride!=null || entry.Data.Appearance.Opacity<.9999f :
-        (!SameAppearanceColor(state.AppliedColor,entry.Data.Appearance.ColorOverride)||Math.Abs(state.AppliedOpacity-entry.Data.Appearance.Opacity)>1e-6);
+    bool ObjectAppearanceNeedsUpdate(Entry entry)=>!_objectAppearanceStates.TryGetValue(entry.Data.Id,out var state) ? entry.Data.Appearance.ColorOverride!=null || entry.Data.Appearance.Opacity<.9999f || (entry.Data.Appearance.PartOverrides?.Count ?? 0) > 0 :
+        (!SameAppearanceColor(state.AppliedColor,entry.Data.Appearance.ColorOverride)||Math.Abs(state.AppliedOpacity-entry.Data.Appearance.Opacity)>1e-6||state.AppliedPartOverridesHash!=PartOverridesHash(entry.Data.Appearance.PartOverrides));
     void ApplyObjectAppearance(Entry entry)
     {
         entry.Data.Appearance??=new();var color=AppearanceColor(entry.Data.Appearance);
-        if(color==null && entry.Data.Appearance.Opacity>=.9999f && !(_sceneSettings.ObjectLabelsVisible && entry.Data.Appearance.ShowLabel)
+        string partHash=PartOverridesHash(entry.Data.Appearance.PartOverrides);
+        if(color==null && entry.Data.Appearance.Opacity>=.9999f && partHash.Length==0 && !(_sceneSettings.ObjectLabelsVisible && entry.Data.Appearance.ShowLabel)
             && !_objectAppearanceStates.ContainsKey(entry.Data.Id)) return;
         var state=EnsureObjectAppearanceState(entry);
         float opacity=entry.Data.Appearance.Opacity;
         if(IsNullHelperKind(entry.Data.Kind)){RefreshObjectLabel(entry,state);return;}
-        if(!SameAppearanceColor(state.AppliedColor,entry.Data.Appearance.ColorOverride)||(state.AppliedOpacity<.9999f)!=(opacity<.9999f))
+        if(!SameAppearanceColor(state.AppliedColor,entry.Data.Appearance.ColorOverride)||(state.AppliedOpacity<.9999f)!=(opacity<.9999f)||state.AppliedPartOverridesHash!=partHash)
         {
             RestoreObjectMaterials(state);
+            if(entry.Data.Appearance.PartOverrides is { Count: > 0 } partOverrides)
+            {
+                foreach(var ov in partOverrides)
+                {
+                    var targets = state.Meshes.Where(m => GodotObject.IsInstanceValid(m.Mesh) && m.Mesh.Mesh != null && string.Equals(m.PartPath, ov.PartPath, StringComparison.Ordinal));
+                    foreach(var mState in targets)
+                    {
+                        if(ov.Hidden.HasValue) mState.Mesh.Visible = !ov.Hidden.Value;
+                        if(HasPartMaterialChange(ov))
+                        {
+                            int count = mState.Mesh.Mesh.GetSurfaceCount();
+                            if(mState.Mesh.MaterialOverride != null) mState.Mesh.MaterialOverride = null;
+                            int start = ov.SurfaceIndex ?? 0;
+                            int end = ov.SurfaceIndex.HasValue ? Math.Min(count, ov.SurfaceIndex.Value + 1) : count;
+                            for(int s = Math.Max(0, start); s < end; s++)
+                            {
+                                var src = mState.Mesh.GetActiveMaterial(s);
+                                var custom = BuildPartOverrideMaterial(src, ov);
+                                mState.Tints.Add(custom);
+                                mState.TintBases.Add((custom, custom.AlbedoColor.A, custom.Transparency));
+                                mState.Mesh.SetSurfaceOverrideMaterial(s, custom);
+                            }
+                        }
+                    }
+                }
+            }
             if(color!=null||opacity<.9999f)
             {
                 foreach(var material in state.Meshes)
                 {
                     if(!GodotObject.IsInstanceValid(material.Mesh)||material.Mesh.Mesh==null)continue;
-                    if(material.OriginalOverride!=null)
+                    if(material.Mesh.MaterialOverride!=null)
                     {
-                        var tint=ObjectTintMaterial(material.OriginalOverride,color);material.Tints.Add(tint);material.TintBases.Add((tint,tint.AlbedoColor.A,tint.Transparency));material.Mesh.MaterialOverride=tint;
+                        var tint=ObjectTintMaterial(material.Mesh.MaterialOverride,color);material.Tints.Add(tint);material.TintBases.Add((tint,tint.AlbedoColor.A,tint.Transparency));material.Mesh.MaterialOverride=tint;
                     }
                     else for(int i=0;i<material.Mesh.Mesh.GetSurfaceCount();i++)
                     {
-                        var source=i<material.OriginalSurfaces.Length?material.OriginalSurfaces[i]:null;source??=material.Mesh.Mesh.SurfaceGetMaterial(i);
+                        var source=material.Mesh.GetSurfaceOverrideMaterial(i) ?? material.Mesh.Mesh.SurfaceGetMaterial(i);
                         var tint=ObjectTintMaterial(source,color);material.Tints.Add(tint);material.TintBases.Add((tint,tint.AlbedoColor.A,tint.Transparency));material.Mesh.SetSurfaceOverrideMaterial(i,tint);
                     }
                 }
             }
             state.AppliedColor=entry.Data.Appearance.ColorOverride?.ToArray();
+            state.AppliedPartOverridesHash=partHash;
         }
         foreach(var material in state.Meshes)foreach(var value in material.TintBases)
         {var albedo=value.Material.AlbedoColor;albedo.A=value.Alpha*opacity;value.Material.AlbedoColor=albedo;value.Material.Transparency=opacity<.9999f?BaseMaterial3D.TransparencyEnum.Alpha:value.Transparency;}

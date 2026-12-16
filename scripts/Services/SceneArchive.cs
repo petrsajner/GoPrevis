@@ -60,6 +60,12 @@ public static class SceneArchive
             }
             else if (!string.IsNullOrWhiteSpace(obj.MotionPath))
                 obj.MotionPath=map(obj.MotionPath,AssetRole.Motion);
+            if (obj.Appearance?.PartOverrides != null)
+            {
+                foreach (var ov in obj.Appearance.PartOverrides)
+                    if (!string.IsNullOrWhiteSpace(ov.AlbedoTexturePath))
+                        ov.AlbedoTexturePath = map(ov.AlbedoTexturePath, AssetRole.Reference);
+            }
         }
         foreach (var camera in doc.Cameras)
             if (!string.IsNullOrWhiteSpace(camera.Reference?.Path)) camera.Reference.Path=map(camera.Reference.Path,AssetRole.Reference);

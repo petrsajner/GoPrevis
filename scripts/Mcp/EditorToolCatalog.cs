@@ -8,7 +8,12 @@ namespace GoPrevis.Mcp;
 internal static class EditorToolCatalog
 {
     static JsonObject Type(string name) => new() { ["type"] = name };
-    static JsonObject Text() => Type("string");
+    static JsonObject Text(string? description = null)
+    {
+        var obj = Type("string");
+        if (!string.IsNullOrEmpty(description)) obj["description"] = description;
+        return obj;
+    }
     static JsonObject Number() => Type("number");
     static JsonObject Fields(string required, params (string Name, JsonNode Schema)[] fields)
     {
@@ -35,10 +40,13 @@ internal static class EditorToolCatalog
     {
         var forms = new JsonArray(
             Edit("add_object","assetId",("assetId",Text()),("name",Text()),("position",XYZ()),("rotation",XYZ()),("scale",XYZ())),
-            Edit("import_glb","file",("file",Text()),("name",Text()),("position",XYZ()),("rotation",XYZ()),("scale",XYZ())),
+            Edit("import_glb","file",("file",Text("Project-relative path to a self-contained .glb file inside the current saved project folder, e.g. '09c_Oberon.glb' or 'props/panel.glb'. Unlike open_project and save_project_as (which take absolute paths), import_glb requires a relative path.")),("name",Text()),("position",XYZ()),("rotation",XYZ()),("scale",XYZ())),
             Edit("copy_geometry","sourceObjectId",("sourceObjectId",Text()),("sourcePart",Text()),("name",Text()),("position",XYZ()),("rotation",XYZ()),("scale",XYZ())),
             Edit("extrude_profile","profile",("profile",Profile()),("name",Text()),("position",XYZ()),("rotation",XYZ()),("scale",XYZ()),("color",XYZ())),
             Edit("create_mesh","geometry",("geometry",Geometry()),("name",Text()),("position",XYZ()),("rotation",XYZ()),("scale",XYZ()),("color",XYZ())),
+            Edit("create_image_plane","image width height",("image",Text("Project-relative path to a local image (.png, .jpg, .jpeg, .webp, .bmp) inside the saved project folder, e.g. 'oberon_clean.png'. Packed directly inside the generated GLB.")),("width",Number()),("height",Number()),("name",Text()),("position",XYZ()),("rotation",XYZ()),("scale",XYZ()),("unshaded",Type("boolean")),("doubleSided",Type("boolean")),("alphaMode",Text("opaque, alpha, or scissor")),("uvRect",Vector(4)),("roughness",Number()),("metallic",Number())),
+            Edit("set_part_visibility","part visible",("part",Text("Part path returned by inspect_object.")),("visible",Type("boolean"))),
+            Edit("override_part_material","part",("part",Text("Part path returned by inspect_object.")),("surfaceIndex",Type("integer")),("image",Text("Project-relative path to an image inside the saved project folder, bundled into .assets on Save/Save As.")),("color",Items(Number())),("unshaded",Type("boolean")),("doubleSided",Type("boolean")),("alphaMode",Text("opaque, alpha, or scissor")),("roughness",Number()),("metallic",Number()),("uvScale",Vector(2)),("uvOffset",Vector(2)),("clear",Type("boolean"))),
             Edit("remove_item",""),
             Edit("set_shot","",("duration",Number()),("fps",Type("integer")),("width",Type("integer")),("height",Type("integer"))),
             Edit("add_camera","",("name",Text()),("position",XYZ()),("rotation",XYZ()),("focalLength",Number())),
@@ -92,7 +100,7 @@ internal static class EditorToolCatalog
         Add("inspect_object","Inspect a scene object's mesh parts, evaluated world bounds and surface materials. Page or filter the result and use the returned part path to frame or reuse a detail.",Fields("id",("id",Text()),("query",Text()),("offset",Type("integer")),("limit",Type("integer"))),true);
         Add("inspect_view","Scout the scene from a temporary camera. Modes: top, front, side, reverse_camera or perspective. For perspective supply world position and target (XYZ metres). Use focusId and optional focusPart for a detail, orthoSize for orthographic framing in metres, cutHeight in world Y for a top section below a roof, or cameraId for the reverse view. Returns a PNG and its caption; restores the shot and playhead.",Fields("mode",("mode",new JsonObject {["type"]="string",["enum"]=new JsonArray("top","front","side","reverse_camera","perspective")}),("focusId",Text()),("focusPart",Text()),("cameraId",Text()),("position",XYZ()),("target",XYZ()),("time",Number()),("width",Type("integer")),("orthoSize",Number()),("cutHeight",Number())),true);
         Add("search_library","Find exact model, motion or pose IDs and compatible actor families in this editor.",Fields("kind query",("kind",Text()),("query",Text()),("family",Text())),true);
-        Add("apply_edits","Apply a batch to the live document in one Undo. Use structural operations first, then property operations. New IDs must be unique. Time is seconds, angles are degrees. Use paths for travel and camera_orbit for an orbit. Camera path/orbit replaces the camera travel controller. import_glb accepts a self-contained GLB inside the current project folder. set_property follows editor auto-key rules. key_property uses an exact path from get_properties. Edits stay unsaved.",Fields("expectedRevision operations",("expectedRevision",Text()),("operations",Operations())),false);
+        Add("apply_edits","Apply a batch to the live document in one Undo. Use structural operations first, then property operations. New IDs must be unique. Time is seconds, angles are degrees. Use paths for travel and camera_orbit for an orbit. Camera path/orbit replaces the camera travel controller. import_glb, create_image_plane and override_part_material require a project-relative file inside the current saved project folder (e.g. '09c_Oberon.glb' or 'oberon_clean.png'); open_project and save_project_as take absolute paths. set_part_visibility and override_part_material adjust individual parts on a specific instance without repacking the GLB. set_property follows editor auto-key rules. key_property uses an exact path from get_properties. Edits stay unsaved.",Fields("expectedRevision operations",("expectedRevision",Text()),("operations",Operations())),false);
         Add("preview_frame","Render the specified camera and time as a PNG image. Defaults to active camera at current time. Width 160–1280 px. The editor returns to its original time.",Fields("",("cameraId",Text()),("time",Number()),("width",Type("integer"))),true);
         Add("select_item","Select an object or camera in the editor. Selecting a camera also makes it active.",Fields("id",("id",Text())),false);
         Add("set_playhead","Stop playback and move the editor playhead to time in seconds.",Fields("time",("time",Number())),false);
@@ -100,6 +108,50 @@ internal static class EditorToolCatalog
         Add("export_animated_scene","Export the full evaluated shot from the live project. Choose an unused absolute local filename ending in .glb, .gltf or .blend. The .blend format requires Blender on the editor machine. Returns a jobId; poll get_scene_export_status until completed or failed.",Fields("expectedRevision path",("expectedRevision",Text()),("path",Text())),false);
         Add("get_scene_export_status","Read progress and the result of the last animated 3D export in this editor.",Fields("jobId",("jobId",Text())),true);
         Add("cancel_scene_export","Cancel an active animated scene export. Query its status to confirm cancellation.",Fields("jobId",("jobId",Text())),false);
+        var batchJobSchema = Fields("id cameraId",
+            ("id",Text("Unique safe slug for this render job, e.g. 'master' or 'front'.")),
+            ("cameraId",Text()),
+            ("frames",Items(Type("integer"))),
+            ("times",Items(Number())),
+            ("start",Number()),("end",Number()),
+            ("fps",Type("integer")),("width",Type("integer")),("height",Type("integer")),
+            ("passes",Items(Text())),("depth16Bit",Type("boolean")),("autoFitDepth",Type("boolean")),
+            ("depthNear",Number()),("depthFar",Number()),("poseOcclusionTolerance",Number()),
+            ("includeNativeRigs",Type("boolean")),("exportPng",Type("boolean")),("exportMp4",Type("boolean")),
+            ("aspectFit",Text("keep_width, keep_height, crop, or letterbox")),
+            ("cameraSamples",Type("boolean")),("outputDirectory",Text()));
+        Add("render_batch","Start an asynchronous batch render of multiple cameras, frames or intervals and control passes (color, depth, depth16, normal, segmentation, pose) from one live revision to disk. Validates revision, cameras, dimensions and file collisions before starting (overwrite defaults to false; skipCompleted resumes unfinished jobs). Single frames default to PNG without MP4. Returns jobId and writes batch-manifest.json with exact camera projection matrices and depth-to-metre formulas. Poll get_render_batch_status or cancel with cancel_render_batch.",Fields("expectedRevision outputDirectory jobs",
+            ("expectedRevision",Text()),("outputDirectory",Text("Absolute local directory path.")),
+            ("width",Type("integer")),("height",Type("integer")),("fps",Type("integer")),
+            ("passes",Items(Text())),("depth16Bit",Type("boolean")),("autoFitDepth",Type("boolean")),
+            ("depthNear",Number()),("depthFar",Number()),("poseOcclusionTolerance",Number()),
+            ("includeNativeRigs",Type("boolean")),("exportPng",Type("boolean")),("exportMp4",Type("boolean")),
+            ("aspectFit",Text("keep_width, keep_height, crop, or letterbox")),
+            ("cameraSamples",Type("boolean")),("overwrite",Type("boolean")),("skipCompleted",Type("boolean")),
+            ("jobs",Items(batchJobSchema))),false);
+        Add("get_render_batch_status","Read progress, per-job status, output files and optional cameraSamples for a batch render job started by render_batch.",Fields("jobId",("jobId",Text()),("includeCameraSamples",Type("boolean"))),true);
+        Add("cancel_render_batch","Cancel an active batch render job while preserving already completed files on disk and in batch-manifest.json.",Fields("jobId",("jobId",Text())),false);
+        var namedPointSchema = Fields("name",("name",Text()),("objectId",Text()),("localPosition",XYZ()),("worldPosition",XYZ()),("position",XYZ()));
+        Add("sample_scene","Evaluate exact world transforms (objects, optional bones and mesh parts) and camera projection matrices across explicit timestamps, frame indices or end-exclusive [start, end) intervals without rendering video. Shares exact SetTime evaluation with the renderer. Supply outputPath (absolute local .jsonl path) for large series.",Fields("",
+            ("times",Items(Number())),("frames",Items(Type("integer"))),("start",Number()),("end",Number()),("fps",Number()),
+            ("objectIds",Items(Text())),("cameraIds",Items(Text())),("namedPoints",Items(namedPointSchema)),
+            ("width",Type("integer")),("height",Type("integer")),("aspectFit",Text("keep_width, keep_height, crop, or letterbox")),
+            ("includeBounds",Type("boolean")),("includeBones",Type("boolean")),("boneNames",Items(Text())),
+            ("includeParts",Type("boolean")),("partPaths",Items(Text())),
+            ("outputPath",Text("Optional absolute local .jsonl path for large time-series.")),("overwrite",Type("boolean"))),true);
+        var visibilityPointSchema = Fields("",("name",Text()),("position",XYZ()),("worldPosition",XYZ()),("objectId",Text()),("localPosition",XYZ()),("boneName",Text()),("partPath",Text()),("ignoreObjectIds",Items(Text())));
+        var visibilityRaySchema = Fields("origin",("name",Text()),("origin",XYZ()),("direction",XYZ()),("target",XYZ()),("maxDistance",Number()),("ignoreObjectIds",Items(Text())));
+        Add("query_visibility","Project world/object/bone points and trace first-hit rays against evaluated scene triangle geometry (including posed skeletons and alpha-cutout cards) to determine what is visible from one or more cameras and which object/part blocks view. Also evaluates whole-object visibility with optional pixel-exact ID pass coverage (includePixelCoverage=true).",Fields("",
+            ("cameraId",Text()),("cameraIds",Items(Text())),("time",Number()),("times",Items(Number())),
+            ("width",Type("integer")),("height",Type("integer")),("aspectFit",Text("keep_width, keep_height, crop, or letterbox")),
+            ("points",Items(visibilityPointSchema)),("rays",Items(visibilityRaySchema)),("objectIds",Items(Text())),
+            ("includePixelCoverage",Type("boolean")),("treatGlassAsOpaque",Type("boolean")),("selfToleranceMetres",Number())),true);
+        Add("export_selection_project","Export selected objects, cameras, lights, environment settings and transitive dependencies (parents, links, camera tracking/movement targets) into a standalone portable .goprevis (+ .assets) or .goprevispack project without modifying the active project. Preserves world coordinates or applies an optional localOrigin/recenterToLocalOrigin shift, and records sourceId -> copyId provenance.",Fields("expectedRevision path",
+            ("expectedRevision",Text()),("path",Text("Unused absolute local .goprevis or .goprevispack path.")),
+            ("objectIds",Items(Text())),("cameraIds",Items(Text())),("activeCameraId",Text()),
+            ("includeLights",Type("boolean")),("includeChildren",Type("boolean")),("includeCameraReferences",Type("boolean")),
+            ("preserveIds",Type("boolean")),("recenterToLocalOrigin",Type("boolean")),("localOrigin",XYZ()),
+            ("overwrite",Type("boolean"))),false);
         return new JsonObject {["tools"]=tools};
     }
 }

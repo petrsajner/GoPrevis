@@ -14,9 +14,9 @@ internal static class ProgramKnowledge
         "Search or read the English manual with search_program_help and read_program_help. " +
         "Knowledge and tool discovery work before the editor starts. For local Python asset scripts, call get_python_environment for GoPrevis's checked virtual environment and interpreter path. " +
         "Before editing, read get_scene for object IDs and the current revision. Inspect get_properties for exact channels. " +
-        "For scene extensions scout top and reverse views with inspect_view. Read inspect_object for mesh paths, dimensions and source materials. Use copy_geometry to repeat details, extrude_profile for a planar outline or create_mesh for a custom 3D surface. " +
+        "For scene extensions scout top and reverse views with inspect_view. Read inspect_object for mesh paths, dimensions and source materials. Use copy_geometry to repeat details, extrude_profile for a planar outline, create_mesh for a custom 3D surface, create_image_plane for a textured panel in metres, or set_part_visibility and override_part_material to hide or re-texture individual parts without repacking GLBs. " +
         "Prefer native travel paths for characters and native orbit/follow/path controls for cameras. " +
-        "Use preview_frame to inspect the result and the project tools to save it.";
+        "Use preview_frame for quick checks, render_batch for multi-camera/multi-pass disk renders with exact projection manifests, sample_scene for evaluated world transform and camera projection time series, query_visibility for geometry raycasting and pixel visibility, export_selection_project for portable local sub-scenes, and the project tools to save.";
 
     const string BaseUri = "goprevis://help/";
     const int DefaultPage = 6000;

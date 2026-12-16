@@ -138,8 +138,10 @@ public partial class GoPrevisApp
                     : new JsonObject();
                 if(name is "get_scene_export_status" or "cancel_scene_export")
                     return McpAnimatedExportStatus(args,name=="cancel_scene_export");
+                if(name is "get_render_batch_status" or "cancel_render_batch")
+                    return McpBatchRenderStatus(args,name=="cancel_render_batch");
                 bool reading=name is "get_scene" or "get_properties" or "search_library" or "inspect_object";
-                bool rendering=name is "inspect_view" or "preview_frame";
+                bool rendering=name is "inspect_view" or "preview_frame" or "sample_scene" or "query_visibility" or "render_batch";
                 if (IsBusy || _projectTransitionActive || !reading && (_numericGesture || _rightDown || _middleDown ||
                     Input.IsMouseButtonPressed(MouseButton.Left) || !rendering && (
                     GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit || Descendants(this).OfType<Window>().Any(w => w.Visible))))
@@ -147,6 +149,10 @@ public partial class GoPrevisApp
                 result = name switch
                 {
                     "export_animated_scene" => McpStartAnimatedExport(args),
+                    "render_batch" => McpStartBatchRender(args),
+                    "sample_scene" => McpSampleScene(args),
+                    "query_visibility" => await McpQueryVisibility(args,cancellation),
+                    "export_selection_project" => McpExportSelectionProject(args),
                     "open_project" => McpOpenProject(args),
                     "save_project" => McpSaveProject(args, false),
                     "save_project_as" => McpSaveProject(args, true),

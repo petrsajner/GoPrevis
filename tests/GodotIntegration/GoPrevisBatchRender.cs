@@ -66,28 +66,47 @@ public partial class GoPrevisApp
                 {
                     var job=jobNode as JsonObject??throw new InvalidDataException("A job is not a JSON object.");
                     name=job["name"]?.GetValue<string>()??"";
-                    var settings=new ShotExportSettings
+                    string outDir=job["output"]?.GetValue<string>()??throw new InvalidDataException("The job names no output folder.");
+                    var passes=new JsonArray("color");
+                    if(job["depth"]?.GetValue<bool>()??false)passes.Add("depth");
+                    var specJob=new JsonObject
                     {
-                        OutputDirectory=job["output"]?.GetValue<string>()??throw new InvalidDataException("The job names no output folder."),
-                        Width=job["width"]?.GetValue<int>()??ProjectResolution.X,Height=job["height"]?.GetValue<int>()??ProjectResolution.Y,
-                        Fps=job["fps"]?.GetValue<int>()??_fps,
-                        StartSeconds=job["start"]?.GetValue<double>()??0,EndSeconds=job["end"]?.GetValue<double>()??_duration,
-                        CameraId=job["cameraId"]?.GetValue<string>()??"",
-                        ExportMp4=true,ExportPngSequence=job["png"]?.GetValue<bool>()??false,
-                        IncludeColor=true,IncludeDepth=job["depth"]?.GetValue<bool>()??false,IncludePose=false,
+                        ["id"]=string.IsNullOrWhiteSpace(name)?"shot":name,
+                        ["cameraId"]=job["cameraId"]?.GetValue<string>()??ActiveCameraId,
+                        ["outputDirectory"]=outDir,
+                        ["width"]=job["width"]?.GetValue<int>()??ProjectResolution.X,
+                        ["height"]=job["height"]?.GetValue<int>()??ProjectResolution.Y,
+                        ["fps"]=job["fps"]?.GetValue<int>()??_fps,
+                        ["start"]=job["start"]?.GetValue<double>()??0,
+                        ["end"]=job["end"]?.GetValue<double>()??_duration,
+                        ["passes"]=passes,
+                        ["exportMp4"]=job["mp4"]?.GetValue<bool>()??true,
+                        ["exportPng"]=job["png"]?.GetValue<bool>()??false,
+                        ["cameraSamples"]=true
+                    };
+                    var planArgs=new JsonObject
+                    {
+                        ["outputDirectory"]=outDir,
+                        ["overwrite"]=job["overwrite"]?.GetValue<bool>()??false,
+                        ["jobs"]=new JsonArray(specJob)
                     };
                     // Where the camera stands and looks at each whole second, so the caller can compare the render with its plan.
                     var view=new System.Collections.Generic.List<double[]>();
-                    if(_cameras.FirstOrDefault(c=>c.Id==settings.CameraId) is {} shotCamera)
-                        for(double t=settings.StartSeconds;t<=settings.EndSeconds+1e-9;t+=1)
+                    string camId=specJob["cameraId"]!.GetValue<string>();
+                    double startS=specJob["start"]!.GetValue<double>(),endS=specJob["end"]!.GetValue<double>();
+                    if(_cameras.FirstOrDefault(c=>c.Id==camId) is {} shotCamera)
+                        for(double t=startS;t<=endS+1e-9;t+=1)
                         {
                             Vector3 p=CameraBasePosition(shotCamera,t),f=CameraBaseRotation(shotCamera,t)*Vector3.Forward;
                             view.Add(new[]{Math.Round(t,3),Math.Round(p.X,3),Math.Round(p.Y,3),Math.Round(p.Z,3),Math.Round(f.X,4),Math.Round(f.Y,4),Math.Round(f.Z,4)});
                         }
-                    var result=await ExportShotAsync(settings);
+                    var (batchState,batchSpecs)=PlanBatchRender(planArgs);
+                    await ExecuteBatchRenderAsync(batchState,batchSpecs,CancellationToken.None);
+                    var item=batchState.Items[0];
+                    if(item.State!="completed")throw new InvalidOperationException(item.Error??"Batch render item failed.");
                     double seconds=watch.Elapsed.TotalSeconds;
-                    Log(new{group=groupName,job=name,ok=true,frames=result.FrameCount,seconds=Math.Round(seconds,2),framesPerSecond=Math.Round(result.FrameCount/Math.Max(seconds,1e-6),2),directory=result.Directory,view});
-                    GD.Print("BATCH_RENDER_JOB_OK "+name+" frames="+result.FrameCount+" seconds="+seconds.ToString("0.0"));
+                    Log(new{group=groupName,job=name,ok=true,frames=item.CompletedFrames,seconds=Math.Round(seconds,2),framesPerSecond=Math.Round(item.CompletedFrames/Math.Max(seconds,1e-6),2),directory=item.OutputDirectory,view});
+                    GD.Print("BATCH_RENDER_JOB_OK "+name+" frames="+item.CompletedFrames+" seconds="+seconds.ToString("0.0"));
                 }
                 catch(Exception e)
                 {

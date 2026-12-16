@@ -21,6 +21,24 @@ public sealed class ProjectData
     public PropertyAnimationData PropertyAnimation { get; set; } = new();
     public ProjectSetupData Setup { get; set; } = new();
     public WorkAreaData WorkArea { get; set; } = new();
+    public ProjectProvenanceData? Provenance { get; set; }
+}
+
+public sealed class ProjectProvenanceData
+{
+    public string SourceProjectPath { get; set; } = "";
+    public string SourceRevision { get; set; } = "";
+    public string ExportedUtc { get; set; } = "";
+    public float[] OriginOffset { get; set; } = new float[3];
+    public List<ProvenanceEntityMap> Entities { get; set; } = new();
+}
+
+public sealed class ProvenanceEntityMap
+{
+    public string SourceId { get; set; } = "";
+    public string CopyId { get; set; } = "";
+    public string Kind { get; set; } = "";
+    public string Name { get; set; } = "";
 }
 
 public sealed class ObjectData

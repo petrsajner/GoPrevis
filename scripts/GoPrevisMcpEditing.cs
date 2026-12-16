@@ -107,7 +107,7 @@ public partial class GoPrevisApp
     {
         var item=doc.Objects.FirstOrDefault(e=>e.Id==id);
         var camera=doc.Cameras.FirstOrDefault(c=>c.Id==id);
-        bool creating=kind is "add_object" or "import_glb" or "add_camera" or "copy_geometry" or "extrude_profile" or "create_mesh";
+        bool creating=kind is "add_object" or "import_glb" or "add_camera" or "copy_geometry" or "extrude_profile" or "create_mesh" or "create_image_plane";
         if(creating)
         {
             AiId(id);
@@ -153,6 +153,117 @@ public partial class GoPrevisApp
                     Geometry=op["geometry"]?.Deserialize<AiMeshGeometry>(AiDirectorClient.Json) ?? throw new ArgumentException("Provide mesh geometry."),
                     Position=VectorArg("position"),Rotation=VectorArg("rotation"),Scale=VectorArg("scale"),Color=VectorArg("color")});
                 break;
+            case "create_image_plane":
+            {
+                string imgFile = FindMcpImage(McpText(op, "image"));
+                float w = (float)McpNumber(op, "width");
+                float h = (float)McpNumber(op, "height");
+                bool unshaded = op["unshaded"]?.GetValue<bool>() ?? false;
+                bool doubleSided = op["doubleSided"]?.GetValue<bool>() ?? false;
+                string alphaMode = op["alphaMode"]?.GetValue<string>() ?? "opaque";
+                float[]? uvRect = op["uvRect"]?.Deserialize<float[]>();
+                float roughness = (float)(op["roughness"]?.GetValue<double>() ?? 0.85);
+                float metallic = (float)(op["metallic"]?.GetValue<double>() ?? 0.0);
+                var planePos = VectorArg("position"); var planeRot = VectorArg("rotation"); var planeScale = VectorArg("scale");
+                AiVector(planePos, "Position"); AiVector(planeRot, "Rotation"); AiVector(planeScale, "Scale", scale: true);
+                var created = AgentBuildImagePlane(id, label, imgFile, w, h, unshaded, doubleSided, alphaMode, uvRect, roughness, metallic);
+                created.Position = planePos.Length == 0 ? new float[3] : planePos;
+                created.Rotation = planeRot.Length == 0 ? new float[3] : planeRot;
+                created.Scale = planeScale.Length == 0 ? new[] { 1f, 1f, 1f } : planeScale;
+                doc.Objects.Add(created);
+                return;
+            }
+            case "set_part_visibility":
+            {
+                if (item == null) throw new ArgumentException("Unknown object for set_part_visibility: " + id);
+                string partPath = McpText(op, "part");
+                bool visible = op["visible"]?.GetValue<bool>() ?? throw new ArgumentException("set_part_visibility requires boolean 'visible'.");
+                var liveEntry = _entries.FirstOrDefault(e => e.Data.Id == id);
+                if (liveEntry != null) _ = AgentMeshPart(liveEntry, partPath);
+                item.Appearance ??= new ObjectAppearanceData();
+                item.Appearance.PartOverrides ??= new List<PartOverrideData>();
+                var existing = item.Appearance.PartOverrides.FirstOrDefault(o => o.PartPath == partPath && o.SurfaceIndex == null);
+                if (existing == null)
+                {
+                    existing = new PartOverrideData { PartPath = partPath };
+                    item.Appearance.PartOverrides.Add(existing);
+                }
+                existing.Hidden = !visible;
+                return;
+            }
+            case "override_part_material":
+            {
+                if (item == null) throw new ArgumentException("Unknown object for override_part_material: " + id);
+                string partPath = McpText(op, "part");
+                int? surfIdx = op["surfaceIndex"] == null ? null : op["surfaceIndex"]!.GetValue<int>();
+                if (surfIdx.HasValue && surfIdx.Value < 0) throw new ArgumentException("surfaceIndex must be non-negative.");
+                var liveEntry = _entries.FirstOrDefault(e => e.Data.Id == id);
+                if (liveEntry != null)
+                {
+                    var meshInst = AgentMeshPart(liveEntry, partPath);
+                    if (surfIdx.HasValue && surfIdx.Value >= meshInst.Mesh.GetSurfaceCount())
+                        throw new ArgumentException($"surfaceIndex {surfIdx.Value} is out of range for part '{partPath}' ({meshInst.Mesh.GetSurfaceCount()} surfaces).");
+                }
+                item.Appearance ??= new ObjectAppearanceData();
+                item.Appearance.PartOverrides ??= new List<PartOverrideData>();
+                bool clear = op["clear"]?.GetValue<bool>() ?? false;
+                if (clear)
+                {
+                    item.Appearance.PartOverrides.RemoveAll(o => o.PartPath == partPath && o.SurfaceIndex == surfIdx);
+                    return;
+                }
+                var ov = item.Appearance.PartOverrides.FirstOrDefault(o => o.PartPath == partPath && o.SurfaceIndex == surfIdx);
+                if (ov == null)
+                {
+                    ov = new PartOverrideData { PartPath = partPath, SurfaceIndex = surfIdx };
+                    item.Appearance.PartOverrides.Add(ov);
+                }
+                if (op["image"]?.GetValue<string>() is { Length: > 0 } relImg)
+                    ov.AlbedoTexturePath = FindMcpImage(relImg);
+                if (op["color"] != null)
+                {
+                    var col = op["color"]!.Deserialize<float[]>() ?? Array.Empty<float>();
+                    if (col.Length is not (3 or 4) || col.Any(v => !float.IsFinite(v) || v < 0 || v > 1))
+                        throw new ArgumentException("color must be 3 RGB or 4 RGBA values between 0 and 1.");
+                    ov.AlbedoColor = col;
+                }
+                if (op["unshaded"] != null) ov.Unshaded = op["unshaded"]!.GetValue<bool>();
+                if (op["doubleSided"] != null) ov.DoubleSided = op["doubleSided"]!.GetValue<bool>();
+                if (op["alphaMode"]?.GetValue<string>() is { Length: > 0 } am)
+                {
+                    string norm = am.Trim().ToLowerInvariant();
+                    if (norm is not ("opaque" or "alpha" or "scissor"))
+                        throw new ArgumentException("alphaMode must be 'opaque', 'alpha', or 'scissor'.");
+                    ov.AlphaMode = norm;
+                }
+                if (op["roughness"] != null)
+                {
+                    float r = (float)McpNumber(op, "roughness");
+                    if (r < 0 || r > 1) throw new ArgumentException("roughness must be between 0 and 1.");
+                    ov.Roughness = r;
+                }
+                if (op["metallic"] != null)
+                {
+                    float m = (float)McpNumber(op, "metallic");
+                    if (m < 0 || m > 1) throw new ArgumentException("metallic must be between 0 and 1.");
+                    ov.Metallic = m;
+                }
+                if (op["uvScale"] != null)
+                {
+                    var uvs = op["uvScale"]!.Deserialize<float[]>() ?? Array.Empty<float>();
+                    if (uvs.Length != 2 || uvs.Any(v => !float.IsFinite(v) || Math.Abs(v) > 10000))
+                        throw new ArgumentException("uvScale must be [su, sv] finite numbers.");
+                    ov.UvScale = uvs;
+                }
+                if (op["uvOffset"] != null)
+                {
+                    var uvo = op["uvOffset"]!.Deserialize<float[]>() ?? Array.Empty<float>();
+                    if (uvo.Length != 2 || uvo.Any(v => !float.IsFinite(v) || Math.Abs(v) > 10000))
+                        throw new ArgumentException("uvOffset must be [ou, ov] finite numbers.");
+                    ov.UvOffset = uvo;
+                }
+                return;
+            }
             case "import_glb":
                 string file=FindMcpModel(McpText(op,"file"));
                 var pos=VectorArg("position");var rotation=VectorArg("rotation");var scale=VectorArg("scale");
@@ -226,7 +337,7 @@ public partial class GoPrevisApp
     {
         if(string.IsNullOrEmpty(_projectPath))throw new ArgumentException("Save the project before importing a local GLB.");
         if(Path.IsPathRooted(relative)||relative.Contains(':')||!relative.EndsWith(".glb",StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("Use a project-relative .glb file.");
+            throw new ArgumentException("Use a project-relative .glb file inside the project folder (for example '09c_Oberon.glb'), not an absolute path.");
         string directory=Path.GetDirectoryName(Path.GetFullPath(_projectPath))!;
         string full=Path.GetFullPath(relative,directory);
         string sub=Path.GetRelativePath(directory,full);
@@ -254,6 +365,28 @@ public partial class GoPrevisApp
                 foreach(var record in records.EnumerateArray())
                     if(record.TryGetProperty("uri",out var uri)&&uri.GetString()?.StartsWith("data:",StringComparison.OrdinalIgnoreCase)!=true)
                         throw new ArgumentException("The GLB must embed its external media.");
+        return full;
+    }
+    string FindMcpImage(string relative)
+    {
+        if (string.IsNullOrEmpty(_projectPath)) throw new ArgumentException("Save the project before using a project-relative image file.");
+        string ext = Path.GetExtension(relative).ToLowerInvariant();
+        if (Path.IsPathRooted(relative) || relative.Contains(':') || ext is not (".png" or ".jpg" or ".jpeg" or ".webp" or ".bmp"))
+            throw new ArgumentException("Use a project-relative image file (.png, .jpg, .jpeg, .webp, .bmp) inside the project folder (for example 'oberon_clean.png').");
+        string directory = Path.GetDirectoryName(Path.GetFullPath(_projectPath))!;
+        string full = Path.GetFullPath(relative, directory);
+        string sub = Path.GetRelativePath(directory, full);
+        if (sub.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) || Path.IsPathRooted(sub))
+            throw new ArgumentException("The image must be inside the project directory.");
+        string check = directory;
+        foreach (string component in sub.Split(Path.DirectorySeparatorChar))
+        {
+            check = Path.Combine(check, component);
+            if (!File.Exists(check) && !Directory.Exists(check))
+                throw new FileNotFoundException("Project image file not found: " + relative, full);
+            if (File.GetAttributes(check).HasFlag(FileAttributes.ReparsePoint))
+                throw new ArgumentException("Linked files and directories cannot be imported over MCP.");
+        }
         return full;
     }
 }
