@@ -47,6 +47,44 @@ internal sealed class GoPrevisMcpHost : IDisposable
     internal string? LastError => _lastError;
     internal void MarkActive() => _session.MarkActive();
 
+    /// <summary>Runs one local MCP request on the Godot main thread with the host's queue and timeout rules.</summary>
+    internal async Task<JsonNode> DispatchAsync(string method, JsonElement parameters, CancellationToken cancel)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (method is not ("tools/list" or "tools/call"))
+            throw new InvalidDataException("Invalid editor request.");
+        if (parameters.ValueKind != JsonValueKind.Object)
+            throw new InvalidDataException("Parameters must be an object.");
+        if (_requests.Count >= Connections * 2)
+            throw new InvalidOperationException("Editor MCP queue is full.");
+
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(_stopping.Token, cancel);
+        lifetime.CancelAfter(_requestTime);
+        var request = new Request(method, parameters.Clone(), lifetime.Token);
+        _requests.Enqueue(request);
+        try
+        {
+            return await request.Result.Task.WaitAsync(lifetime.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested && !_stopping.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            string message = Unanswered(request, lifetime.IsCancellationRequested, _stopping.IsCancellationRequested);
+            if (_stopping.IsCancellationRequested) throw new InvalidOperationException(message);
+            throw new TimeoutException(message);
+        }
+        finally
+        {
+            if (!request.Result.Task.IsCompleted)
+            {
+                try { lifetime.Cancel(); } catch (ObjectDisposedException) { }
+            }
+        }
+    }
+
     /// <param name="advertise">False keeps the endpoint out of discovery, for a check that connects by <see cref="PipeName"/>.</param>
     internal void Start(bool advertise = true)
     {

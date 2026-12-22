@@ -4,7 +4,7 @@
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <Nullable>enable</Nullable>
     <RootNamespace>GoPrevis</RootNamespace>
-    <Version>0.32.0</Version>
+    <Version>0.32.1</Version>
     <Authors>Petr Sajner</Authors>
     <Copyright>Copyright © Petr Sajner 2026</Copyright>
     <AnalysisLevel>latest-recommended</AnalysisLevel>
@@ -14,6 +14,13 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="scripts/AI/DirectorModelCatalogSnapshot.json" LogicalName="GoPrevis.AI.DirectorModelCatalogSnapshot.json" />
+    <EmbeddedResource Include="docs/manual/guide.xml" LogicalName="GoPrevis.Help.Manual.xml" />
+    <EmbeddedResource Include="docs/ANIMATION-EDITOR.md" LogicalName="GoPrevis.Help.Animation.md" />
+    <EmbeddedResource Include="docs/SCENE-ARCHIVE.md" LogicalName="GoPrevis.Help.Archive.md" />
+    <EmbeddedResource Include="docs/ANIMATED-3D-EXPORT.md" LogicalName="GoPrevis.Help.AnimatedExport.md" />
+    <EmbeddedResource Include="docs/WINDOWS-INSTALLATION.md" LogicalName="GoPrevis.Help.Installation.md" />
+    <EmbeddedResource Include="docs/MCP.md" LogicalName="GoPrevis.Help.Connection.md" />
+    <EmbeddedResource Include="docs/MCP-AGENT-GUIDE.md" LogicalName="GoPrevis.Help.Recipes.md" />
     <Compile Remove=".tools/**;build/**;output/**;tmp/**;tests/**;tools/**" />
     <Compile Include="tests/GodotIntegration/**/*.cs;tools/content/**/*.cs" Condition="'$(IncludeIntegrationTests)' == 'true'" />
   </ItemGroup>

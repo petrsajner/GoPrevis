@@ -5,6 +5,10 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Net.Sockets;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -24,6 +28,7 @@ public partial class GoPrevisApp
         try
         {
             await RunMcpOverdueRequestChecks(Check);
+            await RunMcpHttpEndpointChecks(Check);
             bool renderer = DisplayServer.GetName() != "headless";
             if (renderer) await RunMcpMinimizedWindowChecks(Check);
             GD.Print($"MCP_ENDPOINT_OK checks={count}" + (renderer ? "" : " (minimized-window rendering not run: it needs the graphics renderer)"));
@@ -235,5 +240,260 @@ public partial class GoPrevisApp
         }
         using var restored = await Picture("preview_frame", Shot(time));
         check(DisplayServer.WindowCanDraw() && Difference(shownShot, restored) <= 2, "the restored editor draws again and previews as before");
+    }
+
+    /// <summary>Verifies the embedded Streamable HTTP MCP endpoint (/mcp + /health), session lifecycle, security guards and fallback port.</summary>
+    async Task RunMcpHttpEndpointChecks(Action<bool, string> check)
+    {
+        using var host = new GoPrevisMcpHost(HandleMcpRequest);
+        Action pump = () => host.Pump();
+        GetTree().ProcessFrame += pump;
+        string appDir = Path.GetDirectoryName(OS.GetExecutablePath()) ?? AppContext.BaseDirectory;
+        var server = new GoPrevisMcpHttpServer(host, AppVersion, appDir, portStart: 0, portEnd: 0);
+        int boundPort = 0;
+        try
+        {
+            host.Start(advertise: false);
+            server.Start();
+            boundPort = server.Port;
+            check(boundPort > 0 && server.EndpointUrl == $"http://127.0.0.1:{boundPort}/mcp",
+                "Streamable HTTP MCP server binds a loopback port and exposes /mcp");
+
+            using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+
+            // 1. GET /health
+            var healthResp = await McpCheckWithin(http.GetAsync(server.HealthUrl), "HTTP GET /health");
+            string healthBody = await McpCheckWithin(healthResp.Content.ReadAsStringAsync(), "HTTP /health body");
+            using (var healthDoc = JsonDocument.Parse(healthBody))
+            {
+                var root = healthDoc.RootElement;
+                check(healthResp.StatusCode == HttpStatusCode.OK
+                    && root.GetProperty("ok").GetBoolean()
+                    && root.GetProperty("service").GetString() == "goprevis-mcp"
+                    && root.GetProperty("version").GetString() == AppVersion
+                    && root.GetProperty("port").GetInt32() == boundPort
+                    && root.GetProperty("mcpUrl").GetString() == server.EndpointUrl,
+                    "GET /health returns 200 with service metadata and active /mcp URL");
+            }
+
+            async Task<(HttpResponseMessage Response, string Body)> PostMcp(string json, string? sessionId = null, string? origin = null, bool chunked = false)
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Post, server.EndpointUrl);
+                req.Headers.TryAddWithoutValidation("Accept", "application/json, text/event-stream");
+                if (sessionId != null) req.Headers.TryAddWithoutValidation("Mcp-Session-Id", sessionId);
+                if (origin != null) req.Headers.TryAddWithoutValidation("Origin", origin);
+                if (chunked)
+                {
+                    req.Headers.TransferEncodingChunked = true;
+                    req.Content = new StreamContent(new MemoryStream(Encoding.UTF8.GetBytes(json)));
+                    req.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
+                }
+                else
+                {
+                    req.Content = new StringContent(json, Encoding.UTF8, "application/json");
+                }
+                var resp = await McpCheckWithin(http.SendAsync(req), "HTTP POST /mcp");
+                string body = await McpCheckWithin(resp.Content.ReadAsStringAsync(), "HTTP POST /mcp body");
+                return (resp, body);
+            }
+
+            // 2. initialize
+            var (initResp, initBody) = await PostMcp(
+                """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"http-check","version":"1"}}}""");
+            string? sid = initResp.Headers.TryGetValues("Mcp-Session-Id", out var sidVals) ? sidVals.FirstOrDefault() : null;
+            using (var initDoc = JsonDocument.Parse(initBody))
+            {
+                var result = initDoc.RootElement.GetProperty("result");
+                check(initResp.StatusCode == HttpStatusCode.OK
+                    && !string.IsNullOrWhiteSpace(sid)
+                    && result.GetProperty("protocolVersion").GetString() == "2025-11-25"
+                    && result.GetProperty("serverInfo").GetProperty("name").GetString() == "goprevis"
+                    && result.GetProperty("serverInfo").GetProperty("version").GetString() == AppVersion
+                    && result.GetProperty("instructions").GetString()!.Contains("get_program_guide", StringComparison.Ordinal),
+                    "POST /mcp initialize returns 200, Mcp-Session-Id header, serverInfo and instructions");
+            }
+            initResp.Dispose();
+
+            // 3. notifications/initialized -> 202 Accepted
+            var (notifResp, notifBody) = await PostMcp("""{"jsonrpc":"2.0","method":"notifications/initialized"}""", sid);
+            check(notifResp.StatusCode == HttpStatusCode.Accepted && notifBody.Length == 0,
+                "POST /mcp notifications/initialized returns 202 Accepted with empty body");
+            notifResp.Dispose();
+
+            // 4. tools/list -> all 26 tools (22 live + 4 knowledge/python)
+            var (toolsResp, toolsBody) = await PostMcp("""{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}""", sid);
+            using (var toolsDoc = JsonDocument.Parse(toolsBody))
+            {
+                var names = toolsDoc.RootElement.GetProperty("result").GetProperty("tools").EnumerateArray()
+                    .Select(t => t.GetProperty("name").GetString()!).ToHashSet(StringComparer.Ordinal);
+                check(toolsResp.StatusCode == HttpStatusCode.OK
+                    && names.Count == 26
+                    && names.Contains("get_scene")
+                    && names.Contains("apply_edits")
+                    && names.Contains("render_batch")
+                    && names.Contains("get_program_guide")
+                    && names.Contains("search_program_help")
+                    && names.Contains("read_program_help")
+                    && names.Contains("get_python_environment"),
+                    "POST /mcp tools/list returns all 26 live and knowledge tools");
+            }
+            toolsResp.Dispose();
+
+            // 5. resources/list & resources/read
+            var (resListResp, resListBody) = await PostMcp("""{"jsonrpc":"2.0","id":3,"method":"resources/list","params":{}}""", sid);
+            int resourceCount = 0;
+            using (var resDoc = JsonDocument.Parse(resListBody))
+            {
+                resourceCount = resDoc.RootElement.GetProperty("result").GetProperty("resources").GetArrayLength();
+                check(resListResp.StatusCode == HttpStatusCode.OK && resourceCount >= 30,
+                    "POST /mcp resources/list exposes embedded GoPrevis help resources");
+            }
+            resListResp.Dispose();
+
+            var (resReadResp, resReadBody) = await PostMcp(
+                """{"jsonrpc":"2.0","id":4,"method":"resources/read","params":{"uri":"goprevis://help/agent/recipes"}}""", sid);
+            using (var readDoc = JsonDocument.Parse(resReadBody))
+            {
+                var item = readDoc.RootElement.GetProperty("result").GetProperty("contents")[0];
+                check(resReadResp.StatusCode == HttpStatusCode.OK
+                    && item.GetProperty("mimeType").GetString() == "text/markdown"
+                    && item.GetProperty("text").GetString()!.Length > 200,
+                    "POST /mcp resources/read returns embedded markdown content");
+            }
+            resReadResp.Dispose();
+
+            // 6. get_program_guide & get_python_environment
+            var (guideResp, guideBody) = await PostMcp(
+                """{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"get_program_guide","arguments":{}}}""", sid);
+            using (var guideDoc = JsonDocument.Parse(guideBody))
+            {
+                var contentText = guideDoc.RootElement.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString()!;
+                using var inner = JsonDocument.Parse(contentText);
+                check(guideResp.StatusCode == HttpStatusCode.OK
+                    && inner.RootElement.GetProperty("topics").GetArrayLength() == resourceCount
+                    && inner.RootElement.GetProperty("liveTools").GetArrayLength() == 22,
+                    "POST /mcp tools/call get_program_guide returns topic index and live tool list");
+            }
+            guideResp.Dispose();
+
+            var (pyResp, pyBody) = await PostMcp(
+                """{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"get_python_environment","arguments":{}}}""", sid);
+            using (var pyDoc = JsonDocument.Parse(pyBody))
+            {
+                var contentText = pyDoc.RootElement.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString()!;
+                using var inner = JsonDocument.Parse(contentText);
+                check(pyResp.StatusCode == HttpStatusCode.OK && !string.IsNullOrWhiteSpace(inner.RootElement.GetProperty("status").GetString()),
+                    "POST /mcp tools/call get_python_environment responds with environment status");
+            }
+            pyResp.Dispose();
+
+            // 7. Live editor tool: get_scene (dispatched onto Godot main thread via host.Pump)
+            var (sceneResp, sceneBody) = await PostMcp(
+                """{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"get_scene","arguments":{}}}""", sid);
+            using (var sceneDoc = JsonDocument.Parse(sceneBody))
+            {
+                var text = sceneDoc.RootElement.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString()!;
+                using var scene = JsonDocument.Parse(text);
+                check(sceneResp.StatusCode == HttpStatusCode.OK
+                    && scene.RootElement.GetProperty("version").GetString() == AppVersion
+                    && scene.RootElement.GetProperty("cameras").GetArrayLength() >= 1
+                    && !string.IsNullOrWhiteSpace(scene.RootElement.GetProperty("revision").GetString()),
+                    "POST /mcp tools/call get_scene runs live on Godot main thread and returns scene state");
+            }
+            sceneResp.Dispose();
+
+            // 8. Chunked transfer encoding + JSON-RPC batch + loopback Origin
+            var (batchResp, batchBody) = await PostMcp(
+                """[{"jsonrpc":"2.0","id":"b1","method":"ping","params":{}},{"jsonrpc":"2.0","id":"b2","method":"ping","params":{}}]""",
+                sid, origin: "http://127.0.0.1:3000", chunked: true);
+            using (var batchDoc = JsonDocument.Parse(batchBody))
+            {
+                string? acao = batchResp.Headers.TryGetValues("Access-Control-Allow-Origin", out var v) ? v.FirstOrDefault() : null;
+                check(batchResp.StatusCode == HttpStatusCode.OK
+                    && batchDoc.RootElement.ValueKind == JsonValueKind.Array
+                    && batchDoc.RootElement.GetArrayLength() == 2
+                    && acao == "http://127.0.0.1:3000",
+                    "POST /mcp handles Transfer-Encoding: chunked, JSON-RPC batches and loopback Origin");
+            }
+            batchResp.Dispose();
+
+            // 9. GET /mcp -> 405, OPTIONS /mcp -> 204
+            var getResp = await McpCheckWithin(http.GetAsync(server.EndpointUrl), "HTTP GET /mcp");
+            check(getResp.StatusCode == HttpStatusCode.MethodNotAllowed, "GET /mcp returns 405 Method Not Allowed");
+            getResp.Dispose();
+
+            using (var optReq = new HttpRequestMessage(HttpMethod.Options, server.EndpointUrl))
+            {
+                var optResp = await McpCheckWithin(http.SendAsync(optReq), "HTTP OPTIONS /mcp");
+                check(optResp.StatusCode == HttpStatusCode.NoContent, "OPTIONS /mcp returns 204 No Content");
+                optResp.Dispose();
+            }
+
+            // 10. Unknown session -> 404
+            var (staleResp, _) = await PostMcp("""{"jsonrpc":"2.0","id":8,"method":"ping","params":{}}""", "nonexistent-session-id");
+            check(staleResp.StatusCode == HttpStatusCode.NotFound, "POST /mcp with unknown Mcp-Session-Id returns 404");
+            staleResp.Dispose();
+
+            // 11. Foreign Origin -> 403
+            var (originResp, _) = await PostMcp("""{"jsonrpc":"2.0","id":9,"method":"ping","params":{}}""", sid, origin: "https://evil.example");
+            check(originResp.StatusCode == HttpStatusCode.Forbidden, "POST /mcp rejects foreign Origin with 403 Forbidden");
+            originResp.Dispose();
+
+            // 12. Spoofed Host header (DNS rebinding guard) -> 403
+            string rawStatus = await McpCheckWithin(Task.Run(async () =>
+            {
+                using var tcp = new TcpClient();
+                await tcp.ConnectAsync(IPAddress.Loopback, boundPort).ConfigureAwait(false);
+                using var stream = tcp.GetStream();
+                byte[] reqBytes = Encoding.ASCII.GetBytes("GET /health HTTP/1.1\r\nHost: evil.example\r\nConnection: close\r\n\r\n");
+                await stream.WriteAsync(reqBytes).ConfigureAwait(false);
+                using var reader = new StreamReader(stream, Encoding.ASCII);
+                return await reader.ReadLineAsync().ConfigureAwait(false) ?? "";
+            }), "Spoofed Host check");
+            check(rawStatus.Contains("403", StringComparison.Ordinal), "Spoofed Host header is rejected with 403 Forbidden");
+
+            // 13. DELETE /mcp invalidates session -> subsequent POST returns 404
+            using (var delReq = new HttpRequestMessage(HttpMethod.Delete, server.EndpointUrl))
+            {
+                delReq.Headers.TryAddWithoutValidation("Mcp-Session-Id", sid!);
+                var delResp = await McpCheckWithin(http.SendAsync(delReq), "HTTP DELETE /mcp");
+                check(delResp.StatusCode == HttpStatusCode.NoContent, "DELETE /mcp returns 204 No Content");
+                delResp.Dispose();
+            }
+            var (afterDelResp, _) = await PostMcp("""{"jsonrpc":"2.0","id":10,"method":"ping","params":{}}""", sid);
+            check(afterDelResp.StatusCode == HttpStatusCode.NotFound, "Using a deleted Mcp-Session-Id returns 404");
+            afterDelResp.Dispose();
+
+            // 14. Port fallback when preferred port is already occupied
+            using (var blocker = new TcpListener(IPAddress.Loopback, 0))
+            {
+                blocker.Start();
+                int busyPort = ((IPEndPoint)blocker.LocalEndpoint).Port;
+                using var fallback = new GoPrevisMcpHttpServer(host, AppVersion, appDir, busyPort, busyPort + 10);
+                fallback.Start();
+                var fbResp = await McpCheckWithin(http.GetAsync(fallback.HealthUrl), "Fallback HTTP /health");
+                check(fallback.Port > busyPort && fbResp.StatusCode == HttpStatusCode.OK,
+                    "Streamable HTTP MCP falls back to the next free port when the first port is occupied");
+                fbResp.Dispose();
+            }
+        }
+        finally
+        {
+            server.Dispose();
+            GetTree().ProcessFrame -= pump;
+        }
+
+        // 15. Disposing HTTP server closes port immediately
+        bool closed = await McpCheckWithin(Task.Run(async () =>
+        {
+            try
+            {
+                using var probe = new TcpClient();
+                await probe.ConnectAsync(IPAddress.Loopback, boundPort).ConfigureAwait(false);
+                return false;
+            }
+            catch (SocketException) { return true; }
+        }), "HTTP server close check");
+        check(closed, "Disposing Streamable HTTP MCP server closes its TCP port immediately");
     }
 }

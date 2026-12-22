@@ -14,13 +14,16 @@ namespace GoPrevis;
 public partial class GoPrevisApp
 {
     GoPrevisMcpHost? _mcpHost;
+    GoPrevisMcpHttpServer? _mcpHttp;
     PopupMenu? _mcpMenu;
-    const int McpToggle = 950, McpCopyConfig = 951;
+    const int McpToggle = 950, McpCopyConfig = 951, McpCopyUrl = 952;
     string? _lastMcpUndoRevision;
     bool _mcpPreviewBusy;
     bool _mcpManaged;
     double _nextMcpPreferenceCheck;
     string _mcpSessionRevision = Guid.NewGuid().ToString("N");
+
+    string CurrentMcpHttpUrl => _mcpHttp?.EndpointUrl ?? $"http://127.0.0.1:{GoPrevisMcpHttpServer.DefaultPortStart}/mcp";
 
     void ConfigureMcpMenu(PopupMenu menu)
     {
@@ -28,6 +31,7 @@ public partial class GoPrevisApp
         menu.AddSeparator();
         menu.AddCheckItem("Allow local AI agents (MCP)", McpToggle);
         menu.SetItemTooltip(menu.GetItemIndex(McpToggle), "Applies to all GoPrevis windows and future launches on this account.");
+        menu.AddItem("Copy MCP HTTP URL", McpCopyUrl);
         menu.AddItem("Copy MCP client configuration", McpCopyConfig);
         menu.IdPressed += id =>
         {
@@ -40,17 +44,42 @@ public partial class GoPrevisApp
                 }
                 catch (Exception e) { Error("Could not update local AI access: " + e.Message); }
             }
+            if (id == McpCopyUrl)
+            {
+                string url = CurrentMcpHttpUrl;
+                DisplayServer.ClipboardSet(url);
+                Status($"MCP HTTP endpoint copied: {url}");
+            }
             if (id == McpCopyConfig)
             {
-                string executable = Path.Combine(Path.GetDirectoryName(OS.GetExecutablePath())!, "tools", "mcp",
-                    OperatingSystem.IsWindows() ? "GoPrevis.Mcp.exe" : "GoPrevis.Mcp");
-                if (!File.Exists(executable)) executable = "goprevis-mcp";
-                var config = new { mcpServers = new { goprevis = new { command = executable, args = Array.Empty<string>() } } };
+                string url = CurrentMcpHttpUrl;
+                var config = new { mcpServers = new { goprevis = new { type = "http", url } } };
                 DisplayServer.ClipboardSet(JsonSerializer.Serialize(config, new JsonSerializerOptions { WriteIndented = true }));
-                Status("MCP client configuration copied. Live scene tools can start GoPrevis automatically.");
+                Status($"Streamable HTTP MCP configuration copied ({url}). Start GoPrevis before connecting an AI client.");
             }
         };
     }
+
+    void RefreshMcpMenuState(bool enabled)
+    {
+        if (_mcpMenu == null) return;
+        int toggleIndex = _mcpMenu.GetItemIndex(McpToggle);
+        if (toggleIndex < 0) return;
+        _mcpMenu.SetItemChecked(toggleIndex, enabled);
+        string tooltip = enabled && _mcpHttp != null
+            ? $"Streamable HTTP MCP listening at {_mcpHttp.EndpointUrl}. Applies to all GoPrevis windows and future launches on this account."
+            : "Applies to all GoPrevis windows and future launches on this account.";
+        _mcpMenu.SetItemTooltip(toggleIndex, tooltip);
+    }
+
+    void CloseMcpWithEditor()
+    {
+        _mcpHttp?.Dispose();
+        _mcpHttp = null;
+        _mcpHost?.CloseWithEditor();
+        _mcpHost = null;
+    }
+
     void InitializeMcpAccess()
     {
         _mcpManaged = !DiagnosticRun || OS.GetCmdlineUserArgs().Contains("--enable-mcp");
@@ -67,38 +96,64 @@ public partial class GoPrevisApp
         try
         {
             enabled = LocalMcpAccess.Enabled;
-            if (enabled && _mcpHost?.LastError is string failure)
+            string? failure = _mcpHost?.LastError ?? _mcpHttp?.LastError;
+            if (enabled && failure != null)
             {
-                _mcpHost.Dispose();
+                _mcpHttp?.Dispose();
+                _mcpHttp = null;
+                _mcpHost?.Dispose();
                 _mcpHost = null;
                 _nextMcpPreferenceCheck = 5;
+                RefreshMcpMenuState(false);
                 Status("Local MCP connection interrupted. Retrying in five seconds. " + failure);
                 return;
             }
-            if (enabled != (_mcpHost != null)) SetMcpEnabled(enabled);
+            if (enabled != (_mcpHost != null && _mcpHttp != null)) SetMcpEnabled(enabled);
         }
         catch (Exception e)
         {
+            _mcpHttp?.Dispose();
+            _mcpHttp = null;
             _mcpHost?.Dispose();
             _mcpHost = null;
             _nextMcpPreferenceCheck = 15;
             Status("Local MCP unavailable: " + e.Message);
         }
-        _mcpMenu?.SetItemChecked(_mcpMenu.GetItemIndex(McpToggle), enabled);
+        RefreshMcpMenuState(enabled);
     }
 
     void SetMcpEnabled(bool enabled)
     {
         if (enabled)
         {
+            _mcpHttp?.Dispose();
+            _mcpHttp = null;
+            _mcpHost?.Dispose();
+            _mcpHost = null;
             var host = new GoPrevisMcpHost(HandleMcpRequest);
-            try { host.Start(); } catch { host.Dispose(); throw; }
+            GoPrevisMcpHttpServer? http = null;
+            try
+            {
+                host.Start();
+                string appDir = Path.GetDirectoryName(OS.GetExecutablePath()) ?? AppContext.BaseDirectory;
+                http = new GoPrevisMcpHttpServer(host, AppVersion, appDir);
+                http.Start();
+            }
+            catch
+            {
+                http?.Dispose();
+                host.Dispose();
+                throw;
+            }
             _mcpHost = host;
+            _mcpHttp = http;
             _mcpSessionRevision = Guid.NewGuid().ToString("N");
             if (GetWindow().HasFocus()) host.MarkActive();
         }
         else
         {
+            _mcpHttp?.Dispose();
+            _mcpHttp = null;
             _mcpHost?.Dispose();
             _mcpHost = null;
             Status("Local AI access disabled for this account.");
@@ -195,7 +250,7 @@ public partial class GoPrevisApp
                 pathPoints=e.Data.Path.Points.Count,faceTravel=e.Data.Path.OrientToPath,motionClips=e.Data.MotionClips.Count};
         });
         string revision=McpDocumentRevision();
-        return McpResult(new {project=ProjectDisplayName,projectPath=_projectPath,editorPid=System.Environment.ProcessId,version=AppVersion,revision,unsaved=_projectDirty,selectedId=McpSelection,
+        return McpResult(new {project=ProjectDisplayName,projectPath=_projectPath,editorPid=System.Environment.ProcessId,version=AppVersion,mcpUrl=_mcpHttp?.EndpointUrl,revision,unsaved=_projectDirty,selectedId=McpSelection,
             activeCameraId=ActiveCameraId,time=_time,duration=_duration,fps=_fps,width=ProjectResolution.X,height=ProjectResolution.Y,totalObjects=matched.Length,offset,
             coordinates="Y up; metres; Euler degrees; camera looks down local -Z",objects,
             cameras=_cameras.Select(c=>new{id=c.Id,name=c.Name,position=Array3(c.Rig.GlobalPosition),rotation=Array3(c.Rig.GlobalRotationDegrees),forward=Array3(-c.Rig.ShotCamera.GlobalBasis.Z.Normalized()),lens=c.Rig.FocalLengthMm})});

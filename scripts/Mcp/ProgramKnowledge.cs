@@ -1,11 +1,16 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Xml.Linq;
-using GoPrevis.Mcp;
 
-namespace GoPrevis.McpBridge;
+namespace GoPrevis.Mcp;
 
 internal static class ProgramKnowledge
 {
@@ -57,11 +62,13 @@ internal static class ProgramKnowledge
     static JsonObject Integer(int min, int max, int initial) =>
         new() { ["type"] = "integer", ["minimum"] = min, ["maximum"] = max, ["default"] = initial };
 
-    internal static async Task<JsonNode> PythonEnvironmentAsync(JsonElement parameters, CancellationToken cancel)
+    internal static async Task<JsonNode> PythonEnvironmentAsync(JsonElement parameters, CancellationToken cancel, string? applicationDirectory = null)
     {
-        if (parameters.TryGetProperty("arguments", out var args) && args.EnumerateObject().Any())
+        if (parameters.TryGetProperty("arguments", out var args) && args.ValueKind == JsonValueKind.Object && args.EnumerateObject().Any())
             return ToolResult("get_python_environment takes no arguments.", true);
-        string appDirectory = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", ".."));
+        string appDirectory = string.IsNullOrWhiteSpace(applicationDirectory)
+            ? Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", ".."))
+            : Path.GetFullPath(applicationDirectory);
         var environment = await GoPrevisPython.CheckAsync(appDirectory, cancel).ConfigureAwait(false);
         return ToolResult(JsonSerializer.Serialize(environment, WireJson), false);
     }
@@ -211,12 +218,12 @@ internal static class ProgramKnowledge
 
     static IReadOnlyDictionary<string, Topic> LoadTopics()
     {
-        var topics = new Dictionary<string,Topic>(StringComparer.Ordinal);
+        var topics = new Dictionary<string, Topic>(StringComparer.Ordinal);
         void Markdown(string id, string title, string resource)
         {
             using var reader = new StreamReader(Embedded(resource));
-            topics.Add(id, new Topic(id, title, id.StartsWith("agent/") ? "Agent workflow" : "Current reference",
-                resource, reader.ReadToEnd().Replace("\r\n", "\n").Trim()));
+            topics.Add(id, new Topic(id, title, id.StartsWith("agent/", StringComparison.Ordinal) ? "Agent workflow" : "Current reference",
+                resource, reader.ReadToEnd().Replace("\r\n", "\n", StringComparison.Ordinal).Trim()));
         }
         Markdown("agent/recipes", "Direct a shot with MCP: door, curved walk, tracking and orbit", "Recipes.md");
         Markdown("current/connection", "Connect MCP clients and choose an editor", "Connection.md");
@@ -239,7 +246,7 @@ internal static class ProgramKnowledge
             var body = new StringBuilder().Append("# ").AppendLine(title).AppendLine();
             foreach (var block in chapter.Elements()) AppendBlock(body, block);
             topics.Add(id, new Topic(id, title, "User manual",
-                $"English user guide {guide.Attribute("version")?.Value}, chapter {++number}", body.ToString().Replace("\r\n","\n").Trim(), notice));
+                $"English user guide {guide.Attribute("version")?.Value}, chapter {++number}", body.ToString().Replace("\r\n", "\n", StringComparison.Ordinal).Trim(), notice));
         }
         return topics;
     }
@@ -256,16 +263,16 @@ internal static class ProgramKnowledge
             case "steps":
             case "ul":
                 int i = 0;
-                foreach(var li in block.Elements("li"))
+                foreach (var li in block.Elements("li"))
                     body.Append(block.Name.LocalName == "steps" ? $"{++i}. " : "- ").AppendLine(li.Value);
                 break;
             case "table":
                 bool header = true;
-                foreach(var row in block.Elements("row"))
+                foreach (var row in block.Elements("row"))
                 {
-                    var cells = row.Elements("cell").Select(cell => cell.Value.Replace("|","\\|")).ToArray();
+                    var cells = row.Elements("cell").Select(cell => cell.Value.Replace("|", "\\|", StringComparison.Ordinal)).ToArray();
                     body.Append("| ").Append(string.Join(" | ", cells)).AppendLine(" |");
-                    if(header) body.Append("| ").Append(string.Join(" | ",cells.Select(_ => "---"))).AppendLine(" |");
+                    if (header) body.Append("| ").Append(string.Join(" | ", cells.Select(_ => "---"))).AppendLine(" |");
                     header = false;
                 }
                 break;

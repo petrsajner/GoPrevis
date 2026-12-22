@@ -1,3 +1,13 @@
+# GoPrevis 0.32.1 Alpha
+
+Verified on Windows x64 with Godot 4.7.2 .NET and .NET 10 (0 warnings, 0 errors). Adds a native loopback-only **Streamable HTTP MCP** server (`scripts/Mcp/GoPrevisMcpHttpServer.cs`) hosted directly inside the running GoPrevis editor at `http://127.0.0.1:43900/mcp` (fallback ports `43900–43909`, aligned outside Vividia's `43700–43799` and GIS Studio's `43800–43899` blocks):
+- **Zero background processes when closed:** shutting down GoPrevis or toggling **Tools → Allow local AI agents (MCP)** closes the TCP listener immediately; no helper process stays resident or locks files during updates.
+- **Full MCP Streamable HTTP contract:** `GET /health`, `POST /mcp` (single and batch JSON-RPC, `Content-Length` and `Transfer-Encoding: chunked`), `OPTIONS /mcp` (`204`), `GET /mcp` (`405`), `DELETE /mcp` (`204`), `Mcp-Session-Id` mint/refresh/invalidate (`404` on unknown or stale session after editor restart), pure notifications (`202 Accepted`), DNS-rebinding & CSRF guards (`403 Forbidden` on non-loopback `Host` or `Origin`).
+- **Complete 26-tool & 34-resource parity:** shared `scripts/Mcp/ProgramKnowledge.cs` serves all 22 live editor tools (serialized on the Godot main thread via `GoPrevisMcpHost.DispatchAsync`), 4 knowledge/environment tools (`get_program_guide`, `search_program_help`, `read_program_help`, `get_python_environment`) and all 34 embedded help resources directly over HTTP, while keeping passive `goprevis-mcp.exe` (`stdio`) + Named Pipe intact.
+- **UI & verification:** added **Tools → Copy MCP HTTP URL**, updated **Tools → Copy MCP client configuration** to Streamable HTTP JSON, exposed `mcpUrl` in `get_scene`, added 20 automated Streamable HTTP checks to `--mcp-endpoint-test` (`28/28`) plus standalone live verifier `tools/mcp/check_http_mcp.py`.
+
+Passed `GOPREVIS_UNIT_TESTS passed=154 failed=0`, `--mcp-endpoint-test` (`28/28`), `--anka-mcp-test` (`36/36`), `--smoke-test`, passive `check_knowledge.py` (`MCP_OFFLINE_KNOWLEDGE_OK`), and live HTTP E2E verification (`MCP_HTTP_LIVE_OK`) against the installed `0.32.1` Windows build.
+
 # GoPrevis 0.32.0 Alpha
 
 Verified on Windows x64 with Godot 4.7.2 .NET and .NET 10 (0 warnings, 0 errors). Delivers the complete Anka production MCP & rendering suite (`GP-001` through `GP-007`):
