@@ -329,7 +329,7 @@ public partial class GoPrevisApp
         Part("set_time", "tracking_inspector", RefreshCameraTrackingInspector);
         Part("set_time", "movement_inspector", RefreshCameraMovementInspector);
         Part("set_time", "background_controls", RefreshCameraBackgroundControls);
-        Part("set_time", "animated_properties", RefreshAnimatedProperties);
+        Part("set_time", "animated_properties", () => RefreshAnimatedProperties());
         Part("animated", "workspace", RefreshAnimationWorkspace);
         Part("animated", "workspace_rebuild", () => { _animationStructureHash = 0; RefreshAnimationWorkspace(); });
         Part("animated", "property_inspector", () => RefreshAnimatedPropertyInspector());

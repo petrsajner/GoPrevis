@@ -41,7 +41,7 @@ public partial class GoPrevisApp
     static bool PropertyChannelsAnimated(PropertyAnimationData? animation)=>animation?.Channels!=null&&animation.Channels.Values.Any(c=>c.Keys.Count>0);
 
     /// <summary>An object whose place and shape do not change during the shot.</summary>
-    static bool ShotStill(Entry entry)=>entry.Node is not RiggedActor&&entry.NativeTrack==null&&entry.Data.Link==null&&entry.Data.Parent==null&&entry.Data.MotionClips.Count==0
+    static bool ShotStill(Entry entry)=>entry.Node is not RiggedActor&&entry.NativeTrack==null&&entry.Data.Link==null&&entry.Data.Parent==null&&entry.Data.Attachments.Count==0&&entry.Data.MotionClips.Count==0
         &&!PropertyChannelsAnimated(entry.Data.PropertyAnimation)
         &&!(entry.Data.Path.Enabled&&entry.Data.Path.Points.Count>1)&&!TransformAnimated(entry.Data.TransformAnimation);
 
@@ -64,7 +64,7 @@ public partial class GoPrevisApp
         for(int i=0;i<8;i++)
         {
             var point=box.GetEndpoint(i);if(camera.IsPositionBehind(point))continue;front=true;
-            var screen=camera.UnprojectPosition(point);minX=Math.Min(minX,screen.X);minY=Math.Min(minY,screen.Y);maxX=Math.Max(maxX,screen.X);maxY=Math.Max(maxY,screen.Y);
+            var screen=camera.ScreenPoint(point);minX=Math.Min(minX,screen.X);minY=Math.Min(minY,screen.Y);maxX=Math.Max(maxX,screen.X);maxY=Math.Max(maxY,screen.Y);
         }
         return front&&maxX>=0&&minX<=size.X&&maxY>=0&&minY<=size.Y;
     }
@@ -123,13 +123,15 @@ public partial class GoPrevisApp
                     keyed=TransformAnimated(o.TransformAnimation)||PropertyChannelsAnimated(o.PropertyAnimation),
                     link=o.Link==null?null:new{from=NameOf(o.Link.StartTargetId),to=NameOf(o.Link.EndTargetId)},
                     parent=o.Parent==null?null:new{target=NameOf(o.Parent.TargetId),bone=string.IsNullOrEmpty(o.Parent.BoneName)?null:o.Parent.BoneName},
+                    heldBy=o.Attachments.Select(k=>new{from=R(k.Time),target=k.TargetId==""?"world":NameOf(k.TargetId),bone=k.BoneName==""?null:k.BoneName,part=k.PartPath==""?null:k.PartPath}).ToArray(),
                     pose=o.StaticPose?.Name,
                     inFrame=tracker.For(o.Id,end),
                 };
             }).ToArray(),
+            sounds=document.Sounds.Select(s=>new{id=s.Id,name=s.Name,file=System.IO.Path.GetFileName(s.Path),start=R(s.Start),end=R(s.End),sourceIn=R(s.Offset),volumeDb=s.Volume,muted=s.Muted}).ToArray(),
             cameras=document.Cameras.Select(c=>new
             {
-                id=c.Id,name=c.Name,exported=c.Id==cameraId,focalLengthMm=c.FocalLength,propertyAnimation=c.PropertyAnimation,
+                id=c.Id,name=c.Name,exported=c.Id==cameraId,focalLengthMm=c.FocalLength,optics=c.Optics,propertyAnimation=c.PropertyAnimation,
                 lensKeys=c.LensKeys.Select(k=>new{time=R(k.Time),mm=k.Value}).ToArray(),
                 movement=c.Movement.Mode=="None"?null:new{mode=c.Movement.Mode,start=R(c.Movement.Start),end=R(c.Movement.Start+c.Movement.Duration),targetId=c.Movement.TargetId,target=NameOf(c.Movement.TargetId),orbitDegrees=c.Movement.OrbitDegrees,radius=c.Movement.Radius,startHeight=c.Movement.StartHeight,endHeight=c.Movement.EndHeight,easing=c.Movement.Easing,aimPath=c.Movement.AimPathEnabled},
                 follow=c.Tracking.FollowEnabled?NameOf(c.Tracking.FollowTargetId):null,

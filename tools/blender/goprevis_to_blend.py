@@ -214,11 +214,28 @@ def apply_visibility(doc, meta, objects):
                 put_curve(obj, prop, 0, frames, flags, "STEP")
 
 
-def configure_camera(data, aspect, yfov):
+def configure_camera(data, aspect, yfov, optics):
     data.sensor_fit = "HORIZONTAL"
-    data.sensor_width = 36
+    sensor, dof, aperture, focus, shift_x, shift_y = optics[0]["state"]
+    data.sensor_width = sensor
+    data.shift_x, data.shift_y = shift_x, shift_y
+    data.dof.use_dof = bool(dof)
+    data.dof.aperture_fstop = aperture
+    data.dof.focus_distance = focus
+    frames = [o["frame"] for o in optics]
+    if len(frames) > 1:
+        put_curve(data, "sensor_width", 0, frames, [o["state"][0] for o in optics], "STEP")
+        put_curve(data, "dof.use_dof", 0, frames, [o["state"][1] for o in optics], "STEP")
+        put_curve(data, "dof.aperture_fstop", 0, frames, [o["state"][2] for o in optics], "STEP")
+        put_curve(data, "dof.focus_distance", 0, frames, [o["state"][3] for o in optics], "STEP")
+        put_curve(data, "shift_x", 0, frames, [o["state"][4] for o in optics], "STEP")
+        put_curve(data, "shift_y", 0, frames, [o["state"][5] for o in optics], "STEP")
     data.lens_unit = "MILLIMETERS"
-    data.lens = 18 / (aspect * math.tan(yfov / 2))
+    data.lens = sensor / 2 / (aspect * math.tan(yfov / 2))
+
+
+def optics_of(meta, camera):
+    return meta.get("optics", {}).get(str(camera)) or [{"frame": 1, "state": [36, 0, 2.8, 5, 0, 0]}]
 
 
 def configure(scene, doc, source, offset):
@@ -234,7 +251,7 @@ def configure(scene, doc, source, offset):
             cameras[node["camera"]] = obj.data
             camera = doc["cameras"][node["camera"]]
             if camera["type"] == "perspective":
-                configure_camera(obj.data, width / height, camera["perspective"]["yfov"])
+                configure_camera(obj.data, width / height, camera["perspective"]["yfov"], optics_of(meta, node["camera"]))
         light = node.get("extensions", {}).get("KHR_lights_punctual", {}).get("light")
         if light is not None and obj is not None and obj.type == "LIGHT":
             lights[light] = obj.data
@@ -266,7 +283,7 @@ def configure(scene, doc, source, offset):
         parts = ptr.strip("/").split("/")
         if parts[0] == "cameras" and parts[2:] == ["perspective", "yfov"]:
             cam = cameras[int(parts[1])]
-            lens = [18 / ((width / height) * math.tan(v[0] * .5)) for v in values]
+            lens = [cam.sensor_width / 2 / ((width / height) * math.tan(v[0] * .5)) for v in values]
             put_curve(cam, "lens", 0, frames, lens, interp)
         elif parts[0] == "materials" and parts[2:] == ["pbrMetallicRoughness","baseColorFactor"]:
             for mat in materials[int(parts[1])]:
@@ -318,7 +335,9 @@ def main():
         meta = doc["extras"]["goprevis"]
         if meta["version"] != 1 or meta["fps"] <= 0 or meta["frameCount"] < 1:
             raise ValueError("Unsupported GoPrevis animation metadata.")
-        scene.render.fps, scene.render.fps_base = meta["fps"], 1.
+        # Film rates such as 24000/1001 are a whole rate over a base.
+        rate = max(1, round(meta["fps"]))
+        scene.render.fps, scene.render.fps_base = rate, rate / meta["fps"]
         with tempfile.TemporaryDirectory(prefix="goprevis-blender-") as temp:
             prepared = Path(temp)/"Shot.glb"
             prepare_import(doc,source,offset,size,prepared)

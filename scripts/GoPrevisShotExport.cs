@@ -26,15 +26,16 @@ public partial class GoPrevisApp
     ProgressBar _shotExportProgress=null!;
     ColorRect? _shotExportCurtain;
 
-    void OpenShotExport()=>RunSafeAsync(OpenShotExportAsync,"Export shot");
-    async Task OpenShotExportAsync()
+    /// <summary>Range entries after the full scene and the work area: the whole cut, then one entry for each shot.</summary>
+    const int AllShotsChoice=50,FirstShotChoice=100;
+    void OpenShotExport()=>RunSafeAsync(()=>OpenShotExportAsync(),"Export shot");
+    async Task OpenShotExportAsync(int? range=null)
     {
-        if(IsBusy)return;
-        if(_shotExportDialog==null)BuildShotExportDialog();
+        if(OperationRunning())return;
+        bool first=_shotExportDialog==null;if(first)BuildShotExportDialog();
         _shotExportName.Text=string.IsNullOrEmpty(_projectPath)?"Shot":Path.GetFileNameWithoutExtension(_projectPath);
-        _shotExportResolution.SetItemText(0,"Project · "+ProjectResolution.X+" × "+ProjectResolution.Y);_shotExportResolution.Select(0);
-        EnsureOptionId(_shotExportFps,_fps,_fps+" fps");
-        _shotExportFps.Select(Enumerable.Range(0,_shotExportFps.ItemCount).FirstOrDefault(i=>_shotExportFps.GetItemId(i)==_fps));
+        _shotExportResolution.SetItemText(0,"Project · "+ProjectResolution.X+" × "+ProjectResolution.Y);_shotExportResolution.Select(0);if(first&&ExportPresets.Last is {} last)ApplyExportPreset(last);
+        SelectFps(_shotExportFps,_fps," fps");
         _shotExportPoseLayout.Select(_entries.Any(e=>e.NativeTrack!=null)?1:0);
         _shotExportCamera.Clear();
         int activeCameraIndex=0;
@@ -44,7 +45,11 @@ public partial class GoPrevisApp
         _shotExportRange.SetItemText(0,"Full shot · 0–"+_duration.ToString("0.##")+" s");
         _shotExportRange.SetItemText(1,_workArea.Enabled?"Work area · "+_workArea.Start.ToString("0.##")+"–"+_workArea.End.ToString("0.##")+" s":"Work area (not active)");
         _shotExportRange.SetItemDisabled(1,!_workArea.Enabled);
-        _shotExportRange.Select(_workArea.Enabled?1:0);
+        while(_shotExportRange.ItemCount>2)_shotExportRange.RemoveItem(2);
+        var shots=PlacedShots();
+        if(shots.Count>0)_shotExportRange.AddItem($"All shots and the cut · {shots.Count} · {ShotSequence.Length(shots):0.##} s",AllShotsChoice);
+        foreach(var item in shots)_shotExportRange.AddItem($"{item.Shot.Name} · {ShotCamera(item.Shot).Name} · {item.Start:0.##}–{item.End:0.##} s",FirstShotChoice+item.Index);
+        _shotExportRange.Select(range is int id?Math.Max(0,_shotExportRange.GetItemIndex(id)):_workArea.Enabled?1:0);
         UpdateShotExportSummary();_shotExportDialog!.Size=new Vector2I(560,680);
         // Let wrapped labels measure at the actual dialog width before showing
         // the window, otherwise their zero-width initial height can fill a screen.
@@ -94,6 +99,7 @@ public partial class GoPrevisApp
         UpdateShotExportSummary();
         Status("Export preset applied: "+(preset switch{"QuickPreview"=>"Quick Preview (MP4)","AiControlPack"=>"AI Control Pack (Color + 16-bit Depth + Pose)",_=>"Full 5-Pass Pro"}));
     }
+    CheckButton _shotExportEmptySet=null!;
     void BuildShotExportDialog()
     {
         _shotExportDialog=new ConfirmationDialog{Title="Export shot",Exclusive=true,WrapControls=false};_shotExportDialog.GetOkButton().Text="Export";
@@ -106,26 +112,27 @@ public partial class GoPrevisApp
         var presetQuick=Button("Quick Preview (MP4)",()=>ApplyShotExportPreset("QuickPreview"));presetQuick.TooltipText="Half-res Color MP4 for fast editorial review";presetQuick.SizeFlagsHorizontal=SizeFlags.ExpandFill;presetQuick.AddThemeFontSizeOverride("font_size",11);
         var presetAi=Button("AI Control Pack",()=>ApplyShotExportPreset("AiControlPack"));presetAi.TooltipText="Color + 16-bit Depth + Pose (MP4 + PNG sequences) for AI video generation";presetAi.SizeFlagsHorizontal=SizeFlags.ExpandFill;presetAi.AddThemeFontSizeOverride("font_size",11);
         var presetPro=Button("Full 5-Pass Pro",()=>ApplyShotExportPreset("FullFivePass"));presetPro.TooltipText="All 5 passes: Color, 16-bit Depth, Normal, Mask, and Pose (MP4 + PNG)";presetPro.SizeFlagsHorizontal=SizeFlags.ExpandFill;presetPro.AddThemeFontSizeOverride("font_size",11);
-        var presetRow=Row(Text("Presets",11,true),presetQuick,presetAi,presetPro);presetRow.AddThemeConstantOverride("separation",4);
+        var presetRow=Row(Text("Presets",11,true),presetQuick,presetAi,presetPro,BuildExportPresetMenu());presetRow.AddThemeConstantOverride("separation",4);
         box.AddChild(presetRow);
         _shotExportSummary=Text("",12,true);_shotExportSummary.AutowrapMode=TextServer.AutowrapMode.WordSmart;box.AddChild(_shotExportSummary);
         _shotExportName=new LineEdit{PlaceholderText="Shot name"};box.AddChild(_shotExportName);
-        _shotExportFolder=new LineEdit{Text=Path.Combine(OS.GetSystemDir(OS.SystemDir.Documents),"GoPrevis Exports"),SizeFlagsHorizontal=SizeFlags.ExpandFill};box.AddChild(Row(_shotExportFolder,Button("Browse…",()=>_shotExportFolderDialog!.PopupCentered(new Vector2I(900,600)))));
-        _shotExportFolderDialog=new FileDialog{Access=FileDialog.AccessEnum.Filesystem,FileMode=FileDialog.FileModeEnum.OpenDir,UseNativeDialog=false,Title="Choose export folder"};_shotExportFolderDialog.DirSelected+=path=>_shotExportFolder.Text=path;_shotExportDialog.AddChild(_shotExportFolderDialog);
+        _shotExportFolder=new LineEdit{Text=Path.Combine(OS.GetSystemDir(OS.SystemDir.Documents),"GoPrevis Exports"),SizeFlagsHorizontal=SizeFlags.ExpandFill};box.AddChild(Row(_shotExportFolder,Button("Browse…",()=>{for(string? folder=_shotExportFolder.Text;!string.IsNullOrEmpty(folder);folder=Path.GetDirectoryName(folder))if(Directory.Exists(folder)){_shotExportFolderDialog!.CurrentDir=folder;break;}_shotExportFolderDialog!.PopupCentered(new Vector2I(900,600));})));
+        _shotExportFolderDialog=new FileDialog{Access=FileDialog.AccessEnum.Filesystem,FileMode=FileDialog.FileModeEnum.OpenDir,UseNativeDialog=SystemFileWindows,Title="Choose export folder"};_shotExportFolderDialog.DirSelected+=path=>_shotExportFolder.Text=path;_shotExportDialog.AddChild(_shotExportFolderDialog);
         _shotExportCamera=new OptionButton{SizeFlagsHorizontal=SizeFlags.ExpandFill,FitToLongestItem=false,ClipText=true};
         _shotExportRange=new OptionButton{SizeFlagsHorizontal=SizeFlags.ExpandFill,FitToLongestItem=false,ClipText=true};_shotExportRange.AddItem("Full shot");_shotExportRange.AddItem("Work area");
         box.AddChild(Row(_shotExportCamera,_shotExportRange));
         _shotExportFormat=new OptionButton{FitToLongestItem=false};foreach(string format in new[]{"MP4 + PNG sequences","MP4 videos","PNG sequences"})_shotExportFormat.AddItem(format);box.AddChild(_shotExportFormat);
         _shotExportResolution=new OptionButton{SizeFlagsHorizontal=SizeFlags.ExpandFill};foreach(string resolution in new[]{"Project resolution","Half resolution","Double resolution"})_shotExportResolution.AddItem(resolution);
-        _shotExportFps=new OptionButton();foreach(int fps in ProjectFrameRates)_shotExportFps.AddItem(fps+" fps",fps);box.AddChild(Row(_shotExportResolution,_shotExportFps));
+        _shotExportFps=new OptionButton();FillFrameRates(_shotExportFps," fps");box.AddChild(Row(_shotExportResolution,_shotExportFps));
         _shotExportColor=new CheckButton{Text="Color",ButtonPressed=true};_shotExportDepth=new CheckButton{Text="Depth",ButtonPressed=true};_shotExportPose=new CheckButton{Text="Pose",ButtonPressed=true};box.AddChild(Row(_shotExportColor,_shotExportDepth,_shotExportPose));
         _shotExportNormal=new CheckButton{Text="Normal",TooltipText="Camera view-space surface normals (RGB) for ControlNet / video guidance"};
         _shotExportSegmentation=new CheckButton{Text="Mask",TooltipText="Per-object flat RGB instance segmentation mask + manifest legend"};
         _shotExportDepth16=new CheckButton{Text="16-bit depth PNG",TooltipText="Lossless 16-bit grayscale PNG depth (65,535 levels) to prevent banding"};
         box.AddChild(Row(_shotExportNormal,_shotExportSegmentation,_shotExportDepth16));
+        _shotExportEmptySet=new CheckButton{Text="Without characters (empty set)",TooltipText="Leaves out people, animals and what they hold. The camera and everything else are the same, so the picture fits exactly under the one with characters."};box.AddChild(_shotExportEmptySet);
         _shotExportPoseLayout=new OptionButton{FitToLongestItem=false};_shotExportPoseLayout.AddItem("Human body · COCO-18");_shotExportPoseLayout.AddItem("All scene rigs · humans + animals");box.AddChild(_shotExportPoseLayout);
         var poseNote=Text("Animal poses use their native skeleton topology. Human facial anchors are inferred from the head rig.",11,true);poseNote.AutowrapMode=TextServer.AutowrapMode.WordSmart;box.AddChild(poseNote);
-        _shotExportDepthNear=Spin(0,StudioCameraRig.FarClipMeters-1,.01,.05);_shotExportDepthFar=Spin(.1,StudioCameraRig.FarClipMeters,.1,30);
+        _shotExportDepthNear=Spin(0,StudioCameraRig.FarClipMeters-1,.01,.05,true);_shotExportDepthFar=Spin(.1,StudioCameraRig.FarClipMeters,.1,30,true);
         var autoFitDepth=Button("Auto-fit",AutoFitShotExportDepth);autoFitDepth.TooltipText="Measure visible scene geometry across the export range and fit optimal depth Near/Far.";
         box.AddChild(Row(Text("Depth range (m)",11,true),_shotExportDepthNear,_shotExportDepthFar,autoFitDepth));
         var note=Text("All passes share exact frame times. A new folder is created; existing exports are kept.",11,true);note.AutowrapMode=TextServer.AutowrapMode.WordSmart;box.AddChild(note);
@@ -137,16 +144,20 @@ public partial class GoPrevisApp
     (double Start,double End) SelectedShotExportRange()
     {
         if(_shotExportRange!=null&&_shotExportRange.Selected==1&&_workArea.Enabled)return(_workArea.Start,_workArea.End);
+        if(SelectedExportShot() is {} item)return(item.Start,item.End);
         return(0,_duration);
     }
+    bool SelectedAllShots()=>_shotExportRange!=null&&_shotExportRange.GetSelectedId()==AllShotsChoice;
+    PlacedShot? SelectedExportShot(){int index=(_shotExportRange?.GetSelectedId()??0)-FirstShotChoice;var shots=PlacedShots();return index>=0&&index<shots.Count?shots[index]:null;}
     string SelectedShotExportCameraId()
     {
+        if(SelectedExportShot() is {} item)return ShotCamera(item.Shot).Id;
         if(_shotExportCamera==null||_shotExportCamera.ItemCount==0)return ActiveCameraId;
         int id=_shotExportCamera.GetSelectedId();
         return id>=0&&id<_cameras.Count?_cameras[id].Id:ActiveCameraId;
     }
-    bool SelectedShotExportAllCameras()=>_shotExportCamera!=null&&_shotExportCamera.ItemCount>0&&_shotExportCamera.GetSelectedId()==-1;
-    internal (float Near,float Far) ComputeAutoFitDepthRange(string? cameraId=null,double startSeconds=0,double? endSeconds=null)
+    bool SelectedShotExportAllCameras()=>_shotExportCamera!=null&&_shotExportCamera.ItemCount>0&&_shotExportCamera.GetSelectedId()==-1&&_shotExportRange.GetSelectedId()<AllShotsChoice;
+    internal (float Near,float Far) ComputeAutoFitDepthRange(string? cameraId=null,double startSeconds=0,double? endSeconds=null,string? stateId=null,IReadOnlySet<string>? hidden=null)
     {
         double end=endSeconds??_duration;
         string targetId=string.IsNullOrEmpty(cameraId)?ActiveCameraId:cameraId;
@@ -156,6 +167,7 @@ public partial class GoPrevisApp
         int samples=5;
         try
         {
+            _sceneView=new(stateId,camEntry.Id,hidden);
             for(int s=0;s<samples;s++)
             {
                 double t=samples==1?startSeconds:startSeconds+(end-startSeconds)*s/(samples-1);
@@ -175,7 +187,7 @@ public partial class GoPrevisApp
                 }
             }
         }
-        finally{SetTime(originalTime);}
+        finally{_sceneView=null;SetTime(originalTime);}
         if(!float.IsFinite(minZ)||maxZ<=minZ)return(0.05f,30f);
         float span=Math.Max(0.5f,maxZ-minZ);
         float near=Math.Clamp((float)Math.Round(Math.Max(0.05f,minZ-span*0.1f),2),0.05f,StudioCameraRig.FarClipMeters-1);
@@ -184,31 +196,42 @@ public partial class GoPrevisApp
     }
     void AutoFitShotExportDepth()
     {
-        if(IsBusy)return;
+        if(OperationRunning())return;
         var range=SelectedShotExportRange();
-        var (near,far)=ComputeAutoFitDepthRange(SelectedShotExportCameraId(),range.Start,range.End);
+        var (near,far)=ComputeAutoFitDepthRange(SelectedShotExportCameraId(),range.Start,range.End,SelectedExportShot()?.Shot.StateId,_shotExportEmptySet.ButtonPressed?ActorIds().ToHashSet(StringComparer.Ordinal):null);
         _shotExportDepthNear.Value=near;_shotExportDepthFar.Value=far;
         Status($"Auto-fit depth range: {near:0.##}–{far:0.##} m.");
     }
     void UpdateShotExportSummary()
     {
         if(_shotExportDialog==null)return;
-        int fps=_shotExportFps.GetSelectedId();
+        double fps=SelectedFps(_shotExportFps);
         var (start,end)=SelectedShotExportRange();
+        // A shot has its own camera.
+        _shotExportCamera.Disabled=_shotExportRange.GetSelectedId()>=AllShotsChoice;
+        if(SelectedExportShot() is {} chosen)_shotExportCamera.Select(_cameras.IndexOf(ShotCamera(chosen.Shot)));
+        if(SelectedAllShots())
+        {
+            var shots=PlacedShots();
+            _shotExportSummary.Text=$"{shots.Count} shots · {ShotSequence.Length(shots):0.##} s · {shots.Sum(s=>ShotSequence.Frames(s.Start,s.End,fps))} frames. Each shot gets its own folder and video; the cut and an edit list (EDL) come with them."+ShotExportSoundNote();
+            return;
+        }
         double span=Math.Max(0.001,end-start);
         int frames=(int)Math.Ceiling(span*fps-1e-8);
         string camLabel=SelectedShotExportAllCameras()?$"All {_cameras.Count} cameras":_cameras.FirstOrDefault(c=>c.Id==SelectedShotExportCameraId())?.Name??ActiveCameraName;
-        _shotExportSummary.Text=$"{camLabel} · {start:0.##}–{end:0.##} s ({span:0.###} s) · {frames} frames";
+        _shotExportSummary.Text=$"{camLabel}{(_states.Count==0?"":" · "+StateName(SelectedExportShot()?.Shot.StateId??_workingStateId))} · {start:0.##}–{end:0.##} s ({span:0.###} s) · {frames} frames"+ShotExportSoundNote();
+    }
+    string ShotExportSoundNote()
+    {
+        int heard=_sounds.Count(s=>!s.Muted);if(heard==0)return "";
+        var broken=_sounds.Where(s=>!s.Muted&&FileOf(s).Problem!=null).Select(s=>s.Name).Distinct().ToList();
+        return broken.Count==0?" · with sound":" · without "+string.Join(", ",broken)+" (missing or unreadable file)";
     }
     Vector2I ShotExportDimensions(int choice)
     {
         if(choice==0)return ProjectResolution;
         double scale=choice==1?.5:2;
-        if(ProjectResolution.X*scale>8192||ProjectResolution.Y*scale>8192)
-            scale=Math.Min(scale,8192.0/Math.Max(ProjectResolution.X,ProjectResolution.Y));
-        if(ProjectResolution.X*scale<64||ProjectResolution.Y*scale<64)
-            scale=Math.Max(scale,64.0/Math.Min(ProjectResolution.X,ProjectResolution.Y));
-        static int Even(double value)=>Math.Clamp(2*(int)Math.Round(value/2),64,8192);
+        static int Even(double value)=>Math.Max(2,2*(int)Math.Round(value/2));
         return new Vector2I(Even(ProjectResolution.X*scale),Even(ProjectResolution.Y*scale));
     }
     static string SafeExportSlug(string text,string fallback)
@@ -221,25 +244,32 @@ public partial class GoPrevisApp
     void StartShotExportFromDialog()=>RunSafeAsync(StartShotExportFromDialogAsync,"Shot export");
     async Task StartShotExportFromDialogAsync()
     {
-        if(IsBusy)return;
+        if(OperationRunning())return;
         var dimensions=ShotExportDimensions(_shotExportResolution.Selected);
         string name=SafeExportSlug(_shotExportName.Text,"Shot");
         var (start,end)=SelectedShotExportRange();
         bool allCameras=SelectedShotExportAllCameras();
-        var settings=new ShotExportSettings{OutputDirectory=Path.Combine(_shotExportFolder.Text,name+"-"+Guid.NewGuid().ToString("N")[..6]),Width=dimensions.X,Height=dimensions.Y,Fps=_shotExportFps.GetSelectedId(),StartSeconds=start,EndSeconds=end,ExportMp4=_shotExportFormat.Selected!=2,ExportPngSequence=_shotExportFormat.Selected!=1,IncludeColor=_shotExportColor.ButtonPressed,IncludeDepth=_shotExportDepth.ButtonPressed,IncludePose=_shotExportPose.ButtonPressed,IncludeNormal=_shotExportNormal.ButtonPressed,IncludeSegmentation=_shotExportSegmentation.ButtonPressed,Depth16Bit=_shotExportDepth16.ButtonPressed,IncludeNativeRigs=_shotExportPoseLayout.Selected==1,CameraId=allCameras?"":SelectedShotExportCameraId(),ExportAllCameras=allCameras,DepthNear=(float)_shotExportDepthNear.Value,DepthFar=(float)_shotExportDepthFar.Value};
+        var settings=new ShotExportSettings{OutputDirectory=Path.Combine(_shotExportFolder.Text,name+"-"+Guid.NewGuid().ToString("N")[..6]),Width=dimensions.X,Height=dimensions.Y,Fps=SelectedFps(_shotExportFps),StartSeconds=start,EndSeconds=end,ExportMp4=_shotExportFormat.Selected!=2,ExportPngSequence=_shotExportFormat.Selected!=1,IncludeColor=_shotExportColor.ButtonPressed,IncludeDepth=_shotExportDepth.ButtonPressed,IncludePose=_shotExportPose.ButtonPressed,IncludeNormal=_shotExportNormal.ButtonPressed,IncludeSegmentation=_shotExportSegmentation.ButtonPressed,Depth16Bit=_shotExportDepth16.ButtonPressed,IncludeNativeRigs=_shotExportPoseLayout.Selected==1,CameraId=allCameras?"":SelectedShotExportCameraId(),ExportAllCameras=allCameras,StateId=SelectedExportShot()?.Shot.StateId??_workingStateId,WithoutCharacters=_shotExportEmptySet.ButtonPressed,DepthNear=(float)_shotExportDepthNear.Value,DepthFar=(float)_shotExportDepthFar.Value};
         try
         {
-            settings.Validate(_duration);_exportCancellation=new();_shotExportCurtain!.Show();_shotExportCurtain.GrabFocus();_shotExportProgressDialog!.GetOkButton().Disabled=false;_shotExportProgress.Value=0;_shotExportProgressDialog.PopupCentered(new Vector2I(490,150));
-            if(allCameras)
+            settings.Validate(_duration);RememberExportSettings();_exportCancellation=new();_shotExportCurtain!.Show();_shotExportCurtain.GrabFocus();_shotExportProgressDialog!.GetOkButton().Disabled=false;_shotExportProgress.Value=0;_shotExportProgressDialog.PopupCentered(new Vector2I(490,150));
+            if(SelectedAllShots())
+            {
+                var cut=await ExportAllShotsAsync(settings,_exportCancellation.Token);
+                _shotExportProgressDialog.Hide();
+                Status($"Exported {cut.Shots.Count} shots and the cut to {cut.Directory}"+ShotExportSoundNote());
+                ShowCutExported(cut);
+            }
+            else if(allCameras)
             {
                 var results=await ExportAllCamerasAsync(settings,_exportCancellation.Token);
                 _shotExportProgressDialog.Hide();
-                Status($"Exported {results.Count} camera(s) to {settings.OutputDirectory}");
+                Status($"Exported {results.Count} camera(s) to {settings.OutputDirectory}"+ShotExportSoundNote());
                 if(results.Count>0)ShowShotExported(results[0]);
             }
             else
             {
-                var result=await ExportShotAsync(settings,_exportCancellation.Token);_shotExportProgressDialog.Hide();Status("Exported "+result.FrameCount+" frames and selected passes to "+result.Directory);
+                var result=await ExportShotAsync(settings,_exportCancellation.Token);_shotExportProgressDialog.Hide();Status("Exported "+result.FrameCount+" frames and selected passes to "+result.Directory+ShotExportSoundNote());
                 ShowShotExported(result);
             }
         }
@@ -272,7 +302,8 @@ public partial class GoPrevisApp
     void CancelShotExport(){_exportCancellation?.Cancel();if(_shotExportProgressDialog!=null){_shotExportProgressText.Text="Cancelling…";_shotExportProgressDialog.GetOkButton().Disabled=true;}}
     void ReportShotExport(double progress,string text)
     {
-        if(_shotExportProgressDialog==null)return;_shotExportProgress.Value=Math.Clamp(progress,0,1)*100;_shotExportProgressText.Text=text;
+        if(_shotExportProgressDialog==null)return;if(_exportPart is {} part){progress=part.From+Math.Clamp(progress,0,1)*part.Length;text=part.Label+text;}
+        _shotExportProgress.Value=Math.Clamp(progress,0,1)*100;_shotExportProgressText.Text=text;
     }
     async Task<Image> CaptureShotImage(SubViewport view,CancellationToken cancellation)
     {
@@ -292,11 +323,17 @@ public partial class GoPrevisApp
         finally{RenderingServer.FramePostDraw-=drawn;GetTree().ProcessFrame-=stepped;}
     }
     static void SaveShotPng(Image image,string path){var error=image.SavePng(path);if(error!=Godot.Error.Ok)throw new IOException("Could not save frame: "+path+" ("+error+").");}
-    static void RemoveShotScratch(string scratch,string exportDirectory)
+    /// <summary>One colour per visible object for every mask GoPrevis renders. Helpers without a surface take no colour.</summary>
+    (List<(Node Root,Color Color)> Objects,List<object> Legend) SegmentationColors()
     {
-        string root=Path.GetFullPath(exportDirectory).TrimEnd(Path.DirectorySeparatorChar)+Path.DirectorySeparatorChar,full=Path.GetFullPath(scratch);
-        if(!full.StartsWith(root,OperatingSystem.IsWindows()?StringComparison.OrdinalIgnoreCase:StringComparison.Ordinal)||Path.GetFileName(full)!=".frames")throw new IOException("The export scratch path is invalid.");
-        if(Directory.Exists(full))Directory.Delete(full,true);
+        var objects=new List<(Node Root,Color Color)>();var legend=new List<object>();
+        foreach(var entry in _entries)
+        {
+            if(entry.Data.Light!=null||IsNullHelperKind(entry.Data.Kind)||entry.ModelProblem!=null)continue;
+            var color=ControlPassRenderer.InstanceColor(objects.Count);objects.Add((entry.Node,color));
+            legend.Add(new{id=entry.Data.Id,name=entry.Data.Name,kind=entry.Data.Kind,hex="#"+color.ToHtml(false).ToUpperInvariant(),rgb=new[]{(int)color.R8,(int)color.G8,(int)color.B8}});
+        }
+        return(objects,legend);
     }
     public async Task<ShotExportResult> ExportShotAsync(ShotExportSettings settings,CancellationToken cancellation=default)
     {
@@ -308,100 +345,50 @@ public partial class GoPrevisApp
         ReleasePoseViewportDrag();ReleaseObjectGizmoDrag();EndArrangeDrag();bool wasPlaying=_playing;double originalTime=_time;
         var targetCamera=string.IsNullOrEmpty(settings.CameraId)?_cameras.First(c=>c.Id==ActiveCameraId):_cameras.FirstOrDefault(c=>c.Id==settings.CameraId)??throw new ArgumentException("Unknown export camera ID: "+settings.CameraId);
         string cameraId=targetCamera.Id,cameraName=targetCamera.Name,inspectorSection=_inspectorSection;string? selectedObject=_selected?.Data.Id,selectedCamera=_selectedCamera?.Id;
-        Directory.CreateDirectory(directory);string scratch=Path.Combine(directory,".frames"),manifestPath=Path.Combine(directory,"manifest.json");
+        Directory.CreateDirectory(directory);string manifestPath=Path.Combine(directory,"manifest.json");
         var passes=new List<string>();
         if(settings.IncludeColor)passes.Add("color");
         if(settings.IncludeDepth)passes.Add("depth");
         if(settings.IncludePose)passes.Add("pose");
         if(settings.IncludeNormal)passes.Add("normal");
         if(settings.IncludeSegmentation)passes.Add("segmentation");
-        var frameDirectories=passes.ToDictionary(pass=>pass,pass=>Path.Combine(settings.ExportPngSequence?directory:scratch,pass));
-        foreach(var folder in frameDirectories.Values)Directory.CreateDirectory(folder);
-        // When both 16-bit PNG depth and MP4 depth are requested, keep 8-bit frames in scratch for ffmpeg.
-        string depthVideoDirectory=settings.IncludeDepth&&settings.Depth16Bit&&settings.ExportPngSequence&&settings.ExportMp4?Path.Combine(scratch,"depth8"):frameDirectories.GetValueOrDefault("depth","");
-        if(settings.IncludeDepth&&settings.Depth16Bit&&settings.ExportPngSequence&&settings.ExportMp4)Directory.CreateDirectory(depthVideoDirectory);
-        string poseAnnotations=Path.Combine(directory,"pose");if(settings.IncludePose)Directory.CreateDirectory(poseAnnotations);
-        var segObjects=new List<(Node Root,Color Color)>();
-        var segLegend=new List<object>();
-        if(settings.IncludeSegmentation)
-        {
-            int idx=0;
-            foreach(var entry in _entries)
-            {
-                if(entry.Data.Light!=null)continue;
-                var col=ControlPassRenderer.InstanceColor(idx++);
-                segObjects.Add((entry.Node,col));
-                segLegend.Add(new{id=entry.Data.Id,name=entry.Data.Name,kind=entry.Data.Kind,hex="#"+col.ToHtml(false).ToUpperInvariant(),rgb=new[]{(int)Math.Round(col.R*255),(int)Math.Round(col.G*255),(int)Math.Round(col.B*255)}});
-            }
-        }
-        var frames=new List<object>();var videos=new Dictionary<string,VideoProbeInfo>();string status="rendering";string? failure=null;SubViewport? view=null;ControlPassRenderer? controls=null;
+        var (segObjects,segLegend)=SegmentationColors();
+        var frames=new List<object>();var videos=new Dictionary<string,VideoProbeInfo>();string status="rendering";string? failure=null;FrameRenderer? renderer=null;string? mix=null;var soundProblems=new List<string>();
         // The shot's content for the manifest (GoPrevisShotContent.cs): the document as exported, and when the camera sees each object.
-        var shotDocument=Snapshot();var visibility=new ShotFrameTracker();var stillBounds=new Dictionary<string,Aabb>(StringComparer.Ordinal);
-        void WriteManifest()=>File.WriteAllText(manifestPath,JsonSerializer.Serialize(new{application="GoPrevis",version=AppVersion,status,failure,createdUtc=DateTime.UtcNow,camera=new{id=cameraId,name=cameraName},settings,frameCount=settings.FrameCount,completedFrames=frames.Count,mediaDurationSeconds=settings.MediaDuration,timeSampling="start + frameIndex / fps; end exclusive",depthBitDepth=settings.Depth16Bit&&settings.ExportPngSequence?16:8,depthEncoding=settings.Depth16Bit&&settings.ExportPngSequence?"linear camera-Z: 16-bit grayscale PNG (65535=near, 0=far/background); 8-bit MP4":"linear camera-Z: white near, black far/background; RGB8",normalEncoding=settings.IncludeNormal?"camera view-space unit normals; rgb=normalize(normal)*0.5+0.5; black=background":null,segmentationLegend=settings.IncludeSegmentation?segLegend:null,poseFormat=settings.IncludeNativeRigs?"human COCO-18 + native animal rigs":"human COCO-18 body",editorHelpersExcluded=true,shot=ShotContent(shotDocument,cameraId,visibility,settings.FrameTime(0)+frames.Count/(double)settings.Fps),frames,videos},_json));
+        settings.StateId??=_workingStateId;if(settings.StateId!=""&&_states.All(s=>s.Id!=settings.StateId))throw new ArgumentException("Unknown state: "+settings.StateId);var hidden=settings.WithoutCharacters?ActorIds().ToHashSet(StringComparer.Ordinal):null;
+        var shotDocument=Snapshot();shotDocument.WorkingStateId=settings.StateId;var visibility=new ShotFrameTracker();var stillBounds=new Dictionary<string,Aabb>(StringComparer.Ordinal);
+        void WriteManifest()=>File.WriteAllText(manifestPath,JsonSerializer.Serialize(new{application="GoPrevis",version=AppVersion,status,failure,soundProblems,createdUtc=DateTime.UtcNow,camera=new{id=cameraId,name=cameraName},settings,frameCount=settings.FrameCount,completedFrames=frames.Count,mediaDurationSeconds=settings.MediaDuration,timeSampling="start + frameIndex / fps; end exclusive",depthBitDepth=settings.Depth16Bit&&settings.ExportPngSequence?16:8,depthEncoding=settings.Depth16Bit&&settings.ExportPngSequence?"linear camera-Z: 16-bit grayscale PNG (65535=near, 0=far/background); 8-bit MP4":"linear camera-Z: white near, black far/background; RGB8",normalEncoding=settings.IncludeNormal?"camera view-space unit normals; rgb=normalize(normal)*0.5+0.5; black=background":null,segmentationLegend=settings.IncludeSegmentation?segLegend:null,poseFormat=settings.IncludeNativeRigs?"human COCO-18 + native animal rigs":"human COCO-18 body",editorHelpersExcluded=true,shot=ShotContent(shotDocument,cameraId,visibility,settings.FrameTime(0)+frames.Count/(double)settings.Fps),frames,videos},_json));
+        async Task StopRendering(){if(renderer!=null)await renderer.DisposeAsync();}
         _exportBusy=true;SetPlaying(false);RefreshHistoryControls();
         try
         {
-            WriteManifest();view=new SubViewport{Size=new Vector2I(settings.Width,settings.Height),World3D=_sceneViewport.World3D,RenderTargetUpdateMode=SubViewport.UpdateMode.Once,PositionalShadowAtlasSize=2048,Msaa3D=Viewport.Msaa.Msaa4X};AddChild(view);
-            var camera=new Camera3D{Current=true,CullMask=1,KeepAspect=Camera3D.KeepAspectEnum.Width};view.AddChild(camera);controls=new ControlPassRenderer(_world,camera,settings.DepthNear,settings.DepthFar);stillBounds=ShotStillBounds();var frameSize=new Vector2(settings.Width,settings.Height);
-            var humans=_entries.Where(e=>e.Node is RiggedActor).Select(e=>new PoseActorSample(e.Data.Id,e.Data.Name,(RiggedActor)e.Node)).ToArray();
-            var native=settings.IncludeNativeRigs?_entries.Where(e=>e.NativeTrack!=null).Select(e=>new NativePoseActorSample(e.Data.Id,e.Data.Name,e.NativeTrack!.ModelRoot as Node3D??e.Node)).ToArray():Array.Empty<NativePoseActorSample>();
+            await FinishShotPicturesAsync();_sceneView=new(settings.StateId,cameraId,hidden);SetTime(settings.StartSeconds);WriteManifest();stillBounds=ShotStillBounds();var frameSize=new Vector2(settings.Width,settings.Height);
+            mix=await WriteSoundMixAsync(new[]{(settings.StartSeconds,settings.MediaDuration)},soundProblems,cancellation);
+            if(mix!=null&&!(settings.ExportMp4&&settings.IncludeColor))await WriteWavAsync(mix,Path.Combine(directory,"sound.wav"),cancellation);
+            renderer=new FrameRenderer(this,new FrameRenderPlan{Directory=directory,Width=settings.Width,Height=settings.Height,Fps=settings.Fps,Passes=passes,Png=settings.ExportPngSequence,Mp4=settings.ExportMp4,Depth16=settings.Depth16Bit,DepthNear=settings.DepthNear,DepthFar=settings.DepthFar,NativeRigs=settings.IncludeNativeRigs,PoseTolerance=settings.PoseOcclusionTolerance,StateId=settings.StateId,Hidden=hidden,MaskObjects=segObjects,Sound=mix==null?null:SoundInput(mix)});
             for(int frame=0;frame<settings.FrameCount;frame++)
             {
-                cancellation.ThrowIfCancellationRequested();double sampleTime=settings.FrameTime(frame);SetTime(sampleTime);var shot=_cameras.Single(c=>c.Id==cameraId).Rig.ShotCamera;
-                camera.GlobalTransform=new Transform3D(shot.GlobalBasis.Orthonormalized(),shot.GlobalPosition);camera.Fov=shot.Fov;camera.Near=shot.Near;camera.Far=shot.Far;string filename=frame.ToString("D6")+".png";
-                TrackShotVisibility(visibility,camera,frameSize,sampleTime,stillBounds);
-                if(settings.IncludeColor){using var image=await CaptureShotImage(view,cancellation);SaveShotPng(image,Path.Combine(frameDirectories["color"],filename));}
-                if(settings.IncludeNormal){controls.BeginNormalPass();try{using var normalImage=await CaptureShotImage(view,cancellation);SaveShotPng(normalImage,Path.Combine(frameDirectories["normal"],filename));}finally{controls.EndNormalPass();}}
-                if(settings.IncludeSegmentation){controls.BeginSegmentationPass(segObjects);try{using var maskImage=await CaptureShotImage(view,cancellation);SaveShotPng(maskImage,Path.Combine(frameDirectories["segmentation"],filename));}finally{controls.EndSegmentationPass();}}
-                Image? depth=null;
-                try
-                {
-                    if(settings.IncludeDepth&&settings.Depth16Bit&&settings.ExportPngSequence)
-                    {
-                        controls.BeginDepth16Pass();
-                        Image encoded;
-                        try{encoded=await CaptureShotImage(view,cancellation);}finally{controls.EndDepthPass();}
-                        using(encoded)
-                        {
-                            ControlPassRenderer.UnpackDepth16(encoded,out var pixels16,out depth);
-                            Png16BitWriter.WriteGrayscale16(Path.Combine(frameDirectories["depth"],filename),settings.Width,settings.Height,pixels16);
-                            if(settings.ExportMp4)SaveShotPng(depth,Path.Combine(depthVideoDirectory,filename));
-                        }
-                    }
-                    else
-                    {
-                        if(settings.IncludeDepth||settings.IncludePose){controls.BeginDepthPass();try{depth=await CaptureShotImage(view,cancellation);}finally{controls.EndDepthPass();}}
-                        if(settings.IncludeDepth)SaveShotPng(depth!,Path.Combine(frameDirectories["depth"],filename));
-                    }
-                    if(settings.IncludePose){var pose=controls.RenderPose(humans,depth,sampleTime,native,settings.PoseOcclusionTolerance);using(pose.Image)SaveShotPng(pose.Image,Path.Combine(frameDirectories["pose"],filename));File.WriteAllText(Path.Combine(poseAnnotations,frame.ToString("D6")+".json"),JsonSerializer.Serialize(pose.Annotation,_json));}
-                }
-                finally{depth?.Dispose();}
-                frames.Add(new{index=frame,timeSeconds=sampleTime,cameraPosition=Array3(camera.GlobalPosition),cameraRotationDegrees=Array3(camera.GlobalRotationDegrees),horizontalFovDegrees=camera.Fov,focalLengthMm=_cameras.Single(c=>c.Id==cameraId).Rig.FocalLengthMm,near=camera.Near,far=camera.Far});
-                ReportShotExport((frame+1)/(double)settings.FrameCount*(settings.ExportMp4?.8:1),"Rendering frame "+(frame+1)+" / "+settings.FrameCount);
+                double sampleTime=settings.FrameTime(frame);
+                await renderer.RenderAsync(sampleTime,frame,targetCamera,cancellation,()=>TrackShotVisibility(visibility,renderer.Camera,frameSize,sampleTime,stillBounds));
+                var camera=renderer.Camera;
+                frames.Add(new{index=frame,timeSeconds=sampleTime,cameraPosition=Array3(camera.GlobalPosition),cameraRotationDegrees=Array3(camera.GlobalRotationDegrees),horizontalFovDegrees=camera.Fov,focalLengthMm=targetCamera.Rig.FocalLengthMm,sensorWidthMm=targetCamera.Rig.SensorWidthMm,shiftX=targetCamera.Rig.Shift.X,shiftY=targetCamera.Rig.Shift.Y,focus=targetCamera.Rig.DepthOfField?new{aperture=targetCamera.Rig.Aperture,distance=targetCamera.Rig.FocusDistance}:null,near=camera.Near,far=camera.Far});
+                ReportShotExport((frame+1)/(double)settings.FrameCount*.98,"Rendering frame "+(frame+1)+" / "+settings.FrameCount);
             }
-            controls.Dispose();controls=null;status=settings.ExportMp4?"encoding":"complete";WriteManifest();
-            if(settings.ExportMp4)
-            {
-                for(int i=0;i<passes.Count;i++)
-                {
-                    string pass=passes[i];int index=i;string output=Path.Combine(directory,pass+".mp4");
-                    string sourceDir=pass=="depth"&&!string.IsNullOrEmpty(depthVideoDirectory)?depthVideoDirectory:frameDirectories[pass];
-                    await ShotVideoEncoder.EncodeAsync(sourceDir,output,settings.Fps,settings.Width,settings.Height,p=>ReportShotExport(.8+.2*(index+p)/passes.Count,"Encoding "+pass+" video…"),cancellation);
-                    videos[pass]=await ShotVideoEncoder.ProbeAsync(output,cancellation);
-                }
-            }
-            if(!settings.ExportPngSequence||Directory.Exists(scratch))RemoveShotScratch(scratch,directory);status="complete";WriteManifest();ReportShotExport(1,"Export complete");return new ShotExportResult(directory,settings.FrameCount,videos,manifestPath);
+            ReportShotExport(.99,"Finishing files…");status="encoding";
+            videos=await renderer.FinishAsync(cancellation);
+            status="complete";WriteManifest();ReportShotExport(1,"Export complete");return new ShotExportResult(directory,settings.FrameCount,videos,manifestPath);
         }
-        catch(OperationCanceledException){status="cancelled";WriteManifest();if(!settings.ExportPngSequence)RemoveShotScratch(scratch,directory);throw;}
-        catch(Exception ex){status="failed";failure=ex.Message;WriteManifest();throw;}
+        catch(OperationCanceledException){status="cancelled";await StopRendering();WriteManifest();throw;}
+        catch(Exception ex){status="failed";failure=ex.Message;await StopRendering();WriteManifest();throw;}
         finally
         {
             try
             {
-                controls?.Dispose();view?.QueueFree();
+                await StopRendering();
+                if (mix != null) TemporaryFiles.Remove(mix);
                 if(IsInsideTree())
                 {
-                    SetTime(originalTime);RestoreInteractionSelection(selectedObject,selectedCamera);ShowInspectorSection(inspectorSection);SetPlaying(wasPlaying);
+                    _sceneView=null;SetTime(originalTime);RestoreInteractionSelection(selectedObject,selectedCamera);ShowInspectorSection(inspectorSection);SetPlaying(wasPlaying);
                     for(int i=0;i<2&&IsInsideTree();i++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
                 }
             }

@@ -84,19 +84,21 @@ public partial class GoPrevisApp
         !string.IsNullOrWhiteSpace(ov.AlbedoTexturePath) || ov.AlbedoColor != null || ov.Unshaded.HasValue ||
         ov.DoubleSided.HasValue || !string.IsNullOrWhiteSpace(ov.AlphaMode) || ov.Roughness.HasValue ||
         ov.Metallic.HasValue || ov.UvScale != null || ov.UvOffset != null;
-    static BaseMaterial3D BuildPartOverrideMaterial(Material? source, PartOverrideData ov)
+    BaseMaterial3D BuildPartOverrideMaterial(Material? source, PartOverrideData ov)
     {
         BaseMaterial3D mat = source is BaseMaterial3D existing ? (BaseMaterial3D)existing.Duplicate() : new StandardMaterial3D { Roughness = 0.85f };
         mat.ResourceName = "GoPrevis part override";
-        if (!string.IsNullOrWhiteSpace(ov.AlbedoTexturePath))
+        // The part keeps its other settings while its image is missing; the missing files dialog offers to find it.
+        if (AssetLocator.Exists(ov.AlbedoTexturePath))
         {
-            if (!System.IO.File.Exists(ov.AlbedoTexturePath))
-                throw new System.IO.FileNotFoundException("Part override texture not found: " + System.IO.Path.GetFileName(ov.AlbedoTexturePath), ov.AlbedoTexturePath);
-            using var img = Image.LoadFromFile(ov.AlbedoTexturePath);
-            if (img == null || img.IsEmpty())
-                throw new InvalidOperationException("Could not decode part override image: " + System.IO.Path.GetFileName(ov.AlbedoTexturePath));
-            mat.AlbedoTexture = ImageTexture.CreateFromImage(img);
-            if (ov.AlbedoColor == null) mat.AlbedoColor = Colors.White;
+            using var img = Image.LoadFromFile(AssetLocator.Locate(ov.AlbedoTexturePath!));
+            if (img == null || img.IsEmpty()) _unreadableImages.Add(ov.AlbedoTexturePath!);
+            else
+            {
+                _unreadableImages.Remove(ov.AlbedoTexturePath!);
+                mat.AlbedoTexture = ImageTexture.CreateFromImage(img);
+                if (ov.AlbedoColor == null) mat.AlbedoColor = Colors.White;
+            }
         }
         if (ov.AlbedoColor is { Length: >= 3 } col)
             mat.AlbedoColor = new Color(col[0], col[1], col[2], col.Length >= 4 ? col[3] : 1f);
@@ -142,7 +144,7 @@ public partial class GoPrevisApp
             {
                 foreach(var ov in partOverrides)
                 {
-                    var targets = state.Meshes.Where(m => GodotObject.IsInstanceValid(m.Mesh) && m.Mesh.Mesh != null && string.Equals(m.PartPath, ov.PartPath, StringComparison.Ordinal));
+                    var targets = state.Meshes.Where(m => GodotObject.IsInstanceValid(m.Mesh) && m.Mesh.Mesh != null && SamePart(entry.Data, m.PartPath, ov.PartPath));
                     foreach(var mState in targets)
                     {
                         if(ov.Hidden.HasValue) mState.Mesh.Visible = !ov.Hidden.Value;
@@ -242,7 +244,8 @@ public partial class GoPrevisApp
             {
                 var binding=AnimationBindings(entry.Data.Id).FirstOrDefault(x=>x.Path=="Opacity");
                 if(binding==null)continue;
-                if(_autoKey||binding.Curve()?.Keys.Count>0)PropertyCurveRuntime.Upsert(binding.EnsureCurve(),_time,norm);
+                if(WriteState(entry.Data.Id,"Opacity",norm)){}
+                else if(_autoKey||binding.Curve()?.Keys.Count>0)PropertyCurveRuntime.Upsert(binding.EnsureCurve(),_time,norm);
                 else entry.Data.Appearance.Opacity=(float)norm;
             }
             SetTime(_time);RefreshAnimatedProperties();
@@ -272,10 +275,12 @@ public partial class GoPrevisApp
         PushUndo();
         foreach(var entry in targets)
         {
+            if(WriteStateColor(entry,color))continue;
             entry.Data.Appearance??=new();
             entry.Data.Appearance.ColorOverride=color is {} chosen?new[]{Math.Clamp(chosen.R,0,1),Math.Clamp(chosen.G,0,1),Math.Clamp(chosen.B,0,1)}:null;
             ApplyObjectAppearance(entry);
         }
+        if(_stateChanges.Count>0)SetTime(_time);
         UpdateObjectAppearanceInspector();
     }
     void UpdateObjectAppearanceInspector()
@@ -291,7 +296,7 @@ public partial class GoPrevisApp
             var lead=materialTargets.FirstOrDefault(e=>e==_selected)??materialTargets[0];
             if(_objectOpacity!=null)
             {
-                double opacity=Math.Clamp(PropertyCurveRuntime.Evaluate(lead.Data.PropertyAnimation.Channels.GetValueOrDefault("Opacity"),_time,lead.Data.Appearance?.Opacity??1),0,1);
+                double opacity=Math.Clamp(StateValue(lead.Data.Id,"Opacity")??PropertyCurveRuntime.Evaluate(lead.Data.PropertyAnimation.Channels.GetValueOrDefault("Opacity"),_time,lead.Data.Appearance?.Opacity??1),0,1);
                 _objectOpacity.Value=opacity*100;
             }
             var color=AppearanceColor(lead.Data.Appearance??new());if(color==null){var mesh=Descendants(lead.Node).OfType<MeshInstance3D>().FirstOrDefault(m=>m.Mesh!=null);color=mesh?.GetActiveMaterial(0) is BaseMaterial3D material?material.AlbedoColor:new Color("b8bcc8");}

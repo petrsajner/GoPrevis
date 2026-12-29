@@ -60,9 +60,9 @@ public static class CameraFramingCatalog
         if(preset.Id=="current-view")
         {
             if(!workingView.Origin.IsFinite()||!workingView.Basis.IsFinite())throw new ArgumentException("The working camera view is invalid.");
-            float fov=float.IsFinite(horizontalWorkingFov)?Math.Clamp(horizontalWorkingFov,7,132):50;
+            float fov=float.IsFinite(horizontalWorkingFov)?Math.Clamp(horizontalWorkingFov,1,179):50;
             rig.GlobalTransform=new Transform3D(workingView.Basis.Orthonormalized(),workingView.Origin);rig.Scale=scale;
-            rig.FocalLengthMm=Math.Clamp(StudioCameraRig.SensorWidthMm/(2*Mathf.Tan(Mathf.DegToRad(fov)*.5f)),8,300);return;
+            rig.FocalLengthMm=rig.SensorWidthMm/(2*Mathf.Tan(Mathf.DegToRad(fov)*.5f));return;
         }
         var bounds=subject.WorldBounds;float extent=Math.Max(.2f,bounds.Size.Length());
         var forward=Horizontal(subject.Forward,Vector3.Forward);
@@ -94,7 +94,7 @@ public static class CameraFramingCatalog
         }
         var orientation=Looking(Vector3.Zero,-direction,up).Basis;
         if(roll!=0)orientation*=new Basis(Vector3.Back,roll);
-        float distance=FitDistance(region,focus,orientation,lens,padding,aspectRatio);
+        float distance=FitDistance(region,focus,orientation,lens*StudioCameraRig.FullFrameWidthMm/rig.SensorWidthMm,padding,aspectRatio);
         var origin=focus+orientation.Z*distance;
         // Low-angle cameras stay above the subject's support plane. Fitting is
         // recalculated after lifting so the silhouette still stays inside frame.
@@ -105,7 +105,7 @@ public static class CameraFramingCatalog
             {
                 float horizontal=new Vector2(origin.X-focus.X,origin.Z-focus.Z).Length();
                 direction=(forward*horizontal+Vector3.Up*(minimumY-focus.Y)).Normalized();orientation=Looking(Vector3.Zero,-direction,Vector3.Up).Basis;
-                distance=FitDistance(region,focus,orientation,lens,padding,aspectRatio);origin=focus+orientation.Z*distance;
+                distance=FitDistance(region,focus,orientation,lens*StudioCameraRig.FullFrameWidthMm/rig.SensorWidthMm,padding,aspectRatio);origin=focus+orientation.Z*distance;
                 if(origin.Y<minimumY)origin.Y=minimumY;
                 orientation=Looking(origin,focus,Vector3.Up).Basis;
             }
@@ -142,9 +142,10 @@ public static class CameraFramingCatalog
         var points=new[]{subject.Head,subject.Pelvis,subject.LeftShoulder,subject.RightShoulder};var min=points.Aggregate((a,b)=>a.Min(b));var max=points.Aggregate((a,b)=>a.Max(b));
         return new Aabb(min-Vector3.One*radius,max-min+Vector3.One*radius*2);
     }
+    /// <param name="lens">Focal length as on a full-frame sensor.</param>
     static float FitDistance(Aabb region,Vector3 focus,Basis camera,float lens,float padding,float aspectRatio)
     {
-        float horizontal=StudioCameraRig.SensorWidthMm/(2*lens),vertical=horizontal/aspectRatio;float distance=.12f;
+        float horizontal=StudioCameraRig.FullFrameWidthMm/(2*lens),vertical=horizontal/aspectRatio;float distance=.12f;
         var inverse=camera.Inverse();
         for(int i=0;i<8;i++)
         {

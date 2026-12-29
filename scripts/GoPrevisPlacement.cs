@@ -52,7 +52,7 @@ public partial class GoPrevisApp
     }
     bool TryPlacementSurface(Entry source,Vector2 input,out Vector3 point)
     {
-        var screen=ObjectGizmoToViewport(input);var from=_editorCamera.ProjectRayOrigin(screen);var direction=_editorCamera.ProjectRayNormal(screen);
+        var screen=ObjectGizmoToViewport(input);var from=_editorCamera.PickRayOrigin(screen);var direction=_editorCamera.PickRayNormal(screen);
         var hit=IntersectSceneRay(PlacementQuery(from,from+direction*_editorCamera.Far,source));point=Vector3.Zero;if(hit.Count==0)return false;
         point=hit["position"].AsVector3();var normal=hit["normal"].AsVector3();
         if(normal.Dot(Vector3.Up)<.5f)

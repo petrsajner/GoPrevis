@@ -171,6 +171,13 @@ public partial class GoPrevisApp
     }
     static string McpText(JsonObject args,string key) =>
         args[key]?.GetValue<string>() is { Length: >0 } text ? text : throw new ArgumentException(key+" is required.");
+    /// <summary>A frame rate, or null when it is not given. 23.976 means 24000/1001.</summary>
+    static double? McpRate(JsonNode args,string key)
+    {
+        if(args[key] is not {} node)return null;
+        if(node.GetValueKind()!=JsonValueKind.Number||!double.TryParse(node.ToJsonString(),System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out double fps)||fps<=0)throw new ArgumentException(key+" must be a positive number.");
+        return FrameRates.Exact(fps);
+    }
     static double McpNumber(JsonObject args,string key) =>
         args[key]?.GetValue<double>() is double n && double.IsFinite(n) ? n : throw new ArgumentException(key+" must be a finite number.");
     static JsonObject McpResult(object value) => new() { ["content"]= new JsonArray(new JsonObject {
@@ -195,8 +202,8 @@ public partial class GoPrevisApp
                     return McpAnimatedExportStatus(args,name=="cancel_scene_export");
                 if(name is "get_render_batch_status" or "cancel_render_batch")
                     return McpBatchRenderStatus(args,name=="cancel_render_batch");
-                bool reading=name is "get_scene" or "get_properties" or "search_library" or "inspect_object";
-                bool rendering=name is "inspect_view" or "preview_frame" or "sample_scene" or "query_visibility" or "render_batch";
+                bool reading=name is "get_scene" or "get_states" or "get_properties" or "search_library" or "inspect_object";
+                bool rendering=name is "inspect_view" or "preview_frame" or "sample_scene" or "query_visibility" or "render_batch" or "check_continuity" or "find_outdated_renders";
                 if (IsBusy || _projectTransitionActive || !reading && (_numericGesture || _rightDown || _middleDown ||
                     Input.IsMouseButtonPressed(MouseButton.Left) || !rendering && (
                     GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit || Descendants(this).OfType<Window>().Any(w => w.Visible))))
@@ -213,6 +220,9 @@ public partial class GoPrevisApp
                     "save_project_as" => McpSaveProject(args, true),
                     "get_scene" => McpScene(args),
                     "get_properties" => McpProperties(args),
+                    "get_states" => McpStates(args),
+                    "check_continuity" => await McpCheckContinuity(args,cancellation),
+                    "find_outdated_renders" => await McpFindOutdated(args,cancellation),
                     "inspect_object" => McpResult(AgentInspectObject(args)),
                     "inspect_view" => await McpInspectionView(args,cancellation),
                     "search_library" => McpJsonText(AiReadTool("search_library",args).GetAwaiter().GetResult()),
@@ -246,14 +256,15 @@ public partial class GoPrevisApp
             var b=PlacementWorldBounds(e);
             return new {id=e.Data.Id,name=e.Data.Name,kind=e.Data.Kind,assetId=e.Data.LibraryModelId,
                 position=Array3(e.Node.GlobalPosition),rotation=Array3(e.Node.GlobalRotationDegrees),scale=Array3(e.Node.Scale),
-                parent=e.Data.Parent?.TargetId, visible=e.Node.Visible, bounds=new {min=Array3(b.Position),max=Array3(b.End)},
+                parent=ParentIdAt(e.Data,_time) is {Length:>0} holder?holder:null, attachments=e.Data.Attachments.Count>0?DescribeAttachments(e):null, visible=e.Shown, hiddenBy=VisibilityReason(e).HiddenBy, model=e.Data.ModelSource==null?null:ModelLabel(e.Data.ModelPath,e.Data.ModelSource), bounds=new {min=Array3(b.Position),max=Array3(b.End)},
                 pathPoints=e.Data.Path.Points.Count,faceTravel=e.Data.Path.OrientToPath,motionClips=e.Data.MotionClips.Count};
         });
         string revision=McpDocumentRevision();
         return McpResult(new {project=ProjectDisplayName,projectPath=_projectPath,editorPid=System.Environment.ProcessId,version=AppVersion,mcpUrl=_mcpHttp?.EndpointUrl,revision,unsaved=_projectDirty,selectedId=McpSelection,
-            activeCameraId=ActiveCameraId,time=_time,duration=_duration,fps=_fps,width=ProjectResolution.X,height=ProjectResolution.Y,totalObjects=matched.Length,offset,
+            activeCameraId=ActiveCameraId,time=_time,duration=_duration,fps=_fps,width=ProjectResolution.X,height=ProjectResolution.Y,totalObjects=matched.Length,offset,workingStateId=_states.Count==0?null:_workingStateId==""?"scene":_workingStateId,states=_states.Count==0?null:_states.Select(s=>new{id=s.Id,name=s.Name}),
+            shots=PlacedShots().Select(s=>new{id=s.Shot.Id,name=s.Shot.Name,cameraId=s.Shot.CameraId,start=s.Shot.Start,end=s.Shot.End,stateId=s.Shot.StateId==""?null:s.Shot.StateId,cutStart=s.CutStart,notes=s.Shot.Notes}),sounds=_sounds.Select(s=>new{id=s.Id,name=s.Name,path=s.Path,start=s.Start,offset=s.Offset,duration=s.Duration,volumeDb=s.Volume,muted=s.Muted,problem=FileOf(s).Problem}),
             coordinates="Y up; metres; Euler degrees; camera looks down local -Z",objects,
-            cameras=_cameras.Select(c=>new{id=c.Id,name=c.Name,position=Array3(c.Rig.GlobalPosition),rotation=Array3(c.Rig.GlobalRotationDegrees),forward=Array3(-c.Rig.ShotCamera.GlobalBasis.Z.Normalized()),lens=c.Rig.FocalLengthMm})});
+            cameras=_cameras.Select(c=>new{id=c.Id,name=c.Name,position=Array3(c.Rig.GlobalPosition),rotation=Array3(c.Rig.GlobalRotationDegrees),forward=Array3(-c.Rig.ShotCamera.GlobalBasis.Z.Normalized()),lens=c.Rig.FocalLengthMm,optics=c.Optics})});
     }
     JsonObject McpProperties(JsonObject args)
     {
@@ -263,7 +274,7 @@ public partial class GoPrevisApp
         if(bindings.Count==0)throw new ArgumentException("Unknown target: "+id);
         var filtered=bindings.Where(b=>(b.Path+" "+b.Label).Contains(query,StringComparison.OrdinalIgnoreCase)).ToArray();
         return McpResult(new { id,total=filtered.Length,revision=McpDocumentRevision(),properties=filtered.Skip(offset).Take(limit)
-            .Select(b=>new {path=b.Path,b.Label,b.Unit,b.Minimum,b.Maximum,b.Discrete,value=b.Read(),keys=b.Curve()?.Keys.Count??0}) });
+            .Select(b=>new {path=b.Path,b.Label,b.Unit,b.Minimum,b.Maximum,b.Discrete,value=ShownValue(b),keys=b.Curve()?.Keys.Count??0,shared=DecidingChange(id,b.Path)==null?(double?)null:b.Read(),overriddenBy=DecidingChange(id,b.Path) is {} held?new{changeId=held.Id,scope=ChangeScopeName(held)}:null}) });
     }
     JsonObject McpSelect(JsonObject args)
     {
@@ -323,11 +334,12 @@ public partial class GoPrevisApp
         {
             _mcpPreviewBusy=true;
             StopHistoryPlayback();
-            if(time!=previous)SetTime(time);
+            if(ViewFor(McpStateId(args),cameraId,McpHidden(args)) is {} shown){_sceneView=shown;SetTime(time);}
+            else if(time!=previous)SetTime(time);
             AddChild(view);
-            var camera=new Camera3D {Current=true,CullMask=1,KeepAspect=Camera3D.KeepAspectEnum.Width,
-                Fov=source.Rig.ShotCamera.Fov,Near=source.Rig.ShotCamera.Near,Far=source.Rig.ShotCamera.Far};
+            var camera=new Camera3D {Current=true,CullMask=1};source.Rig.CopyLensTo(camera);
             view.AddChild(camera);camera.GlobalTransform=source.Rig.ShotCamera.GlobalTransform;
+            using var focus=CaptureFocus(view,camera,source.Rig);
             using var image=await CaptureShotImage(view,cancellation);
             return new JsonObject {["content"]=new JsonArray(new JsonObject {["type"]="image",["mimeType"]="image/png",
                 ["data"]=Convert.ToBase64String(image.SavePngToBuffer())})};
@@ -335,7 +347,8 @@ public partial class GoPrevisApp
         finally
         {
             view.QueueFree();
-            if(time!=previous)SetTime(previous);
+            bool other=_sceneView!=null;_sceneView=null;
+            if(other||time!=previous)SetTime(previous);
             _mcpPreviewBusy=false;
             if(playing)SetPlaying(true);
         }

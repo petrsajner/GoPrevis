@@ -30,11 +30,11 @@ public partial class GoPrevisApp
 
         var fileMenu=new MenuButton{Text="File",FocusMode=FocusModeEnum.None};
         var filePopup=fileMenu.GetPopup();
-        foreach(var (id,title) in new[]{(0,"New scene"),(1,"Open project…"),(2,"Save project"),(8,"Save project as…"),(3,"Import motion…"),(4,"Import 3D model…"),(5,"Export shot…"),(6,"Export frame…"),(7,"Open car chase demo")})filePopup.AddItem(title,id);
-        filePopup.IdPressed+=id=>{if(IsBusy)return;switch(id){case 0:NewScene();break;case 1:OpenProject();break;case 2:SaveProject();break;case 3:ImportMotion();break;case 4:ImportModel();break;case 5:OpenShotExport();break;case 6:ExportFrame();break;case 7:OpenCarChaseDemo();break;case 8:SaveProjectAs();break;}};
+        foreach(var (id,title) in new[]{(0,"New scene"),(1,"Open project…"),(2,"Save project"),(8,"Save project as…"),(13,"Missing files…"),(3,"Import motion…"),(15,"Import object motion…"),(4,"Import 3D model…"),(14,"Import sound…"),(5,"Export shot…"),(6,"Export frame…"),(7,"Open car chase demo")}){filePopup.AddItem(title,id);if(id==1)AddRecentProjectsMenu(filePopup);}
+        filePopup.IdPressed+=id=>{if(id==2){SaveProject();return;}if(OperationRunning())return;switch(id){case 15:ImportObjectMotion();break;case 0:NewScene();break;case 1:OpenProject();break;case 2:SaveProject();break;case 3:ImportMotion();break;case 4:ImportModel();break;case 14:ImportSound();break;case 5:OpenShotExport();break;case 6:ExportFrame();break;case 7:OpenCarChaseDemo();break;case 8:SaveProjectAs();break;case 13:ShowMissingFiles();break;}};
         var editMenu=new MenuButton{Text="Edit",FocusMode=FocusModeEnum.None};
         foreach(var item in new[]{"Undo","Redo","Duplicate selected","Group under Null (Ctrl+G)","Delete selected"})editMenu.GetPopup().AddItem(item);
-        editMenu.GetPopup().IdPressed+=id=>{if(IsBusy)return;switch(id){case 0:Undo();break;case 1:Redo();break;case 2:DuplicateSelected();break;case 3:GroupSelectedUnderNull();break;case 4:DeleteSelected();break;}};
+        editMenu.GetPopup().IdPressed+=id=>{if(OperationRunning())return;switch(id){case 0:Undo();break;case 1:Redo();break;case 2:DuplicateSelected();break;case 3:GroupSelectedUnderNull();break;case 4:DeleteSelected();break;}};
         ConfigureTimelineEditMenu(editMenu.GetPopup());
 
         var addMenu=new MenuButton{Text="Add",FocusMode=FocusModeEnum.None};
@@ -48,7 +48,7 @@ public partial class GoPrevisApp
         addPopup.AddItem("Duplicate active camera",3);
         addPopup.AddSeparator();
         addPopup.AddItem("Blockout box",4);
-        addPopup.IdPressed+=id=>{if(IsBusy)return;switch(id){case 0:AddSceneLight("point_light");break;case 1:AddSceneLight("directional_light");break;case 2:AddCameraFromView(false);break;case 3:AddCameraFromView(true);break;case 4:AddFromLibrary("box");break;case 5:AddNullHelper();break;}};
+        addPopup.IdPressed+=id=>{if(OperationRunning())return;switch(id){case 0:AddSceneLight("point_light");break;case 1:AddSceneLight("directional_light");break;case 2:AddCameraFromView(false);break;case 3:AddCameraFromView(true);break;case 4:AddFromLibrary("box");break;case 5:AddNullHelper();break;}};
 
         var viewMenu=new MenuButton{Text="View",FocusMode=FocusModeEnum.None};
         var viewPopup=viewMenu.GetPopup();
@@ -65,20 +65,24 @@ public partial class GoPrevisApp
         viewPopup.AddSeparator();
         viewPopup.AddItem("Toggle Rule of thirds",9);
         viewPopup.AddItem("Toggle Safe frames",10);
-        viewPopup.IdPressed+=id=>{if(IsBusy)return;switch(id){case 0:SetEditorAxisView("Perspective");break;case 1:SetEditorAxisView("Top");break;case 2:SetEditorAxisView("Front");break;case 3:SetEditorAxisView("Right");break;case 4:SetEditorAxisView("Back");break;case 5:SetEditorAxisView("Left");break;case 6:TogglePilot();break;case 7:FrameSelected();break;case 8:if(_pilot)TogglePilot();ResetEditorView();RefreshViewportViewMenu();break;case 9:ChangeSceneSetting(s=>s.ShowRuleOfThirds=!s.ShowRuleOfThirds);break;case 10:ChangeSceneSetting(s=>s.ShowSafeFrames=!s.ShowSafeFrames);break;}};
+        viewPopup.IdPressed+=id=>{if(OperationRunning())return;switch(id){case 0:SetEditorAxisView("Perspective");break;case 1:SetEditorAxisView("Top");break;case 2:SetEditorAxisView("Front");break;case 3:SetEditorAxisView("Right");break;case 4:SetEditorAxisView("Back");break;case 5:SetEditorAxisView("Left");break;case 6:TogglePilot();break;case 7:FrameSelected();break;case 8:if(_pilot)TogglePilot();ResetEditorView();RefreshViewportViewMenu();break;case 9:ChangeSceneSetting(s=>s.ShowRuleOfThirds=!s.ShowRuleOfThirds);break;case 10:ChangeSceneSetting(s=>s.ShowSafeFrames=!s.ShowSafeFrames);break;}};
 
         var toolsMenu=new MenuButton{Text="Tools",FocusMode=FocusModeEnum.None};
         var toolsPopup=toolsMenu.GetPopup();
         toolsPopup.AddItem("Command Palette… (Ctrl+K)",949);
+        toolsPopup.AddItem("Scene states…",953);
+        toolsPopup.AddItem("Continuity checks…",954);
         toolsPopup.AddItem("Preferences & navigation…",950);
         toolsPopup.AddSeparator();
         ConfigureMcpMenu(toolsPopup);
         toolsPopup.AddItem("Python environment…",952);
         toolsPopup.IdPressed+=id=>
         {
-            if(IsBusy)return;
+            if(OperationRunning())return;
             if(id==949){OpenCommandPalette();return;}
             if(id==950){OpenPreferencesDialog();return;}
+            if(id==953){OpenStatesDialog();return;}
+            if(id==954){OpenChecksDialog();return;}
             if(id!=952)return;
             if(_pythonEnvironmentDialog==null)
             {
@@ -173,7 +177,7 @@ public partial class GoPrevisApp
 
         var right=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ExpandFill};right.AddThemeConstantOverride("separation",5);
         var previewToggle=Button("Preview",()=>{_previewAspect!.Visible=!_previewAspect.Visible;_previewViewport.RenderTargetUpdateMode=_previewAspect.Visible?SubViewport.UpdateMode.Always:SubViewport.UpdateMode.Disabled;});previewToggle.TooltipText="Show or hide the active camera preview";
-        _cameraChoice=new OptionButton{SizeFlagsHorizontal=SizeFlags.ExpandFill,FitToLongestItem=false,ClipText=true};_cameraChoice.ItemSelected+=i=>{if(!_refreshing&&i>=0&&i<_cameras.Count)SelectCamera(_cameras[(int)i]);};right.AddChild(Row(_cameraChoice,previewToggle));
+        _cameraChoice=new OptionButton{SizeFlagsHorizontal=SizeFlags.ExpandFill,FitToLongestItem=false,ClipText=true};_cameraChoice.ItemSelected+=i=>{if(!_refreshing&&i>=0&&i<_cameras.Count)SelectCamera(_cameras[(int)i]);};right.AddChild(Row(_cameraChoice,previewToggle));right.AddChild(BuildStateRow());
         _previewAspect=new AspectRatioContainer{Ratio=ProjectAspect,StretchMode=AspectRatioContainer.StretchModeEnum.Fit,CustomMinimumSize=new Vector2(0,144),MouseFilter=MouseFilterEnum.Ignore};
         _layoutCameraPreview=new SubViewportContainer{Stretch=true,MouseFilter=MouseFilterEnum.Ignore};
         _previewAspect.Resized+=FitCompactPreview;
@@ -181,7 +185,7 @@ public partial class GoPrevisApp
         _cameraInfo=Text("Active camera",11,true);_cameraInfo.ClipText=true;right.AddChild(_cameraInfo);
         _cameraQuickControls=new VBoxContainer();_cameraQuickControls.AddThemeConstantOverride("separation",4);right.AddChild(_cameraQuickControls);
         _pilotButton=Button("Camera view",TogglePilot,true);_pilotButton.AddThemeFontSizeOverride("font_size",11);_pilotButton.TooltipText="Enter or exit the active shot camera (Numpad 0).";
-        _lens=Spin(8,300,.1,35);_lens.CustomMinimumSize=new Vector2(58,0);_lens.ValueChanged+=ChangeCameraLens;
+        _lens=Spin(1,300,.1,35,true);_lens.CustomMinimumSize=new Vector2(58,0);_lens.ValueChanged+=ChangeCameraLens;
         var keyCam=Button("◆",CaptureCameraKey);keyCam.TooltipText="Key active camera transform and focal length";keyCam.AddThemeFontSizeOverride("font_size",11);
         var quickRow=Row(_pilotButton,Text("Lens",11,true),_lens,Text("mm",10,true),keyCam);quickRow.AddThemeConstantOverride("separation",4);
         _cameraQuickControls.AddChild(quickRow);
@@ -213,15 +217,16 @@ public partial class GoPrevisApp
         _timeDisplayButton=TransportBtn("00:00:00","Click to switch between Timecode (MM:SS:FF) and Frame counter",ToggleTimeDisplayFormat);
         _timeDisplayButton.CustomMinimumSize=new Vector2(62,0);
         _scrub=new HSlider{MinValue=0,MaxValue=_duration,Step=1.0/_fps,SizeFlagsHorizontal=SizeFlags.ExpandFill};_scrub.ValueChanged+=v=>{if(!_refreshing)SetTime(v);};
-        _durationField=Spin(1,MaxSceneDuration,.1,_duration);_durationField.CustomMinimumSize=new Vector2(52,0);_durationField.SizeFlagsHorizontal=SizeFlags.ShrinkEnd;_durationField.TooltipText="Scene duration in seconds";_durationField.ValueChanged+=v=>{if(_refreshing||IsBusy)return;PushUndo();_duration=v;_scrub.MaxValue=v;_animationTimeRange.SetDocument(_duration,_fps);SetTime(Math.Min(_time,v));};
-        _fpsChoice=new OptionButton();foreach(int f in ProjectFrameRates)_fpsChoice.AddItem(f.ToString(),f);_fpsChoice.Select(Array.IndexOf(ProjectFrameRates,_fps));_fpsChoice.TooltipText="Scene frame rate · more options in Project setup";_fpsChoice.ItemSelected+=i=>{if(!_refreshing)ChangeProjectFps(_fpsChoice.GetItemId((int)i));};
-        var transport=Row(toStart,prevFrame,_play,nextFrame,prevKey,nextKey,_autoKeyButton,_timeDisplayButton,_timeLabel,_scrub,Text("Len",10,true),_durationField,Text("fps",10,true),_fpsChoice);transport.AddThemeConstantOverride("separation",3);timelinePane.AddChild(CompactPanel(transport,5,2));
+        _durationField=Spin(.1,600,.1,_duration,true);_durationField.CustomMinimumSize=new Vector2(52,0);_durationField.SizeFlagsHorizontal=SizeFlags.ShrinkEnd;_durationField.TooltipText="Scene duration in seconds";_durationField.ValueChanged+=v=>{if(_refreshing||IsBusy)return;PushUndo();_duration=v;_scrub.MaxValue=v;_animationTimeRange.SetDocument(_duration,_fps);SetTime(Math.Min(_time,v));};
+        _fpsChoice=new OptionButton();FillFrameRates(_fpsChoice,"");SelectFps(_fpsChoice,_fps);_fpsChoice.TooltipText="Scene frame rate · more options in Project setup";_fpsChoice.ItemSelected+=i=>{if(!_refreshing)ChangeProjectFps(SelectedFps(_fpsChoice));};
+        var transport=Row(toStart,prevFrame,_play,nextFrame,prevKey,nextKey,_autoKeyButton,_timeDisplayButton,_timeLabel,_scrub,Text("Len",10,true),_durationField,Text("fps",10,true),_fpsChoice,_shotsToggle=TransportBtn("Shots","Show or hide the shot strip: arrange the shots of the film, play the cut and export it",ToggleShotStrip,true));transport.AddThemeConstantOverride("separation",3);timelinePane.AddChild(CompactPanel(transport,5,2));
+        timelinePane.AddChild(BuildShotStrip());
         _timeline=new TimelineView{App=this,CustomMinimumSize=new Vector2(0,150),SizeFlagsHorizontal=SizeFlags.ExpandFill};
         var timelineScroll=new ScrollContainer{SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled};timelineScroll.AddChild(_timeline);var tracksPanel=CompactPanel(timelineScroll,2,2);tracksPanel.SizeFlagsVertical=SizeFlags.ExpandFill;timelinePane.AddChild(tracksPanel);
         InstallAnimationWorkspace(timelinePane,tracksPanel);BuildAnimatedPropertyInspector();
         _status=Text("Ready",11,true);_status.ClipText=true;_status.SizeFlagsHorizontal=SizeFlags.ExpandFill;_status.TooltipText="RMB orbit · MMB pan · Alt+MMB zoom · Shift: 3D transforms · F frame selection";_layoutRoot.AddChild(CompactPanel(Row(_status,Text(AppCopyright,10,true)),6,1));
 
-        _fileDialog=new FileDialog{Access=FileDialog.AccessEnum.Filesystem,UseNativeDialog=false};_fileDialog.FileSelected+=path=>{var action=_fileAction;_fileAction=null;_fileCancelled=null;_fileDialog.Hide();try{action?.Invoke(path);}catch(Exception ex){Error(ex.Message);}};_fileDialog.Canceled+=()=>{var cancelled=_fileCancelled;_fileCancelled=null;_fileAction=null;cancelled?.Invoke();};AddChild(_fileDialog);
+        _fileDialog=new FileDialog{Access=FileDialog.AccessEnum.Filesystem,UseNativeDialog=SystemFileWindows};void Chosen(string path){var action=_fileAction;_fileAction=null;_fileCancelled=null;_fileDialog.Hide();try{action?.Invoke(path);}catch(Exception ex){Error(ex.Message);}}_fileDialog.FileSelected+=Chosen;_fileDialog.DirSelected+=Chosen;_fileDialog.Canceled+=()=>{var cancelled=_fileCancelled;_fileCancelled=null;_fileAction=null;cancelled?.Invoke();};AddChild(_fileDialog);
         _message=new AcceptDialog{Title="GoPrevis"};AddChild(_message);
         Resized+=ApplyResponsiveLayout;ApplyResponsiveLayout();Callable.From(ApplyResponsiveLayout).CallDeferred();
     }
@@ -260,6 +265,7 @@ public partial class GoPrevisApp
             _layoutLibraryDock.Visible=true;
             _layoutTimelinePane.CustomMinimumSize=new Vector2(0,Math.Clamp(height*.30f,250,430));
         }
+        if(_shotStripPanel?.Visible==true)_layoutTimelinePane.CustomMinimumSize+=new Vector2(0,74);
         FitCompactPreview();UpdateViewportToolbarCompact(width);UpdateCompactChrome();FitLibraryDock();
     }
     /// <summary>Sizes the Library dock. Expanded, it takes the width the 3D view and the inspector can spare, so the row never grows wider than the window.</summary>

@@ -17,15 +17,15 @@ public partial class GoPrevisApp
         _animatedPropertySearch.TextChanged+=_=>RefreshAnimatedPropertyInspector(true);
         var hint=Text("◇ keys this value. Animated values update at the playhead. Select channels below to edit their curves.",10,true);hint.AutowrapMode=TextServer.AutowrapMode.WordSmart;_animatedPropertyInspector.AddChild(hint);
     }
-    void RefreshAnimatedProperties()
+    void RefreshAnimatedProperties(bool timeChanged=false)
     {
-        RefreshAnimationWorkspace();RefreshAnimatedPropertyInspector();RefreshAnimatedParameterKeyButtons();
+        if(!timeChanged||!MoveAnimationPlayhead())RefreshAnimationWorkspace();RefreshAnimatedPropertyInspector();RefreshAnimatedParameterKeyButtons();
     }
     void RefreshAnimatedPropertyInspector(bool force=false)
     {
         if(_animatedPropertyInspector==null||!_animatedPropertyInspector.Visible)return;
         string id=_selectedCamera?.Id??_selected?.Data.Id??"scene";
-        var bindings=AnimationBindings().Where(b=>b.TargetId==id&&($"{b.Group} {b.Label}".Contains(_animatedPropertySearch!.Text,StringComparison.OrdinalIgnoreCase))).ToList();
+        var bindings=AnimationBindings(id).Where(b=>b.TargetId==id&&($"{b.Group} {b.Label}".Contains(_animatedPropertySearch!.Text,StringComparison.OrdinalIgnoreCase))).ToList();
         string identity=id+"/"+_animatedPropertySearch!.Text+"/"+string.Join('|',bindings.Select(b=>b.Identity));
         if(force||_propertyInspectorIdentity!=identity)
         {
@@ -42,7 +42,7 @@ public partial class GoPrevisApp
             }
         }
         bool previous=_refreshing;_refreshing=true;
-        try{var currentMap=bindings.ToDictionary(b=>b.Identity);foreach(var (oldBinding,value,key) in _propertyInspectorFields){if(!currentMap.TryGetValue(oldBinding.Identity,out var binding))continue;value.Value=binding.Read();key.Text=binding.Curve()?.Keys.Any(k=>Math.Abs(k.Time-_time)<.5/_fps)==true?"◆":"◇";}}
+        try{var currentMap=bindings.ToDictionary(b=>b.Identity);foreach(var (oldBinding,value,key) in _propertyInspectorFields){if(!currentMap.TryGetValue(oldBinding.Identity,out var binding))continue;value.Value=ShownValue(binding);if(_stateChanges.Count>0)value.TooltipText=ValueSource(binding);key.Text=binding.Curve()?.Keys.Any(k=>Math.Abs(k.Time-_time)<.5/_fps)==true?"◆":"◇";}}
         finally{_refreshing=previous;}
     }
     void KeySelectedTransformAxis(string group,int axis)
@@ -101,6 +101,7 @@ public partial class GoPrevisApp
     }
     bool TryWritePropertyTransform(string group,Vector3 value,int? onlyAxis=null)
     {
+        if(_selectedCamera==null&&_selected is {} held&&WriteStateTransform(held,group,value,onlyAxis)){SetTime(_time);return true;}
         if(!_autoKey&&!HasPropertyTransform(group))return false;
         string id=_selectedCamera?.Id??_selected?.Data.Id??"";if(id=="")return false;
         var channels=AnimationBindings().Where(b=>b.TargetId==id&&b.Path.StartsWith("Transform."+group+".")).ToList();
@@ -116,6 +117,7 @@ public partial class GoPrevisApp
     void SetAnimationBindingValue(AnimationChannelBinding binding,double value)
     {
         value=Math.Clamp(value,binding.Minimum,binding.Maximum);
+        if(WriteState(binding.TargetId,binding.Path,value))return;
         if(_autoKey||binding.Curve()?.Keys.Count>0)PropertyCurveRuntime.Upsert(binding.EnsureCurve(),_time,value);
         else binding.Apply?.Invoke(value);
     }

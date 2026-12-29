@@ -129,7 +129,7 @@ public partial class GoPrevisApp
     }
     bool ArrangePlanePoint(Vector2 input,out Vector3 point)
     {
-        var screen=ObjectGizmoToViewport(input);var origin=_editorCamera.ProjectRayOrigin(screen);var direction=_editorCamera.ProjectRayNormal(screen);float denominator=_arrangeNormal.Dot(direction);point=_arrangePlaneOrigin;
+        var screen=ObjectGizmoToViewport(input);var origin=_editorCamera.PickRayOrigin(screen);var direction=_editorCamera.PickRayNormal(screen);float denominator=_arrangeNormal.Dot(direction);point=_arrangePlaneOrigin;
         if(Math.Abs(denominator)<.00001f)return false;float distance=_arrangeNormal.Dot(_arrangePlaneOrigin-origin)/denominator;if(distance<0)return false;point=origin+direction*distance;return point.IsFinite();
     }
     void BeginArrangeDrag(Vector2 mouse)
@@ -223,14 +223,14 @@ public partial class GoPrevisApp
     }
     Entry? PickArrangeObject(Vector2 input)
     {
-        var picked=Pick(ObjectGizmoToViewport(input));if(picked!=null&&!IsEffectivelyLocked(picked)&&IsEffectivelyVisible(picked))return picked;
+        var picked=Pick(ObjectGizmoToViewport(input));if(picked!=null&&!IsEffectivelyLocked(picked)&&picked.Shown)return picked;
         // The visible selection box remains a usable grab surface, including
         // empty space between chair legs or inside a posed figure's bounds.
-        if(_selected is {} selected&&!IsEffectivelyLocked(selected)&&IsEffectivelyVisible(selected))
+        if(_selected is {} selected&&!IsEffectivelyLocked(selected)&&selected.Shown)
         {
             var box=ProjectedActorBounds(selected);var point=ObjectGizmoToViewport(input);
             if(box.Grow(5).HasPoint(point))return selected;
         }
-        return _entries.Where(e=>!IsEffectivelyLocked(e)&&IsEffectivelyVisible(e)&&ProjectedActorBounds(e).HasPoint(ObjectGizmoToViewport(input))).OrderBy(e=>e.Node.GlobalPosition.DistanceSquaredTo(_editorCamera.GlobalPosition)).FirstOrDefault();
+        return _entries.Where(e=>!IsEffectivelyLocked(e)&&e.Shown&&ProjectedActorBounds(e).HasPoint(ObjectGizmoToViewport(input))).OrderBy(e=>e.Node.GlobalPosition.DistanceSquaredTo(_editorCamera.GlobalPosition)).FirstOrDefault();
     }
 }

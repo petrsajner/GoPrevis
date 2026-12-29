@@ -29,7 +29,7 @@ public partial class GoPrevisApp
             Check(_projectNameLabel.Text=="Street shot.v1"&&GetWindow().Title.Contains(" — Street shot.v1 —",StringComparison.Ordinal),"saving updates both names without dropping dots in the shot name");
             Check(_projectNameLabel.TooltipText==Path.GetFullPath(first),"the header tooltip exposes the complete project path");
             var menu=Descendants(this).OfType<MenuButton>().Single(b=>b.Text=="File").GetPopup();int saveAs=menu.GetItemIndex(8);
-            Check(saveAs==3&&menu.GetItemText(saveAs)=="Save project as…","Save project as is directly below Save project in File");
+            Check(saveAs==menu.GetItemIndex(2)+1&&menu.GetItemText(saveAs)=="Save project as…","Save project as is directly below Save project in File");
             menu.EmitSignal(PopupMenu.SignalName.IdPressed,8L);await Settle();
             Check(_fileDialog.Visible&&_fileDialog.FileMode==FileDialog.FileModeEnum.SaveFile&&_fileDialog.Title=="Save project as","the actual menu opens the Save As picker for an already saved project");
             Check(Path.GetFullPath(_fileDialog.CurrentDir)==firstDirectory&&_fileDialog.CurrentFile==Path.GetFileName(first),"Save As starts in the current project's folder with its current name");

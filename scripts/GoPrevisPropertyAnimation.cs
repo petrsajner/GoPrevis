@@ -43,7 +43,8 @@ public partial class GoPrevisApp
     {
         if(_refreshing||_propertyEvaluating||!double.IsFinite(value))return;
         PushUndo();value=Math.Clamp(binding.Discrete?Math.Round(value):value,binding.Minimum,binding.Maximum);
-        if(_autoKey||binding.Curve()?.Keys.Count>0)PropertyCurveRuntime.Upsert(binding.EnsureCurve(),_time,value);
+        if(WriteState(binding.TargetId,binding.Path,value)){}
+        else if(_autoKey||binding.Curve()?.Keys.Count>0)PropertyCurveRuntime.Upsert(binding.EnsureCurve(),_time,value);
         else writeBase(value);
         SetTime(_time);RefreshAnimatedProperties();
     }
@@ -93,7 +94,7 @@ public partial class GoPrevisApp
     Vector3 AnimatedObjectManual(Entry entry,string group,double time)
     {
         var value=LegacyObjectManual(entry,group,time);var basis=group=="Position"?(entry.Data.Path.Enabled?Vector(entry.Data.PathOffset):Vector(entry.Data.Position)):group=="Rotation"?Vector(entry.Data.Rotation):Vector(entry.Data.Scale,Vector3.One);
-        return PropertyVector(entry.Data.PropertyAnimation,"Transform."+group,time,value,basis);
+        return WithStateTransform(entry,group,PropertyVector(entry.Data.PropertyAnimation,"Transform."+group,time,value,basis));
     }
     float[] PropertyBaseColor(Entry entry)
     {
@@ -142,7 +143,7 @@ public partial class GoPrevisApp
                 string group="Motion/"+(e.Data.MotionClips.IndexOf(clip)+1)+" "+clip.Name;var data=clip.PropertyAnimation;int first=all.Count;
                 all.Add(BindProperty(id,name,group,"Speed","Playback rate","×",data,()=>CurrentClip().Speed,v=>{if(v<=0){if(!data.Channels.TryGetValue("Speed",out var rate))data.Channels["Speed"]=rate=new();PropertyCurveRuntime.Upsert(rate,_time,0);}else CurrentClip().Speed=v;RebuildTrack(e);},0,100));
                 all.Add(BindProperty(id,name,group,"SourceOffset","Source offset","s",data,()=>CurrentClip().SourceOffset,v=>{CurrentClip().SourceOffset=v;RebuildTrack(e);},0,86400));
-                all.Add(BindProperty(id,name,group,"BlendIn","Blend in","s",data,()=>CurrentClip().BlendIn,v=>{CurrentClip().BlendIn=v;RebuildTrack(e);},0,600));
+                all.Add(BindProperty(id,name,group,"BlendIn","Blend in","s",data,()=>CurrentClip().BlendIn,v=>{CurrentClip().BlendIn=v;RebuildTrack(e);},0,OpenEnd));
                 all.Add(BindProperty(id,name,group,"Loop","Loop","",data,()=>CurrentClip().Loop?1:0,v=>{CurrentClip().Loop=v>=.5;RebuildTrack(e);},0,1,true));
                 all.Add(BindProperty(id,name,group,"InPlace","In place","",data,()=>CurrentClip().InPlace?1:0,v=>{CurrentClip().InPlace=v>=.5;RebuildTrack(e);},0,1,true));
                 // Clip-local storage uses short paths; make UI identities unique across clips.
@@ -159,8 +160,8 @@ public partial class GoPrevisApp
         yield return BindProperty(id,name,group,prefix+".Progress","Path progress","0–1",p,()=>ActorPathRuntime.Progress(path(),_time),v=>path().ProgressOverride=(float)v,0,1);
         yield return BindProperty(id,name,group,prefix+".Enabled","Enabled","",p,()=>path().Enabled?1:0,v=>path().Enabled=v>=.5,0,1,true);
         yield return BindProperty(id,name,group,prefix+".OrientToPath","Face travel direction","",p,()=>path().OrientToPath?1:0,v=>path().OrientToPath=v>=.5,0,1,true);
-        yield return BindProperty(id,name,group,prefix+".Start","Start","s",p,()=>path().Start,v=>path().Start=v,0,600);
-        yield return BindProperty(id,name,group,prefix+".Duration","Travel time","s",p,()=>path().Duration,v=>SetAnimatedPathDuration(path(),v),.01,600);
+        yield return BindProperty(id,name,group,prefix+".Start","Start","s",p,()=>path().Start,v=>path().Start=v,0,OpenEnd);
+        yield return BindProperty(id,name,group,prefix+".Duration","Travel time","s",p,()=>path().Duration,v=>SetAnimatedPathDuration(path(),v),.01,OpenEnd);
         for(int i=0;i<path().Points.Count;i++)
         {int point=i;foreach(var b in BindVector(id,name,group+"/Point "+(i+1),prefix+".Points."+i,p,()=>path().Points[point],v=>path().Points[point]=v,"m"))yield return b;}
     }

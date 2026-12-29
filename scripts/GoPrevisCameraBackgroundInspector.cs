@@ -72,7 +72,7 @@ public partial class GoPrevisApp
     void ChooseCameraBackground(CameraEntry? camera,Control anchor)
     {
         if(camera==null)return;string cameraId=camera.Id;
-        var dialog=new FileDialog{Access=FileDialog.AccessEnum.Filesystem,FileMode=FileDialog.FileModeEnum.OpenFile,UseNativeDialog=false,Title="Choose background for "+camera.Name};
+        var dialog=new FileDialog{Access=FileDialog.AccessEnum.Filesystem,FileMode=FileDialog.FileModeEnum.OpenFile,UseNativeDialog=SystemFileWindows,Title="Choose background for "+camera.Name};
         dialog.Filters=new[]{"*.png,*.jpg,*.jpeg,*.webp,*.bmp ; Background images","*.mp4,*.mov,*.mkv,*.webm,*.avi,*.m4v,*.ogv ; Background videos"};
         if(anchor.GetWindow()==_cameraBackgroundDialog)_cameraBackgroundDialog!.AddChild(dialog);else AddChild(dialog);
         RestoreBackgroundDirectory(dialog,camera);

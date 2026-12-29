@@ -48,17 +48,18 @@ public partial class GoPrevisApp
         try
         {
             if(string.IsNullOrEmpty(_referenceLoadedPath)||_referenceDisposed){previous?.Pause();return;}
-            if(!File.Exists(_referenceLoadedPath)){previous?.Pause();throw new FileNotFoundException("Camera reference is missing: "+Path.GetFileName(_referenceLoadedPath));}
-            string extension=Path.GetExtension(_referenceLoadedPath).ToLowerInvariant();_referenceIsVideo=extension is ".mp4" or ".mov" or ".mkv" or ".webm" or ".avi" or ".m4v" or ".ogv";
+            string source=AssetLocator.Locate(_referenceLoadedPath);
+            if(!File.Exists(source)){previous?.Pause();throw new FileNotFoundException("Camera reference is missing: "+Path.GetFileName(_referenceLoadedPath));}
+            string extension=Path.GetExtension(source).ToLowerInvariant();_referenceIsVideo=extension is ".mp4" or ".mov" or ".mkv" or ".webm" or ".avi" or ".m4v" or ".ogv";
             if(_referenceIsVideo)
             {
-                Status("Loading camera video · "+Path.GetFileName(_referenceLoadedPath)+"…");string key=ReferenceSourceKey(_referenceLoadedPath);
+                Status("Loading camera video · "+Path.GetFileName(_referenceLoadedPath)+"…");string key=ReferenceSourceKey(source);
                 ReferenceVideoStream stream;
                 if(_referenceVideos.TryGetValue(key,out var cached)&&cached.Stream.Error==null)stream=cached.Stream;
                 else
                 {
                     if(cached.Stream!=null){cached.Stream.Dispose();_referenceVideos.Remove(key);}
-                    previous?.Pause();stream=await ReferenceVideoStream.OpenAsync(ShotVideoEncoder.FindBinary("ffmpeg"),ShotVideoEncoder.FindBinary("ffprobe"),_referenceLoadedPath,cancellation);
+                    previous?.Pause();stream=await ReferenceVideoStream.OpenAsync(ShotVideoEncoder.FindBinary("ffmpeg"),ShotVideoEncoder.FindBinary("ffprobe"),source,cancellation);
                     if(generation!=_referenceGeneration||_referenceDisposed){stream.Dispose();return;}
                     _referenceVideos[key]=(stream,++_referenceVideoUse);
                     while(_referenceVideos.Count>2)
@@ -81,7 +82,7 @@ public partial class GoPrevisApp
             }
             else
             {
-                previous?.Pause();using var image=Image.LoadFromFile(_referenceLoadedPath);if(image==null||image.IsEmpty())throw new InvalidDataException("The reference image could not be read.");
+                previous?.Pause();using var image=Image.LoadFromFile(source);if(image==null||image.IsEmpty())throw new InvalidDataException("The reference image could not be read.");
                 _cameraReferenceTexture=ImageTexture.CreateFromImage(image);RedrawCameraReference();
             }
             if(generation==_referenceGeneration&&!_referenceDisposed)Status("Camera background loaded · "+Path.GetFileName(_referenceLoadedPath)+" · editor only.");
@@ -153,15 +154,15 @@ public partial class GoPrevisApp
             _cameraReferencePlane=new MeshInstance3D{Name="EditorCameraReference",Layers=CameraReferenceLayer,Mesh=new QuadMesh(),MaterialOverride=_cameraReferenceMaterial,CastShadow=GeometryInstance3D.ShadowCastingSetting.Off,ExtraCullMargin=2,IgnoreOcclusionCulling=true};
             _world.AddChild(_cameraReferencePlane);
         }
-        _previewCamera.CullMask=enabled?1|CameraReferenceLayer:1;
-        _editorCamera.CullMask=_pilot?(enabled?1|CameraReferenceLayer:1):3;
+        _previewCamera.CullMask=(enabled?1|CameraReferenceLayer:1)|LensFocusEffect.PreviewLayer;
+        _editorCamera.CullMask=_pilot?(enabled?1|CameraReferenceLayer:1)|LensFocusEffect.PilotLayer:3;
         if(_cameraReferencePlane==null)return;_cameraReferencePlane.Visible=enabled;
         if(!enabled)return;
         // The shader writes the far depth, so the plane only has to lie well inside the frustum to stay behind the whole scene.
         float distance=(Math.Max(_previewCamera.Near,_shot.ShotCamera.Near)+Math.Min(_previewCamera.Far,_shot.ShotCamera.Far))*.5f;
         float width=2*distance*Mathf.Tan(Mathf.DegToRad(_shot.ShotCamera.Fov)*.5f);
         ((QuadMesh)_cameraReferencePlane.Mesh).Size=new Vector2(width,width/ProjectAspect);
-        _cameraReferencePlane.GlobalTransform=new Transform3D(_shot.ShotCamera.GlobalBasis.Orthonormalized(),_shot.ShotCamera.GlobalPosition-_shot.ShotCamera.GlobalBasis.Orthonormalized().Z*distance);
+        _cameraReferencePlane.GlobalTransform=new Transform3D(_shot.ShotCamera.GlobalBasis.Orthonormalized(),_shot.ShotCamera.GlobalPosition+_shot.ShotCamera.GlobalBasis.Orthonormalized()*(new Vector3(_shot.PictureCenter.X,_shot.PictureCenter.Y,-1)*distance));
         var background=_sceneSettings.BackgroundColor;
         _cameraReferenceMaterial!.SetShaderParameter("reference_image",_cameraReferenceTexture!);_cameraReferenceMaterial.SetShaderParameter("background_color",new Color(background[0],background[1],background[2],1));
         _cameraReferenceMaterial.SetShaderParameter("image_aspect",_cameraReferenceTexture!.GetWidth()/(float)_cameraReferenceTexture.GetHeight());_cameraReferenceMaterial.SetShaderParameter("frame_aspect",ProjectAspect);_cameraReferenceMaterial.SetShaderParameter("opacity",ActiveCameraReference.Opacity);_cameraReferenceMaterial.SetShaderParameter("fill",ActiveCameraReference.Fill);

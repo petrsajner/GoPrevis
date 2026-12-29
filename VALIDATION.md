@@ -1,3 +1,62 @@
+# GoPrevis 0.33.0 Alpha — model replacement, scene states and continuity checks (GP-008, GP-009, GP-012)
+
+Verified on Windows x64 with Godot 4.7.2 .NET and .NET 10 from source. New suites: `--replace-model-test`, `--states-test` and `--continuity-test` (window and headless); 8 new unit checks.
+
+Production case, on a copy of the two `v52` city projects of the Anka film (632 objects, 98 cameras, 2 GB of models):
+
+- The second project became one state of the first: 29 changes of visibility, models, places, lights and scene brightness. In that state all 632 objects equal the second project in visibility, position, size and light at 0 s and 2 s. Shared scene, state, shared scene, save and open give the first project again without a difference.
+- K34: the bell hangs in scene 7 and only the stand remains in scenes 15 and 16. Gate 05 and the house on its roof are gone for 08/K6 and 08/K7 and present from the river. Passage 575 opens for one camera.
+- The four curtains were replaced by a file with other node names in another order. The color of one part and a camera moved by hand stayed, and the checks of K01, K02, K07, K36, K48 and K94 gave the same results as before, also after opening again. A file without the coloured part was refused with an explanation; one Undo restored the same project.
+- A curtain lowered during one second covers the cup in K36 from frame 23; the check names the frame, the object and the part. After Undo, K07, K36, K48 and K94 pass. The four checks take 10 s for 100 frames.
+- The empty set and the action from K36 have the same projection. After a figure moved, only the pictures that show it are reported as out of date; after Undo none.
+
+A ray now skips triangles it cannot meet: 2 ms instead of 83 ms in this scene, with the same hits for 150 random rays. This also speeds up `query_visibility`.
+
+Limits: a state does not hold a camera's own position or lens; fingerprints of pictures leave out shadows of objects outside the picture. Not verified: the comparison with approved paintings, which stays with the film's own tools.
+
+Passed `GOPREVIS_UNIT_TESTS passed=200 failed=0` and 66 runs of the integration suites (window and headless). Not run: paid AI suites, credential isolation, Vividia link, Python environment and release media.
+
+# GoPrevis 0.33.0 Alpha — hand-overs and calculated motion (GP-010)
+
+Verified on Windows x64 with Godot 4.7.2 .NET and .NET 10 from source. New suites: `--hand-over-test` (window and headless) and `--blender-test`; 16 new unit checks.
+
+- A prop is taken by a hand, a prop or a moving part, and released, at any frame. At every one of the 240 frames checked it moves as before outside the change, and it keeps its place in the hand within 1 mm.
+- A stretched, turning holder does not stretch or turn the prop when it takes or releases it.
+- `import_motion` replaces one section and the chosen channels. All other frames, including edits made by hand, stay within 0.1 mm. Centimetres, Z up, first frame 1, 12 fps and w-first quaternions arrive in the right place.
+- A time of release changed by hand survives save, reload and the agent's next import.
+- Production case: the cup of the Anka film (scene 7, frames 1296–1441 at 12 fps, read from a copy of the `v52` Blender scene). Held by the paw until frame 1369, falling until 1375 and at rest until 1428, it equals Blender at all 146 frames (difference below 1e-6 m and rad). Its lowest point does not move while it rests.
+- Twelve objects with 3,456 samples each import in 0.8 s.
+- A moved Blender is found again: the search covers unpacked folders in the local application folder and prefers the newest version.
+- The seven stones of scene 12 of the same film (360 frames each, one operation) equal Blender in position; their rotation differs by at most 0.04°.
+- Not verified: the goblet of scene 42 of the same film.
+
+Passed `GOPREVIS_UNIT_TESTS passed=192 failed=0` and 60 runs of the integration suites (window and headless). Not run: paid AI suites, credential isolation, Vividia link, Python environment and release media.
+
+# GoPrevis 0.33.0 Alpha — shots, simpler timeline, film camera and sound
+
+Verified on Windows x64 with Godot 4.7.2 .NET and .NET 10 from source. New suites: `--shots-test`, `--simple-ui-test`, `--film-camera-test` and `--sound-test`; 22 new unit checks.
+
+- Points of a camera with lens shift (26.94 mm, shift 0.146, 2816 × 1584) are rendered within 0.2 pixels of their calculated place.
+- The blur of depth of field has the calculated radius (8.7 pixels measured and predicted).
+- Sounds in an exported video and in the joined cut begin within 12 ms of their scene time. Heard sound stayed within 0.08 s of the picture during playback, in a loop and over the cuts.
+- A finished save or export no longer fails when a virus scanner still reads one of its temporary files.
+- The film camera settings open in Blender 5.3.0 Beta as calculated (`--blender-test`): 24 samples of focal length, sensor, shift and focus at 23.976 fps, largest value error 2.5e-8, largest image error 0.00025 pixels.
+
+Passed `GOPREVIS_UNIT_TESTS passed=176 failed=0` and 57 runs of the integration suites (window and headless). Not run: paid AI suites, credential isolation, Vividia link, Python environment and release media.
+
+# GoPrevis 0.33.0 Alpha — reliability
+
+Verified on Windows x64 with Godot 4.7.2 .NET and .NET 10 from source (0 warnings, 0 errors). The new suite `--reliability-test` covers it with 45 checks in a window and 36 headless.
+
+- A project saves after its original files are moved or deleted, and opens without files that are missing or damaged (**File > Missing files…**).
+- Saving never replaces a bundled file with different content, so objects that share a file and the `.bak` project keep theirs.
+- A failed import leaves the scene and Redo as they were.
+- Masks match their legend exactly (42,051 of 42,051 covered pixels for 40 objects; before, colours were up to 7 levels off). Depth and normals use the same correction.
+- The camera list follows the opened project, Play at the end starts over, Ctrl+S during an export saves afterwards, and other commands say why they wait.
+- Speed and loop of an object without clips are Undo steps, and auto-save notices every edit.
+
+Passed `GOPREVIS_UNIT_TESTS passed=154 failed=0` and 43 integration suites. All 11 projects in `examples` and the project folder saved to a new place and reopened with identical content. Not run: paid AI suites, credential isolation, Vividia link, Python environment and release media.
+
 # GoPrevis 0.32.1 Alpha
 
 Verified on Windows x64 with Godot 4.7.2 .NET and .NET 10 (0 warnings, 0 errors). Adds a native loopback-only **Streamable HTTP MCP** server (`scripts/Mcp/GoPrevisMcpHttpServer.cs`) hosted directly inside the running GoPrevis editor at `http://127.0.0.1:43900/mcp` (fallback ports `43900–43909`, aligned outside Vividia's `43700–43799` and GIS Studio's `43800–43899` blocks):

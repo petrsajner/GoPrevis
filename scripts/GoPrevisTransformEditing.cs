@@ -53,6 +53,7 @@ public partial class GoPrevisApp
         if(!manual.IsFinite())return;
         if(group=="Scale")
             manual=new Vector3(Math.Clamp(manual.X,.05f,1000f),Math.Clamp(manual.Y,.05f,1000f),Math.Clamp(manual.Z,.05f,1000f));
+        if(WriteStateTransform(entry,group,manual,onlyAxis))return;
         bool hasProp=entry.Data.PropertyAnimation.Channels.Keys.Any(k=>k.StartsWith("Transform."+group+".",StringComparison.Ordinal));
         var list=TransformLayerRuntime.Channel(entry.Data.TransformAnimation,group);
         if(_autoKey||hasProp)
@@ -86,7 +87,9 @@ public partial class GoPrevisApp
 
     static void StyleKeyDiamondButton(Button button,bool keyedNow,bool animatedElsewhere)
     {
-        button.Text=keyedNow?"◆":animatedElsewhere?"◈":"◇";
+        string sign=keyedNow?"◆":animatedElsewhere?"◈":"◇";
+        if(button.Text==sign&&button.HasThemeColorOverride("font_color"))return;
+        button.Text=sign;
         button.AddThemeColorOverride("font_color",keyedNow?new Color("ffdc62"):animatedElsewhere?new Color("d4a45e"):new Color("7d7b8a"));
     }
 
@@ -113,9 +116,10 @@ public partial class GoPrevisApp
         // Scale goes first: a rotation assigned after a position takes its scale from the previous basis, and the camera would then creep by a few bits on every evaluation.
         camera.Rig.Scale=AnimatedCameraVector(camera,"Scale",time,TransformLayerRuntime.EvaluateVector(camera.Animation.Scale,time,camera.BaseScale));
         camera.Rig.Quaternion=CameraBaseRotation(camera,time);
-        camera.Rig.FocalLengthMm=EvaluateLens(camera,time);
+        camera.Rig.SensorWidthMm=camera.Optics.SensorWidth;camera.Rig.Shift=new(camera.Optics.ShiftX,camera.Optics.ShiftY);camera.Rig.FocalLengthMm=EvaluateLens(camera,time);
         ApplyCameraTracking(camera,time);
         ApplyCameraPropertyCorrections(camera,time);
+        camera.Rig.DepthOfField=camera.Optics.DepthOfField;camera.Rig.Aperture=camera.Optics.Aperture;camera.Rig.FocusDistance=CameraFocusDistance(camera);
     }
     float EvaluateLens(CameraEntry camera,double time)
         =>(float)PropertyCurveRuntime.Evaluate(camera.PropertyAnimation.Channels.GetValueOrDefault("Lens"),time,camera.PropertyAnimation.Channels.ContainsKey("Lens")?camera.BaseLens:EvaluateLensLegacy(camera,time));
@@ -205,7 +209,7 @@ public partial class GoPrevisApp
             {
                 var cur=ManualValue(entry,group);
                 cur[axis]=group=="Scale"?value:cur[axis]+delta;
-                if(entry.Data.Parent!=null&&!string.IsNullOrEmpty(entry.Data.Parent.TargetId)&&group is "Position" or "Rotation")
+                if(AttachedNow(entry)&&group is "Position" or "Rotation")
                 {
                     var desiredWorld=group=="Position"?entry.Node.GlobalPosition:entry.Node.GlobalRotationDegrees;
                     desiredWorld[axis]+=delta;

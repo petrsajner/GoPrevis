@@ -17,7 +17,16 @@ public partial class GoPrevisApp
     bool _refreshingProjectSetup;
     ProjectSetupData? _setupDraft;
     AspectRatioContainer? _previewAspect;
-    static readonly int[] ProjectFrameRates={12,15,24,25,30,48,50,60};
+    static readonly double[] ProjectFrameRates={12,15,FrameRates.Exact(23.976),24,25,FrameRates.Exact(29.97),30,48,50,FrameRates.Exact(59.94),60,120};
+    // The list keeps rates as thousandths, which name every rate exactly: 23976 is 24000/1001.
+    static int FpsId(double fps)=>(int)Math.Round(fps*1000);
+    static double SelectedFps(OptionButton option)=>FrameRates.Exact(option.GetSelectedId()/1000.0);
+    static void FillFrameRates(OptionButton option,string unit){foreach(double fps in ProjectFrameRates)option.AddItem(FrameRates.Number(fps)+unit,FpsId(fps));}
+    static void SelectFps(OptionButton option,double fps,string unit="")
+    {
+        if(option.GetItemIndex(FpsId(fps))<0)option.AddItem(FrameRates.Number(fps)+unit,FpsId(fps));
+        option.Select(option.GetItemIndex(FpsId(fps)));
+    }
     static readonly (string Name,int Width,int Height)[] ProjectFormats={
         ("16:9 · Landscape",1920,1080),("9:16 · Portrait",1080,1920),("1:1 · Square",1080,1080),
         ("4:3 · Classic",1440,1080),("3:2 · Photo",1620,1080),("2.39:1 · Cinema",2582,1080)};
@@ -36,19 +45,18 @@ public partial class GoPrevisApp
     void ApplyProjectSetup(ProjectSetupData? setup)
     {
         var next=new ProjectSetupData{Width=setup?.Width??1920,Height=setup?.Height??1080}.ValidatedCopy();
-        _projectSetup=next;
-        if(_fpsChoice!=null){bool before=_refreshing;_refreshing=true;EnsureOptionId(_fpsChoice,_fps,_fps.ToString(CultureInfo.InvariantCulture));_fpsChoice.Select(Enumerable.Range(0,_fpsChoice.ItemCount).First(i=>_fpsChoice.GetItemId(i)==_fps));_refreshing=before;}
-        if(_projectSetupButton!=null)_projectSetupButton.Text="Project · "+ProjectAspectLabel+" · "+_fps+" fps";
+        _projectSetup=next;RefreshFrameSteps();
+        if(_fpsChoice!=null){bool before=_refreshing;_refreshing=true;SelectFps(_fpsChoice,_fps);_refreshing=before;}
+        if(_projectSetupButton!=null)_projectSetupButton.Text="Project · "+ProjectAspectLabel+" · "+FrameRates.Label(_fps);
         if(_previewAspect!=null)_previewAspect.Ratio=ProjectAspect;
         FitCompactPreview();UpdateProjectCameraView();RefreshProjectSetupControls();
         UpdateCameraReference();
     }
-    void ChangeProjectFps(int fps)
+    void ChangeProjectFps(double fps)
     {
-        if(_refreshing)return;if(fps<1||fps>120)throw new ArgumentException("Choose a frame rate between 1 and 120 fps.");
+        if(_refreshing)return;if(!(fps>0))throw new ArgumentException("Choose a positive frame rate.");fps=FrameRates.Exact(fps);
         if(_fps==fps)return;PushUndo();_fps=fps;_scrub.Step=1.0/fps;
-        EnsureOptionId(_fpsChoice,fps,fps.ToString(CultureInfo.InvariantCulture));
-        bool before=_refreshing;_refreshing=true;_fpsChoice.Select(Enumerable.Range(0,_fpsChoice.ItemCount).First(i=>_fpsChoice.GetItemId(i)==fps));_refreshing=before;
+        bool before=_refreshing;_refreshing=true;SelectFps(_fpsChoice,fps);_refreshing=before;
         ApplyProjectSetup(_projectSetup);SetTime(_time);
     }
     static void EnsureOptionId(OptionButton option,int id,string label)
@@ -57,14 +65,13 @@ public partial class GoPrevisApp
     {
         if(_previewCamera==null||_shot==null)return;
         foreach(var camera in _cameras)camera.Rig.AspectRatio=ProjectAspect;
-        _previewCamera.KeepAspect=Camera3D.KeepAspectEnum.Width;
-        _previewCamera.Fov=_shot.ShotCamera.Fov;
-        if(_cameraInfo!=null){string tracking=ActiveCameraTrackingLabel;_cameraInfo.Text=$"{ActiveCameraName} · {_shot.FocalLengthMm:0} mm · {ProjectAspectLabel} · {_fps} fps · "+(tracking==""?ActiveCameraKeyCount()+" keys":tracking);_cameraInfo.TooltipText=_cameraInfo.Text;}
+        _shot.CopyLensTo(_previewCamera);UpdateLensFocus();
+        if(_cameraInfo!=null){string tracking=ActiveCameraTrackingLabel;_cameraInfo.Text=$"{ActiveCameraName} · {_shot.FocalLengthMm:0} mm · {ProjectAspectLabel} · {FrameRates.Label(_fps)} · "+(tracking==""?ActiveCameraKeyCount()+" keys":tracking);_cameraInfo.TooltipText=_cameraInfo.Text;}
         if(_pilot)
         {
             _editorCamera.KeepAspect=Camera3D.KeepAspectEnum.Width;
             float aspect=_sceneViewport.Size.X/(float)Math.Max(1,_sceneViewport.Size.Y);
-            _editorCamera.Fov=Mathf.RadToDeg(2*Mathf.Atan(Mathf.Tan(Mathf.DegToRad(_shot.ShotCamera.Fov)*.5f)*Math.Max(1,aspect/ProjectAspect)));
+            StudioCameraRig.SetLens(_editorCamera,Mathf.RadToDeg(2*Mathf.Atan(Mathf.Tan(Mathf.DegToRad(_shot.ShotCamera.Fov)*.5f)*Math.Max(1,aspect/ProjectAspect))),_shot.PictureCenter);
         }
         _framing?.QueueRedraw();UpdateCameraReference();
     }
@@ -85,9 +92,9 @@ public partial class GoPrevisApp
         var box=new VBoxContainer();box.AddThemeConstantOverride("separation",8);_projectSetupDialog.AddChild(box);
         box.AddChild(Text("SHOT FORMAT",11,true));_setupAspect=new OptionButton{SizeFlagsHorizontal=SizeFlags.ExpandFill};
         foreach(var format in ProjectFormats)_setupAspect.AddItem(format.Name);_setupAspect.AddItem("Custom");box.AddChild(_setupAspect);
-        _setupWidth=Spin(64,8192,2,1920);_setupHeight=Spin(64,8192,2,1080);box.AddChild(Row(Text("Resolution",12,true),_setupWidth,Text("×"),_setupHeight,Text("px",11,true)));
-        _setupFps=new OptionButton{SizeFlagsHorizontal=SizeFlags.ExpandFill};foreach(int fps in ProjectFrameRates)_setupFps.AddItem(fps+" fps",fps);_setupFps.AddItem("Custom",0);
-        _setupCustomFps=Spin(1,120,1,24);box.AddChild(Row(Text("Frame rate",12,true),_setupFps,_setupCustomFps));
+        _setupWidth=Spin(2,8192,2,1920,true);_setupHeight=Spin(2,8192,2,1080,true);box.AddChild(Row(Text("Resolution",12,true),_setupWidth,Text("×"),_setupHeight,Text("px",11,true)));
+        _setupFps=new OptionButton{SizeFlagsHorizontal=SizeFlags.ExpandFill};FillFrameRates(_setupFps," fps");_setupFps.AddItem("Custom",0);
+        _setupCustomFps=Spin(.001,120,.001,24,true);box.AddChild(Row(Text("Frame rate",12,true),_setupFps,_setupCustomFps));
         _setupAspect.ItemSelected+=index=>{if(_refreshingProjectSetup)return;if(index<ProjectFormats.Length){_refreshingProjectSetup=true;var format=ProjectFormats[(int)index];_setupWidth.Value=format.Width;_setupHeight.Value=format.Height;_refreshingProjectSetup=false;}};
         void FormatEdited(double _){if(_refreshingProjectSetup)return;int match=Array.FindIndex(ProjectFormats,f=>f.Width==(int)_setupWidth.Value&&f.Height==(int)_setupHeight.Value);_setupAspect.Select(match<0?ProjectFormats.Length:match);}
         _setupWidth.ValueChanged+=FormatEdited;_setupHeight.ValueChanged+=FormatEdited;
@@ -98,9 +105,9 @@ public partial class GoPrevisApp
             try
             {
                 var next=(_setupDraft??SnapshotProjectSetup()).ValidatedCopy();next.Width=(int)_setupWidth.Value;next.Height=(int)_setupHeight.Value;
-                int fps=_setupFps.GetSelectedId()==0?(int)_setupCustomFps.Value:_setupFps.GetSelectedId();PushUndo();_fps=fps;_scrub.Step=1.0/fps;
-                EnsureOptionId(_fpsChoice,fps,fps.ToString(CultureInfo.InvariantCulture));bool before=_refreshing;_refreshing=true;_fpsChoice.Select(Enumerable.Range(0,_fpsChoice.ItemCount).First(i=>_fpsChoice.GetItemId(i)==fps));_refreshing=before;
-                _setupDraft=null;ApplyProjectSetup(next);SetTime(_time);Status("Project setup applied · "+ProjectAspectLabel+" · "+fps+" fps.");
+                double fps=_setupFps.GetSelectedId()==0?FrameRates.Exact(_setupCustomFps.Value):SelectedFps(_setupFps);PushUndo();_fps=fps;_scrub.Step=1.0/fps;
+                bool before=_refreshing;_refreshing=true;SelectFps(_fpsChoice,fps);_refreshing=before;
+                _setupDraft=null;ApplyProjectSetup(next);SetTime(_time);Status("Project setup applied · "+ProjectAspectLabel+" · "+FrameRates.Label(fps)+".");
             }catch(Exception ex){Error(ex.Message);}
         };
     }
@@ -108,7 +115,7 @@ public partial class GoPrevisApp
     {
         if(_projectSetupDialog==null)return;var value=_setupDraft??_projectSetup;_refreshingProjectSetup=true;
         int match=Array.FindIndex(ProjectFormats,f=>f.Width==value.Width&&f.Height==value.Height);_setupAspect.Select(match<0?ProjectFormats.Length:match);_setupWidth.Value=value.Width;_setupHeight.Value=value.Height;
-        int fpsIndex=Array.IndexOf(ProjectFrameRates,_fps);_setupFps.Select(fpsIndex<0?ProjectFrameRates.Length:fpsIndex);_setupCustomFps.Value=_fps;_setupCustomFps.Editable=fpsIndex<0;_setupCustomFps.Visible=fpsIndex<0;
+        int fpsIndex=Array.FindIndex(ProjectFrameRates,rate=>FpsId(rate)==FpsId(_fps));_setupFps.Select(fpsIndex<0?ProjectFrameRates.Length:fpsIndex);_setupCustomFps.Value=_fps;_setupCustomFps.Editable=fpsIndex<0;_setupCustomFps.Visible=fpsIndex<0;
         _refreshingProjectSetup=false;
     }
     partial class CameraFrameOverlay

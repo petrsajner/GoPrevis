@@ -49,7 +49,9 @@ public partial class GoPrevisApp
     }
     void ChangeSceneSetting(Action<SceneSettingsData> edit)
     {
-        if(_refreshing||_refreshingSceneSettings)return;var value=SnapshotSceneSettings();edit(value);value=value.ValidatedCopy();PushUndo();ApplySceneSettings(value);
+        if(_refreshing||_refreshingSceneSettings)return;PushUndo();
+        if(EditInState("scene","Scene.",()=>edit(_sceneSettings))){ApplySceneSettings(_sceneSettings);SetTime(_time);RefreshStateControls();return;}
+        var value=SnapshotSceneSettings();edit(value);ApplySceneSettings(value);
     }
     VBoxContainer SceneSettingsFoldout(VBoxContainer parent,string title,bool expanded)
     {
@@ -77,12 +79,12 @@ public partial class GoPrevisApp
 
         var lighting=SceneSettingsFoldout(content,"Global lighting",true);
         _sceneBrightnessSlider=new HSlider{MinValue=0,MaxValue=400,Step=1,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(60,0)};
-        _sceneBrightnessNumber=Spin(0,400,1,100);_sceneBrightnessNumber.CustomMinimumSize=new Vector2(66,0);
+        _sceneBrightnessNumber=Spin(0,400,1,100,true);_sceneBrightnessNumber.CustomMinimumSize=new Vector2(66,0);
         lighting.AddChild(Text("Brightness",11,true));lighting.AddChild(Row(_sceneBrightnessSlider,_sceneBrightnessNumber,Text("%",11,true),AnimatedParameterKey("Scene.Brightness",scene:true)));
         _sceneBrightnessSlider.DragStarted+=BeginNumericGesture;_sceneBrightnessSlider.DragEnded+=_=>EndNumericGesture();
         _sceneBrightnessSlider.ValueChanged+=value=>ChangeSceneSetting(data=>data.Brightness=(float)value/100);
         _sceneBrightnessNumber.ValueChanged+=value=>ChangeSceneSetting(data=>data.Brightness=(float)value/100);
-        _sceneDirectional=new CheckButton{Text="Studio key light",TooltipText="Optional fixed studio light. Add a directional light above to control its rotation and properties.",ButtonPressed=_lighting.DirectionalEnabled};_sceneDirectional.Toggled+=value=>{if(_refreshing||_refreshingSceneSettings)return;PushUndo();SetStudioKeyBase(value);};lighting.AddChild(Row(_sceneDirectional,Space(),AnimatedParameterKey("Scene.StudioKeyEnabled",scene:true)));
+        _sceneDirectional=new CheckButton{Text="Studio key light",TooltipText="Optional fixed studio light. Add a directional light above to control its rotation and properties.",ButtonPressed=_lighting.DirectionalEnabled};_sceneDirectional.Toggled+=value=>{if(_refreshing||_refreshingSceneSettings)return;PushUndo();if(WriteState("scene","Scene.StudioKeyEnabled",value?1:0)){SetTime(_time);RefreshStateControls();}else SetStudioKeyBase(value);};lighting.AddChild(Row(_sceneDirectional,Space(),AnimatedParameterKey("Scene.StudioKeyEnabled",scene:true)));
 
         var display=SceneSettingsFoldout(content,"Display & Ground",true);
         _sceneGlobalLabels=new CheckButton{Text="Object labels"};_sceneGlobalLabels.Toggled+=value=>ChangeSceneSetting(data=>data.ObjectLabelsVisible=value);display.AddChild(Row(_sceneGlobalLabels,Space(),AnimatedParameterKey("Scene.ObjectLabelsVisible",scene:true)));

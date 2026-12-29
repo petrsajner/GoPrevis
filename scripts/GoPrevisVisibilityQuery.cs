@@ -31,11 +31,34 @@ public partial class GoPrevisApp
         public required float AlphaThreshold { get; init; }
         public required float MaterialAlpha { get; init; }
         public Image? AlphaTextureImage { get; init; }
+
+        /// <summary>Triangles one ray test can skip together.</summary>
+        public const int BlockTriangles = 64;
+        Aabb[]? _blocks;
+        /// <summary>World bounds of every run of triangles, made when the first ray reaches the surface.</summary>
+        public Aabb[] Blocks
+        {
+            get
+            {
+                if (_blocks != null) return _blocks;
+                var blocks = new Aabb[(Indices.Length / 3 + BlockTriangles - 1) / BlockTriangles];
+                for (int b = 0; b < blocks.Length; b++)
+                {
+                    Vector3 min = new(float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity), max = -min;
+                    for (int i = b * BlockTriangles * 3, end = Math.Min(Indices.Length / 3 * 3, i + BlockTriangles * 3); i < end; i++)
+                        if ((uint)Indices[i] < Vertices.Length) { var v = Vertices[Indices[i]]; min = min.Min(v); max = max.Max(v); }
+                    // Wider than the tolerance of the triangle test, so a skipped run could not have been hit.
+                    blocks[b] = min.X <= max.X ? new Aabb(min, max - min).Grow(.001f + (max - min).Length() * 1e-4f) : new Aabb(new Vector3(float.NaN, 0, 0), Vector3.Zero);
+                }
+                return _blocks = blocks;
+            }
+        }
     }
 
     sealed class RaycastSceneSnapshot : IDisposable
     {
         public List<RaycastSurfaceData> Surfaces { get; } = new();
+        public Dictionary<ulong, (Transform3D Place, int Look, List<RaycastSurfaceData> Surfaces)> Kept { get; } = new();
         readonly List<Image> _ownedImages = new();
         readonly Dictionary<Texture2D, Image?> _textureCache = new();
 
@@ -81,17 +104,29 @@ public partial class GoPrevisApp
         double Distance,
         bool Translucent);
 
-    RaycastSceneSnapshot BuildRaycastSceneSnapshot(bool includeTransparent)
+    /// <param name="near">Leaves out objects and meshes that cannot matter, by their world bounds.</param>
+    /// <param name="reuse">A snapshot of the frame before; meshes that did not move are taken over from it.</param>
+    RaycastSceneSnapshot BuildRaycastSceneSnapshot(bool includeTransparent, Func<Entry, bool>? wanted = null, Func<Aabb, bool>? near = null, RaycastSceneSnapshot? reuse = null)
     {
-        var snapshot = new RaycastSceneSnapshot();
+        var snapshot = reuse ?? new RaycastSceneSnapshot(); snapshot.Surfaces.Clear();
         foreach (var entry in _entries)
         {
-            if (entry.Data.Light != null || IsNullHelperKind(entry.Data.Kind) || !IsEffectivelyVisible(entry))
+            if (entry.Data.Light != null || IsNullHelperKind(entry.Data.Kind) || !entry.Shown || wanted?.Invoke(entry) == false)
                 continue;
 
             foreach (var instance in AgentMeshes(entry))
             {
                 if (!instance.IsVisibleInTree() || instance.Mesh == null) continue;
+                bool moves = instance.Skin != null || instance.GetBlendShapeCount() > 0; ulong instanceId = instance.GetInstanceId(); int first = snapshot.Surfaces.Count, look = 0;
+                if (!moves)
+                {
+                    if (near?.Invoke(instance.GlobalTransform * instance.GetAabb()) == false) continue;
+                    if (reuse != null)
+                    {
+                        look = SurfaceLook(instance);
+                        if (reuse.Kept.TryGetValue(instanceId, out var kept) && kept.Place == instance.GlobalTransform && kept.Look == look) { snapshot.Surfaces.AddRange(kept.Surfaces); continue; }
+                    }
+                }
                 string partPath = entry.Node.GetPathTo(instance).ToString();
 
                 Mesh sourceMesh = instance.Mesh;
@@ -230,9 +265,18 @@ public partial class GoPrevisApp
                 {
                     bakedMesh?.Dispose();
                 }
+                if (reuse != null && !moves) reuse.Kept[instanceId] = (instance.GlobalTransform, look, snapshot.Surfaces.GetRange(first, snapshot.Surfaces.Count - first));
             }
         }
         return snapshot;
+    }
+    /// <summary>What a mesh and its materials let through.</summary>
+    static int SurfaceLook(MeshInstance3D instance)
+    {
+        var hash = new HashCode(); hash.Add(instance.Mesh.GetInstanceId());
+        for (int s = 0; s < instance.Mesh.GetSurfaceCount(); s++)
+            if (instance.GetActiveMaterial(s) is BaseMaterial3D material) { hash.Add(material.AlbedoColor.A); hash.Add(material.Transparency); hash.Add(material.CullMode); hash.Add(material.AlbedoTexture?.GetInstanceId() ?? 0); }
+        return hash.ToHashCode();
     }
 
     static bool RayIntersectsAabb(Vector3 origin, Vector3 invDir, Aabb box, double minT, double maxT)
@@ -297,9 +341,10 @@ public partial class GoPrevisApp
 
             var verts = surf.Vertices;
             var indices = surf.Indices;
-            int triCount = indices.Length / 3;
+            int triCount = indices.Length / 3; var blocks = surf.Blocks;
             for (int t = 0; t < triCount; t++)
             {
+                if (t % RaycastSurfaceData.BlockTriangles == 0 && !RayIntersectsAabb(origin, invDir, blocks[t / RaycastSurfaceData.BlockTriangles], minDist, bestDist)) { t += RaycastSurfaceData.BlockTriangles - 1; continue; }
                 int ia = indices[t * 3], ib = indices[t * 3 + 1], ic = indices[t * 3 + 2];
                 if ((uint)ia >= verts.Length || (uint)ib >= verts.Length || (uint)ic >= verts.Length) continue;
                 Vector3 v0 = verts[ia], v1 = verts[ib], v2 = verts[ic];
@@ -388,7 +433,7 @@ public partial class GoPrevisApp
         int code = 1;
         foreach (var entry in _entries)
         {
-            if (entry.Data.Light != null || IsNullHelperKind(entry.Data.Kind) || !IsEffectivelyVisible(entry)) continue;
+            if (entry.Data.Light != null || IsNullHelperKind(entry.Data.Kind) || !entry.Shown) continue;
             if (code >= 512) break;
             int ri = (code >> 6) & 7;
             int gi = (code >> 3) & 7;
@@ -598,6 +643,7 @@ public partial class GoPrevisApp
             }
         }
 
+        string? stateId = McpStateId(args); var hidden = McpHidden(args); bool each = CamerasDiffer && cameras.Count > 1;
         double originalTime = _time;
         bool wasPlaying = _playing;
         string revision = McpDocumentRevision();
@@ -611,7 +657,8 @@ public partial class GoPrevisApp
             foreach (double t in times)
             {
                 cancellation.ThrowIfCancellationRequested();
-                SetTime(t);
+                // Rays without a camera see the scene of the first one.
+                _sceneView = ViewFor(stateId, cameras[0].Id, hidden); SetTime(t);
                 using var sceneGeom = BuildRaycastSceneSnapshot(includeTransparent: true);
 
                 // Evaluate explicit rays once per timestamp.
@@ -641,8 +688,9 @@ public partial class GoPrevisApp
                 foreach (var cam in cameras)
                 {
                     cancellation.ThrowIfCancellationRequested();
+                    if (each && cam != cameras[0]) { _sceneView = new(stateId, cam.Id, hidden); SetTime(t); BuildRaycastSceneSnapshot(true, reuse: sceneGeom); }
                     var setup = CameraProjectionMath.ResolveCameraSetup(
-                        cam.Rig.ShotCamera, cam.Rig.FocalLengthMm, width, height, ProjectAspect, aspectFit);
+                        cam.Rig.ShotCamera, cam.Rig.FocalLengthMm, width, height, ProjectAspect, aspectFit, cam.Rig.SensorWidthMm, cam.Rig.Shift);
                     Vector3 camOrigin = setup.CameraWorld.Origin;
 
                     // Point projections & raycast occlusion
@@ -670,7 +718,7 @@ public partial class GoPrevisApp
                             else if (!string.IsNullOrEmpty(ps.PartPath))
                             {
                                 var part = AgentMeshPart(entry, ps.PartPath);
-                                wp = (part.GlobalTransform * part.GetAabb()).GetCenter();
+                                wp = ps.LocalPos is { } inPart ? part.GlobalTransform * inPart : (part.GlobalTransform * part.GetAabb()).GetCenter();
                             }
                             else if (ps.LocalPos is { } lp)
                             {
@@ -745,7 +793,7 @@ public partial class GoPrevisApp
                     var objectsOut = new List<object>(targetObjects.Count);
                     foreach (var entry in targetObjects)
                     {
-                        bool effVisible = IsEffectivelyVisible(entry);
+                        bool effVisible = entry.Shown;
                         var bounds = PlacementWorldBounds(entry);
                         var probePoints = new List<Vector3> { bounds.GetCenter() };
                         for (int c = 0; c < 8; c++) probePoints.Add(bounds.GetEndpoint(c));
@@ -863,7 +911,7 @@ public partial class GoPrevisApp
         }
         finally
         {
-            SetTime(originalTime);
+            _sceneView = null; SetTime(originalTime);
             _mcpPreviewBusy = false;
             if (wasPlaying) SetPlaying(true);
         }

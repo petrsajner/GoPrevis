@@ -21,19 +21,21 @@ public static class SceneArchive
     static readonly Regex AssetName = new(@"^assets/[a-f0-9]{64}\.[a-z0-9]{1,8}\z", RegexOptions.CultureInvariant);
     static readonly HashSet<string> Media = new(StringComparer.Ordinal)
         { ".png",".jpg",".jpeg",".webp",".bmp",".mp4",".mov",".mkv",".webm",".avi",".m4v",".ogv" };
+    const string MissingPrefix="missing/";
     sealed record FileRecord(string Path, string Sha256, long Bytes, string Role);
     sealed record ArchiveManifest(string Format, int Version, string Project, int ProjectSchema, string Scene,
         double SampleTimeSeconds, string CoordinateSystem, List<FileRecord> Files);
     public sealed record Opened(ProjectData Document, string BaseDirectory, string DocumentText);
 
     public static bool IsArchive(string path) => string.Equals(Path.GetExtension(path), Extension,StringComparison.OrdinalIgnoreCase);
-    enum AssetRole { Model, Motion, Reference }
+    enum AssetRole { Model, Motion, Reference, Sound }
     static string RoleName(AssetRole role) => role.ToString().ToLowerInvariant();
     static bool Allowed(AssetRole role, string extension) => role switch
     {
         AssetRole.Model => extension == ".glb",
         AssetRole.Motion => extension == ".bvh",
         AssetRole.Reference => Media.Contains(extension),
+        AssetRole.Sound => true,
         _ => false
     };
     static void VisitAssets(ProjectData doc, Func<string,AssetRole,string> map, bool writing)
@@ -69,6 +71,9 @@ public static class SceneArchive
         }
         foreach (var camera in doc.Cameras)
             if (!string.IsNullOrWhiteSpace(camera.Reference?.Path)) camera.Reference.Path=map(camera.Reference.Path,AssetRole.Reference);
+        foreach (var sound in doc.Sounds) sound.Path=map(sound.Path,AssetRole.Sound);
+        foreach (var change in doc.StateChanges)
+            if (!string.IsNullOrWhiteSpace(change.ModelPath)) change.ModelPath=map(change.ModelPath,AssetRole.Model);
         if (!string.IsNullOrWhiteSpace(doc.Setup.ReferencePath)) doc.Setup.ReferencePath=map(doc.Setup.ReferencePath,AssetRole.Reference);
     }
 
@@ -99,7 +104,7 @@ public static class SceneArchive
         return Hex(sha.GetHashAndReset());
     }
     public static string Write(string path, ProjectData snapshot, string baseDirectory, double time,
-        Action<string> renderSceneGlb, Func<string,string,string> convertFbx)
+        Action<string> renderSceneGlb, Func<string,string,string> convertFbx, ICollection<string>? missing=null, IDictionary<string,string>? packed=null)
     {
         path=Path.GetFullPath(path);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -125,9 +130,15 @@ public static class SceneArchive
                 }
                 string Asset(string source,AssetRole role)
                 {
-                    string full=Path.GetFullPath(source,baseDirectory),key=RoleName(role)+"|"+full;
+                    string original=Path.GetFullPath(source,baseDirectory),key=RoleName(role)+"|"+original,full=AssetLocator.Locate(original);
                     if(paths.TryGetValue(key,out var previous))return previous;
-                    if(!File.Exists(full))throw new FileNotFoundException("A referenced scene asset is missing: "+Path.GetFileName(full),full);
+                    if(!File.Exists(full))
+                    {
+                        // The scene is worth saving without the file; its name stays so it can be found again.
+                        if(missing?.Contains(original)==false)missing.Add(original);
+                        string reference=MissingPrefix+Hex(SHA256.HashData(Encoding.UTF8.GetBytes(original)))[..12]+"/"+Path.GetFileName(original);
+                        paths.Add(key,reference);return reference;
+                    }
                     string ext=Path.GetExtension(full).ToLowerInvariant(),file=full;
                     if(role==AssetRole.Model)
                     {
@@ -140,10 +151,12 @@ public static class SceneArchive
                         };
                         ext=".glb";
                     }
+                    // Members are named by content and extension; FFmpeg looks inside the file anyway.
+                    if(role==AssetRole.Sound&&!AssetName.IsMatch("assets/"+new string((char)48,64)+ext))ext=".sound";
                     if(!Allowed(role,ext))throw new InvalidDataException($"Unsupported {RoleName(role)} asset: {Path.GetFileName(full)}");
                     string hash=FileHash(file),location="assets/"+hash+ext;
                     if(entries.Add(location))AddFile(location,file,RoleName(role),hash);
-                    paths.Add(key,location);return location;
+                    paths.Add(key,location);if(packed!=null)packed[original]=location;return location;
                 }
                 VisitAssets(document,Asset,true);
                 text=JsonSerializer.Serialize(document,ProjectJson);
@@ -159,9 +172,22 @@ public static class SceneArchive
         }
         finally
         {
-            if(File.Exists(temp))File.Delete(temp);
-            Directory.Delete(stage,true);
+            TemporaryFiles.Remove(temp);TemporaryFiles.Remove(stage);
         }
+    }
+
+    /// <summary>Unpacks one asset into the cache that opening the archive uses; null when the archive no longer holds it.</summary>
+    public static string? Unpack(string path,string member,string cacheDirectory)
+    {
+        string target=Path.Combine(Path.GetFullPath(cacheDirectory),member);
+        if(File.Exists(target)&&FileHash(target)==Path.GetFileNameWithoutExtension(member))return target;
+        if(!File.Exists(path))return null;
+        using var zip=ZipFile.OpenRead(path);
+        if(zip.GetEntry(member) is not {} entry)return null;
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        string temp=target+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try{entry.ExtractToFile(temp);File.Move(temp,target,true);}finally{TemporaryFiles.Remove(temp);}
+        return target;
     }
 
     public static Opened Open(string path,string cacheDirectory)
@@ -220,6 +246,7 @@ public static class SceneArchive
                 throw new InvalidDataException("The archive uses an unsupported project version.");
             VisitAssets(document,(member,role)=>
             {
+                if(member.StartsWith(MissingPrefix,StringComparison.Ordinal))return member;
                 if(!AssetName.IsMatch(member)||!declared.Contains(member)||!Allowed(role,Path.GetExtension(member)))
                     throw new InvalidDataException("The archived project has an invalid "+RoleName(role)+" reference.");
                 return member;
@@ -233,6 +260,6 @@ public static class SceneArchive
             }
             return new(document,cacheDirectory,projectText!);
         }
-        finally { Directory.Delete(stage,true); }
+        finally { TemporaryFiles.Remove(stage); }
     }
 }

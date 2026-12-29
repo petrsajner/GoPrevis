@@ -29,6 +29,17 @@ public partial class GoPrevisApp
     static void ShiftObjectRootByOffset(ObjectData obj, Vector3 offset)
     {
         if (offset.LengthSquared() < 1e-12f) return;
+        if (obj.Attachments.Count > 0)
+        {
+            // Only while the object is free in the world are its keys world positions.
+            for (int axis = 0; axis < 3; axis++)
+            {
+                if (obj.PropertyAnimation.Channels.TryGetValue("Transform.Position." + "XYZ"[axis], out var curve))
+                    foreach (var key in curve.Keys) if (AttachmentKeyData.At(obj.Attachments, key.Time)!.TargetId == "") key.Value -= offset[axis];
+                if (AttachmentKeyData.At(obj.Attachments, 0)!.TargetId == "") { obj.Position[axis] -= offset[axis]; if (obj.PathOffset.Length == 3 && obj.Path.Enabled) foreach (var point in obj.Path.Points) point[axis] -= offset[axis]; }
+            }
+            return;
+        }
         if (obj.Position.Length == 3)
         {
             obj.Position[0] -= offset.X;
@@ -129,6 +140,7 @@ public partial class GoPrevisApp
             obj.Id = Map(obj.Id);
             if (obj.Parent != null && !string.IsNullOrEmpty(obj.Parent.TargetId))
                 obj.Parent.TargetId = Map(obj.Parent.TargetId);
+            foreach (var key in obj.Attachments) key.TargetId = Map(key.TargetId);
             if (obj.Link != null)
             {
                 obj.Link.StartTargetId = Map(obj.Link.StartTargetId);
@@ -150,6 +162,9 @@ public partial class GoPrevisApp
         }
         if (!string.IsNullOrEmpty(subset.ActiveCameraId))
             subset.ActiveCameraId = Map(subset.ActiveCameraId);
+        foreach (var change in subset.StateChanges) { change.TargetId = Map(change.TargetId); change.CameraId = Map(change.CameraId); }
+        foreach (var shot in subset.Shots) shot.CameraId = Map(shot.CameraId);
+        foreach (var check in subset.Checks) { check.CameraId = Map(check.CameraId); foreach (var point in check.Points) point.ObjectId = Map(point.ObjectId); check.AllowedBlockers = check.AllowedBlockers.Select(Map).ToList(); }
     }
 
     JsonObject McpExportSelectionProject(JsonObject args)
@@ -256,6 +271,11 @@ public partial class GoPrevisApp
                     if (!includedObjectIds.Contains(obj.Parent.TargetId)) changed = true;
                     AddDependency(obj.Parent.TargetId, $"parent of '{obj.Name}'");
                 }
+                foreach (string holder in obj.Attachments.Select(k => k.TargetId).Where(objectsById.ContainsKey).Distinct())
+                {
+                    if (!includedObjectIds.Contains(holder)) changed = true;
+                    AddDependency(holder, $"holder of '{obj.Name}'");
+                }
                 if (obj.Link != null)
                 {
                     if (!string.IsNullOrEmpty(obj.Link.StartTargetId) && objectsById.ContainsKey(obj.Link.StartTargetId))
@@ -273,7 +293,7 @@ public partial class GoPrevisApp
                 {
                     foreach (var child in full.Objects)
                     {
-                        if (child.Parent?.TargetId == oid && !includedObjectIds.Contains(child.Id))
+                        if ((child.Parent?.TargetId == oid || child.Attachments.Any(k => k.TargetId == oid)) && !includedObjectIds.Contains(child.Id))
                         {
                             changed = true;
                             AddDependency(child.Id, $"child of '{obj.Name}'");
@@ -294,6 +314,14 @@ public partial class GoPrevisApp
         subset.ActiveCameraId = !string.IsNullOrEmpty(requestedActive) && subset.Cameras.Any(c => c.Id == requestedActive)
             ? requestedActive
             : subset.Cameras.Any(c => c.Id == full.ActiveCameraId) ? full.ActiveCameraId : subset.Cameras[0].Id;
+
+        // States, exceptions and checks come along as far as they concern what is exported.
+        subset.StateChanges = subset.StateChanges.Where(c => (c.TargetId == "scene" || includedObjectIds.Contains(c.TargetId)) && (c.CameraId == "" || requestedCameraIds.Contains(c.CameraId))).ToList();
+        subset.Shots = subset.Shots.Where(s => requestedCameraIds.Contains(s.CameraId)).ToList();
+        foreach (var check in subset.Checks) { check.Points = check.Points.Where(p => p.ObjectId == "" || includedObjectIds.Contains(p.ObjectId)).ToList(); check.AllowedBlockers = check.AllowedBlockers.Where(includedObjectIds.Contains).ToList(); check.Result = null; }
+        subset.Checks = subset.Checks.Where(c => c.Points.Count > 0 && requestedCameraIds.Contains(c.CameraId)).ToList();
+        var usedStates = subset.StateChanges.Select(c => c.StateId).Concat(subset.Shots.Select(s => s.StateId)).Concat(subset.Checks.Select(c => c.StateId)).ToHashSet(StringComparer.Ordinal);
+        subset.States = subset.States.Where(s => usedStates.Contains(s.Id)).ToList(); if (!usedStates.Contains(subset.WorkingStateId)) subset.WorkingStateId = "";
 
         // Compute optional local origin offset.
         Vector3 originOffset = Vector3.Zero;
@@ -321,6 +349,12 @@ public partial class GoPrevisApp
                     ShiftObjectRootByOffset(obj, originOffset);
             foreach (var cam in subset.Cameras)
                 ShiftCameraByOffset(cam, originOffset);
+            foreach (var change in subset.StateChanges)
+                if (change.TargetId != "scene" && subset.Objects.First(o => o.Id == change.TargetId) is { } moved && string.IsNullOrEmpty(moved.Parent?.TargetId))
+                    for (int axis = 0; axis < 3; axis++)
+                        if (change.Values.TryGetValue("Transform.Position." + "XYZ"[axis], out double place)) change.Values["Transform.Position." + "XYZ"[axis]] = place - originOffset[axis];
+            foreach (var point in subset.Checks.SelectMany(c => c.Points))
+                if (point.ObjectId == "" && point.Local is { Length: 3 } world) for (int axis = 0; axis < 3; axis++) world[axis] -= originOffset[axis];
         }
 
         // Record provenance and optionally remap copy IDs.
@@ -364,7 +398,7 @@ public partial class GoPrevisApp
             }
             else
             {
-                WritePlainProjectDocument(subset, stagedFile);
+                WritePlainProjectDocument(subset, stagedFile, out _);
                 string stagedAssets = Path.ChangeExtension(stagedFile, ".assets");
                 if (overwrite && Directory.Exists(targetAssets)) Directory.Delete(targetAssets, true);
                 Directory.Move(stagedAssets, targetAssets);

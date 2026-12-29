@@ -89,7 +89,7 @@ public partial class GoPrevisApp
             var active=_cameras.Single(c=>c.Id==ActiveCameraId);var shotTimes=Enumerable.Range(0,6).Select(i=>Math.Max(0,_duration-1.0/_fps)*i/5).ToArray();
             foreach(double time in shotTimes)
             {
-                cancellation.ThrowIfCancellationRequested();SetTime(time);camera.GlobalTransform=active.Rig.ShotCamera.GlobalTransform;camera.Fov=active.Rig.ShotCamera.Fov;camera.Near=active.Rig.ShotCamera.Near;camera.Far=active.Rig.ShotCamera.Far;images.Add(await CaptureShotImage(view,cancellation));
+                cancellation.ThrowIfCancellationRequested();SetTime(time);camera.GlobalTransform=active.Rig.ShotCamera.GlobalTransform;active.Rig.CopyLensTo(camera);images.Add(await CaptureShotImage(view,cancellation));
             }
             review.Images.Add(new("Actual active-camera frames, left to right, top then bottom; times "+string.Join(", ",shotTimes.Select(t=>t.ToString("0.##",System.Globalization.CultureInfo.InvariantCulture)))+" seconds. Check framing, occlusion and continuity.",Sheet(images,3)));
             foreach(var image in images)image.Dispose();images.Clear();
@@ -102,7 +102,7 @@ public partial class GoPrevisApp
                 {review.Passed=false;review.Errors.Add(entry.Data.Name+": actual stance feet move WITH the travel direction relative to the hips. The gait slides backward (opposition score "+measured.OppositionScore.ToString("0.00",System.Globalization.CultureInfo.InvariantCulture)+"). Correct the source/pose-to-route relationship; do not approve this preview.");}
                 double duration=Math.Min(1.35,end-start);SetTime(start+duration*.5);var root=entry.Node.GlobalTransform*((RiggedActor)entry.Node).GetPoseJointPosition("Hips");
                 var tangent=ActorPathRuntime.Evaluate(entry.Data.Path,start+duration*.5).Tangent;tangent.Y=0;if(tangent.LengthSquared()<.001)tangent=Vector3.Forward;tangent=tangent.Normalized();
-                camera.Position=root+tangent.Cross(Vector3.Up)*4.5f;camera.LookAt(root,Vector3.Up);camera.Fov=48;view.Size=new Vector2I(360,280);
+                camera.Position=root+tangent.Cross(Vector3.Up)*4.5f;camera.LookAt(root,Vector3.Up);StudioCameraRig.SetLens(camera,48,Vector2.Zero);view.Size=new Vector2I(360,280);
                 var hidden=Descendants(_world).OfType<MeshInstance3D>().Where(mesh=>mesh.IsVisibleInTree()&&!entry.Node.IsAncestorOf(mesh)&&mesh!=_sceneGround).ToArray();foreach(var mesh in hidden)mesh.Visible=false;
                 try
                 {

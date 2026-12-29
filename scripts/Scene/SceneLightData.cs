@@ -13,8 +13,8 @@ public sealed class SceneLightData
     public SceneLightData ValidatedCopy()
     {
         if(Color==null||Color.Length!=3||Color.Any(x=>!float.IsFinite(x)||x<0||x>1))throw new FormatException("Light color must contain three values between zero and one.");
-        if(!float.IsFinite(Energy)||Energy<0||Energy>16)throw new FormatException("Light intensity must be between zero and 16.");
-        if(!float.IsFinite(Range)||Range<.1f||Range>500)throw new FormatException("Point light range must be between 0.1 and 500 metres.");
+        if(!float.IsFinite(Energy)||Energy<0)throw new FormatException("Light intensity must not be negative.");
+        if(!float.IsFinite(Range)||Range<=0)throw new FormatException("Point light range must be positive.");
         return new(){Enabled=Enabled,Color=Color.ToArray(),Energy=Energy,Range=Range,Shadows=Shadows};
     }
 }

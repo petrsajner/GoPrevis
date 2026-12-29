@@ -24,8 +24,8 @@ public sealed class CameraTrackingData
                 throw new ArgumentException(name+" must contain three finite values.");
             return (float[])value.Clone();
         }
-        if(!double.IsFinite(FollowSmoothness)||FollowSmoothness<0||FollowSmoothness>5||!double.IsFinite(LookAtSmoothness)||LookAtSmoothness<0||LookAtSmoothness>5)
-            throw new ArgumentException("Camera smoothness must be between zero and five seconds.");
+        if(!double.IsFinite(FollowSmoothness)||FollowSmoothness<0||!double.IsFinite(LookAtSmoothness)||LookAtSmoothness<0)
+            throw new ArgumentException("Camera smoothness must not be negative.");
         return new CameraTrackingData{FollowEnabled=FollowEnabled,FollowTargetId=FollowTargetId??"",FollowOffset=Vector(FollowOffset,"Follow offset"),FollowSmoothness=FollowSmoothness,
             LookAtEnabled=LookAtEnabled,LookAtTargetId=LookAtTargetId??"",LookAtOffset=Vector(LookAtOffset,"Look at offset"),LookAtSmoothness=LookAtSmoothness,
             TargetRelativeOffsets=TargetRelativeOffsets,RotationOffset=Vector(RotationOffset,"Camera angle correction")};

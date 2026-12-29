@@ -17,7 +17,7 @@ public partial class GoPrevisApp
 
     void OpenCommandPalette()
     {
-        if (IsBusy) return;
+        if(OperationRunning())return;
         EnsureCommandPaletteBuilt();
         _commandPaletteAll = BuildCommandPaletteEntries();
         _commandPaletteInput!.Text = "";
@@ -132,7 +132,8 @@ public partial class GoPrevisApp
 
     List<PaletteCommand> BuildCommandPaletteEntries()
     {
-        var list = new List<PaletteCommand>
+        var list = RecentProjects.Select(path => new PaletteCommand("Open recent", System.IO.Path.GetFileNameWithoutExtension(path), System.IO.Path.GetDirectoryName(path) ?? "", () => OpenRecentProject(path))).ToList();
+        list.AddRange(new List<PaletteCommand>
         {
             // Transform & Tools
             new("Tool", "Arrange (floor drag)", "Q", () => SetTransformTool(TransformToolMode.Arrange)),
@@ -151,9 +152,23 @@ public partial class GoPrevisApp
             new("Tool", "Duplicate selected", "Ctrl+D", DuplicateSelected),
             new("Tool", "Delete selected", "Del", DeleteSelected),
 
+            new("Tool", "Import object motion…", "Calculated keys from a .json file", ImportObjectMotion),
+            new("Sound", "Import sound…", "WAV, MP3, FLAC, sound of a video", ImportSound),
+
+            // Shots
+            new("Scene", "Scene states…", "One scene with differences for each scene or shot", OpenStatesDialog),
+            new("Scene", "Continuity checks…", "What must stay visible for a camera", OpenChecksDialog),
+            new("Scene", "Replace the model of the selected object…", "Keeps place, keys, children and part settings", () => ReplaceSelectedModel(false)),
+            new("Shots", "Add shot", "Active camera · In/Out range or the rest of the scene", AddShot),
+            new("Shots", "Cut the shot at the playhead", "The second part uses the active camera", SplitShotAtPlayhead),
+            new("Shots", "Play the cut", "All shots, each through its camera", TogglePlayCut),
+            new("Shots", "Export all shots and the cut…", "Video per shot, edited film, EDL", OpenAllShotsExport),
+            new("Shots", "Export storyboard PDF…", "A4 pages with notes", ChooseStoryboardFile),
+            new("Shots", "Export edit list (EDL)…", "DaVinci Resolve, Premiere, Avid", ChooseEdlFile),
+
             // Scene & Outliner
             new("Scene", "Open Scene Outliner", "Full-height hierarchy & locks", () => ShowCategory("Outliner")),
-            new("Scene", "Select all visible objects", "Ctrl+A", () => { var all = _entries.Where(e => IsEffectivelyVisible(e) && !IsEffectivelyLocked(e)).ToList(); SelectEntries(all); }),
+            new("Scene", "Select all visible objects", "Ctrl+A", () => { var all = _entries.Where(e => e.Shown && !IsEffectivelyLocked(e)).ToList(); SelectEntries(all); }),
             new("Scene", IsSoloActive ? "Exit Solo / Isolate mode" : "Solo / Isolate selected", "Shift+H", ToggleIsolateSelected),
             new("Scene", "Hide selected", "H", () => { if (_selected != null) ToggleObjectVisibility(_selected); }),
             new("Scene", "Lock environment / static props", "Protect background", LockEnvironmentObjects),
@@ -202,7 +217,7 @@ public partial class GoPrevisApp
             new("Tools", "Project setup…", "Aspect ratio & FPS", OpenProjectSetup),
             new("Tools", "Preferences & navigation…", NavigationPreset, OpenPreferencesDialog),
             new("Help", "Open English PDF User Guide", "Manual", OpenBundledPdfManual)
-        };
+        });
 
         // Live scene cameras
         foreach (var cam in _cameras)

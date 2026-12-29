@@ -79,7 +79,7 @@ internal sealed partial class AnimatedGltfWriter
             cancellation.ThrowIfCancellationRequested();
             File.Move(temporary,path,true);
         }
-        finally{if(File.Exists(temporary))File.Delete(temporary);}
+        finally{TemporaryFiles.Remove(temporary);}
     }
 
     static void CopyRange(Stream source,Stream target,long size,CancellationToken token)
@@ -126,7 +126,7 @@ internal sealed partial class AnimatedGltfWriter
         Align(bin);long offset=bin.Position;
         samples.Visit((frame,_)=>{
             if((frame&1023)==0)token.ThrowIfCancellationRequested();
-            float t=(float)(frame==_frameCount?_duration:frame/(double)_fps);
+            float t=(float)(frame==_frameCount?_duration:frame/_fps);
             bin.Write(MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref t,1)));
         });
         int result=Accessor(bin,offset,1,samples.Count,5126,0,(float)_duration);

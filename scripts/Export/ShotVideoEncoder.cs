@@ -45,13 +45,13 @@ public static class ShotVideoEncoder
     }
 
     /// <summary>Encodes zero-based 000000.png frames into an atomic, H.264/yuv420p MP4.</summary>
-    public static async Task EncodeAsync(string framesDirectory,string outputPath,int fps,int width,int height,
+    public static async Task EncodeAsync(string framesDirectory,string outputPath,double fps,int width,int height,
         Action<double>? progress=null,CancellationToken cancellationToken=default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         framesDirectory=Path.GetFullPath(framesDirectory);outputPath=Path.GetFullPath(outputPath);
-        if(fps<1||fps>240)throw new ArgumentOutOfRangeException(nameof(fps),"MP4 frame rate must be between 1 and 240.");
-        if(width<2||height<2||width>16384||height>16384||(width&1)!=0||(height&1)!=0)throw new ArgumentException("H.264 export needs positive even image dimensions.");
+        if(!double.IsFinite(fps)||fps<=0)throw new ArgumentOutOfRangeException(nameof(fps),"MP4 frame rate must be positive.");
+        if(width<2||height<2||(width&1)!=0||(height&1)!=0)throw new ArgumentException("H.264 export needs positive even image dimensions.");
         if(!Directory.Exists(framesDirectory))throw new DirectoryNotFoundException("The rendered frame directory is missing.");
         if(!Path.GetExtension(outputPath).Equals(".mp4",StringComparison.OrdinalIgnoreCase))throw new ArgumentException("Choose an MP4 output filename.");
         if(File.Exists(outputPath))throw new IOException("The MP4 output already exists; choose a new export directory.");
@@ -78,8 +78,8 @@ public static class ShotVideoEncoder
         {
             Report(0);
             string pattern=Path.Combine(framesDirectory.Replace("%","%%",StringComparison.Ordinal),"%06d.png");
-            string[] arguments={"-hide_banner","-loglevel","warning","-nostdin","-n","-framerate",fps.ToString(CultureInfo.InvariantCulture),"-start_number","0","-i",pattern,"-frames:v",frames.Length.ToString(CultureInfo.InvariantCulture),"-an","-vf","scale=in_range=full:out_range=tv:out_color_matrix=bt709","-c:v","libx264","-preset","fast","-crf","18","-pix_fmt","yuv420p","-color_range","tv","-color_primaries","bt709","-color_trc","bt709","-colorspace","bt709","-movflags","+faststart","-progress","pipe:1","-nostats",temporary};
-            var result=await RunProcessAsync(FindBinary("ffmpeg"),arguments,line=>
+            string[] arguments={"-hide_banner","-loglevel","warning","-nostdin","-n","-framerate",FrameRates.Argument(fps),"-start_number","0","-i",pattern,"-frames:v",frames.Length.ToString(CultureInfo.InvariantCulture),"-an"};
+            var result=await RunProcessAsync(FindBinary("ffmpeg"),arguments.Concat(OutputArguments).Concat(new[]{"-progress","pipe:1","-nostats",temporary}),line=>
             {
                 int separator=line.IndexOf('=');if(separator<=0)return;
                 if(line[..separator]=="frame"&&int.TryParse(line[(separator+1)..].Trim(),NumberStyles.Integer,CultureInfo.InvariantCulture,out int complete))Report(complete/(double)frames.Length);
@@ -87,12 +87,31 @@ public static class ShotVideoEncoder
             if(result.ExitCode!=0)throw new IOException("MP4 encoding failed (FFmpeg exit "+result.ExitCode+"). "+result.Error.Trim());
             if(!File.Exists(temporary)||new FileInfo(temporary).Length<128)throw new IOException("The encoder did not create a valid MP4 file.");
             var probe=await ProbeAsync(temporary,cancellationToken).ConfigureAwait(false);
-            if(probe.Codec!="h264"||probe.Width!=width||probe.Height!=height||probe.FrameCount!=frames.Length||Math.Abs(probe.Fps-fps)>.001||Math.Abs(probe.DurationSeconds-frames.Length/(double)fps)>Math.Max(.02,1.0/fps))
+            if(probe.Codec!="h264"||probe.Width!=width||probe.Height!=height||probe.FrameCount!=frames.Length||Math.Abs(probe.Fps-fps)>.001||Math.Abs(probe.DurationSeconds-frames.Length/fps)>Math.Max(.02,1.0/fps))
                 throw new InvalidDataException("The encoded MP4 does not match the rendered size, timing or frame count.");
             cancellationToken.ThrowIfCancellationRequested();File.Move(temporary,outputPath,false);Report(1);
         }
-        finally{if(File.Exists(temporary))File.Delete(temporary);}
+        finally{TemporaryFiles.Remove(temporary);}
     }
+
+    /// <summary>Joins videos exported with the same settings into one, without encoding them again. The sound comes from its own input, so it has no gaps at the cuts.</summary>
+    public static async Task JoinAsync(IReadOnlyList<string> parts,string output,int frames,IReadOnlyList<string>? audioInput=null,CancellationToken cancellation=default)
+    {
+        output=Path.GetFullPath(output);string id=Guid.NewGuid().ToString("N"),list=output+"."+id+".txt",temporary=Path.Combine(Path.GetDirectoryName(output)!,Path.GetFileNameWithoutExtension(output)+".partial-"+id+".mp4");
+        try
+        {
+            await File.WriteAllLinesAsync(list,parts.Select(part=>"file '"+Path.GetFullPath(part).Replace('\\','/').Replace("'","'\\''")+"'"),new UTF8Encoding(false),cancellation);
+            var result=await RunProcessAsync(FindBinary("ffmpeg"),new[]{"-hide_banner","-loglevel","error","-nostdin","-n","-f","concat","-safe","0","-i",list}.Concat(audioInput==null?new[]{"-map","0:v","-c","copy"}:audioInput.Concat(new[]{"-map","0:v","-map","1:a","-c:v","copy","-c:a","aac","-b:a","256k"})).Concat(new[]{"-movflags","+faststart",temporary}),null,cancellation);
+            if(result.ExitCode!=0)throw new IOException("The shots could not be joined into one video (FFmpeg exit "+result.ExitCode+"). "+result.Error.Trim());
+            var probe=await ProbeAsync(temporary,cancellation);
+            if(probe.FrameCount!=frames)throw new InvalidDataException($"The joined video has {probe.FrameCount} of {frames} frames.");
+            File.Move(temporary,output,false);
+        }
+        finally{TemporaryFiles.Remove(list);TemporaryFiles.Remove(temporary);}
+    }
+
+    /// <summary>The H.264 settings every exported video shares.</summary>
+    internal static readonly string[] OutputArguments={"-vf","scale=in_range=full:out_range=tv:out_color_matrix=bt709","-c:v","libx264","-preset","fast","-crf","18","-pix_fmt","yuv420p","-color_range","tv","-color_primaries","bt709","-color_trc","bt709","-colorspace","bt709","-movflags","+faststart"};
 
     public static async Task<VideoProbeInfo> ProbeAsync(string file,CancellationToken cancellationToken=default)
     {
@@ -120,8 +139,8 @@ public static class ShotVideoEncoder
         int w=System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(header[16..20]),h=System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(header[20..24]);
         if(!header[..8].SequenceEqual(signature)||w!=width||h!=height)throw new InvalidDataException("Rendered PNG dimensions do not match the requested MP4 size.");
     }
-    sealed record ProcessResult(int ExitCode,string Output,string Error);
-    static async Task<ProcessResult> RunProcessAsync(string executable,IEnumerable<string> arguments,Action<string>? outputLine,CancellationToken token)
+    internal sealed record ProcessResult(int ExitCode,string Output,string Error);
+    internal static async Task<ProcessResult> RunProcessAsync(string executable,IEnumerable<string> arguments,Action<string>? outputLine,CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         var start=new ProcessStartInfo(executable){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};foreach(string argument in arguments)start.ArgumentList.Add(argument);

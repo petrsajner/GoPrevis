@@ -17,6 +17,12 @@ public partial class RiggedActor
         foreach(var pair in _preparedMotions)if(pair.Key.StartsWith(prefix,OperatingSystem.IsWindows()?StringComparison.OrdinalIgnoreCase:StringComparison.Ordinal))return pair.Value.Motion.DurationSeconds;
         return 0;
     }
+    /// <summary>A prepared motion keeps playing after its source file is gone.</summary>
+    public bool HasMotionSource(string path)
+    {
+        string prefix = Path.GetFullPath(path) + "\n";
+        return _preparedMotions.Keys.Any(key => key.StartsWith(prefix, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
+    }
     public double MotionTrackDurationSeconds => _motionTrack.Length == 0 ? 0 : _motionTrack.Max(clip => clip.End);
     public string MotionTrackSummary => _motionTrack.Length == 0
         ? _staticPose == null ? "No motion clips. Import a BVH motion to begin." : "Static pose · " + _staticPose.Name

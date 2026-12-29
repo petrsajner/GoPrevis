@@ -7,7 +7,7 @@ public sealed class ProjectData
 {
     public const int CurrentVersion=14;
     public int Version { get; set; } = CurrentVersion;
-    public int Fps { get; set; } = 24;
+    public double Fps { get; set; } = 24;
     public double Duration { get; set; } = 8;
     public List<ObjectData> Objects { get; set; } = new();
     public List<CameraData> CameraKeys { get; set; } = new();
@@ -21,6 +21,15 @@ public sealed class ProjectData
     public PropertyAnimationData PropertyAnimation { get; set; } = new();
     public ProjectSetupData Setup { get; set; } = new();
     public WorkAreaData WorkArea { get; set; } = new();
+    /// <summary>The shots in the order of the cut.</summary>
+    public List<ShotData> Shots { get; set; } = new();
+    public List<SoundData> Sounds { get; set; } = new();
+    /// <summary>Named variants of the scene and what differs in them or for single cameras.</summary>
+    public List<SceneStateData> States { get; set; } = new();
+    public List<StateChangeData> StateChanges { get; set; } = new();
+    /// <summary>The state the editor shows. Empty: the shared scene.</summary>
+    public string WorkingStateId { get; set; } = "";
+    public List<ContinuityCheckData> Checks { get; set; } = new();
     public ProjectProvenanceData? Provenance { get; set; }
 }
 
@@ -48,6 +57,9 @@ public sealed class ObjectData
     public bool Locked { get; set; }
     public ObjectLinkData? Link {get;set;}
     public ObjectParentData? Parent { get; set; }
+    List<AttachmentKeyData> _attachments = new();
+    /// <summary>What holds the object over time. While there is one, it replaces Parent.</summary>
+    public List<AttachmentKeyData> Attachments { get => _attachments; set => _attachments = value ?? new(); }
     public SceneLightData? Light { get; set; }
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Kind { get; set; } = "box";
@@ -62,6 +74,9 @@ public sealed class ObjectData
     public string? LibraryModelId { get; set; }
     public float ModelUnitScale { get; set; } = 1;
     public bool ModelGrounded { get; set; }
+    /// <summary>Keeps the model at the height the replaced one had, so the pivot stays.</summary>
+    public float? ModelOffsetY { get; set; }
+    public ModelSourceData? ModelSource { get; set; }
     public float SourceScale { get; set; } = .01f;
     public bool Loop { get; set; } = true;
     public bool InPlace { get; set; }
@@ -113,6 +128,7 @@ public sealed class CameraTrackData
     public PropertyAnimationData PropertyAnimation { get; set; } = new();
     public CameraMovementData Movement {get;set;}=new();
     public CameraTrackingData Tracking { get; set; } = new();
+    public CameraOpticsData Optics { get; set; } = new();
     public CameraReferenceData Reference { get; set; } = new();
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Name { get; set; } = "Camera A";

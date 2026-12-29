@@ -34,7 +34,7 @@ public partial class GoPrevisApp
 
     internal void SetWorkAreaIn(double time)
     {
-        if (IsBusy) return;
+        if(OperationRunning())return;
         PushUndo();
         double minStep = 1.0 / Math.Max(1, _fps);
         double snapped = Math.Clamp(Math.Round(time * _fps) / _fps, 0, Math.Max(0, _duration - minStep));
@@ -46,7 +46,7 @@ public partial class GoPrevisApp
 
     internal void SetWorkAreaOut(double time)
     {
-        if (IsBusy) return;
+        if(OperationRunning())return;
         PushUndo();
         double minStep = 1.0 / Math.Max(1, _fps);
         double snapped = Math.Clamp(Math.Round(time * _fps) / _fps, minStep, _duration);
@@ -58,7 +58,7 @@ public partial class GoPrevisApp
 
     internal void ToggleWorkArea()
     {
-        if (IsBusy) return;
+        if(OperationRunning())return;
         PushUndo();
         if (_workArea.Enabled)
         {

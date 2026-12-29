@@ -8,7 +8,10 @@ namespace GoPrevis;
 
 public sealed record PoseActorSample(string Id,string Name,RiggedActor Actor);
 public sealed record NativePoseActorSample(string Id,string Name,Node3D ModelRoot);
-public sealed record PosePassResult(Image Image,PosePassFrame Annotation);
+public sealed record PosePassResult(byte[] Pixels,PosePassFrame Annotation)
+{
+    public Image ToImage()=>Image.CreateFromData(Annotation.Width,Annotation.Height,false,Image.Format.Rgb8,Pixels);
+}
 
 public sealed class PosePassFrame
 {
@@ -86,6 +89,16 @@ public sealed class ControlPassRenderer : IDisposable
     readonly List<ShaderMaterial> _transientMaterials=new();
     Godot.Environment? _originalEnvironment;
     bool _passActive,_disposed;
+    List<MeshInstance3D>? _sceneMeshes;
+    Dictionary<MeshInstance3D,ShaderMaterial>? _maskMaterials;
+    /// <summary>Set while an export keeps the scene's objects as they are: its meshes are then listed once instead of for every pass.</summary>
+    public bool SceneIsFixed { get; init; }
+    IEnumerable<MeshInstance3D> SceneMeshes()
+    {
+        var meshes=_sceneMeshes??Descendants(_scene).OfType<MeshInstance3D>().Where(mesh=>mesh.Mesh!=null&&(mesh.Layers&1u)!=0).ToList();
+        if(SceneIsFixed)_sceneMeshes=meshes;
+        return meshes.Where(mesh=>GodotObject.IsInstanceValid(mesh)&&mesh.IsVisibleInTree());
+    }
     sealed record MaterialState(MeshInstance3D Mesh,Material? Override,Material? Overlay);
     readonly record struct ProjectedJoint(Vector3 World,Vector3 View,Vector2 Pixel,bool InDepth,bool Inside,bool Visible,bool Derived,float Confidence);
 
@@ -101,7 +114,9 @@ public sealed class ControlPassRenderer : IDisposable
         float hue = ((index * 0.61803398875f) % 1f + 1f) % 1f;
         float sat = 0.78f + ((index % 3) * 0.08f);
         float val = 0.88f - (((index / 3) % 3) * 0.14f);
-        return Color.FromHsv(hue, Math.Clamp(sat, 0.6f, 0.96f), Math.Clamp(val, 0.5f, 0.96f));
+        var color = Color.FromHsv(hue, Math.Clamp(sat, 0.6f, 0.96f), Math.Clamp(val, 0.5f, 0.96f));
+        // Whole 8-bit levels, so the legend, the shader and the saved pixel agree exactly.
+        return Color.Color8((byte)color.R8, (byte)color.G8, (byte)color.B8);
     }
 
     public ControlPassRenderer(Node sceneRoot,Camera3D captureCamera,float depthNear=.05f,float depthFar=30)
@@ -129,7 +144,7 @@ public sealed class ControlPassRenderer : IDisposable
         try
         {
             _camera.Environment=_depthEnvironment;
-            foreach(var mesh in Descendants(_scene).OfType<MeshInstance3D>().Where(mesh=>mesh.Mesh!=null&&(mesh.Layers&1u)!=0&&mesh.IsVisibleInTree()))
+            foreach(var mesh in SceneMeshes())
             {
                 _materials.Add(new MaterialState(mesh,mesh.MaterialOverride,mesh.MaterialOverlay));mesh.MaterialOverlay=null;mesh.MaterialOverride=material;
             }
@@ -140,25 +155,29 @@ public sealed class ControlPassRenderer : IDisposable
     public void BeginSegmentationPass(IReadOnlyList<(Node Root,Color Color)> objects)
     {
         ObjectDisposedException.ThrowIf(_disposed,this);if(_passActive)return;
-        _originalEnvironment=_camera.Environment;_materials.Clear();_transientMaterials.Clear();_passActive=true;
+        _originalEnvironment=_camera.Environment;_materials.Clear();_passActive=true;
         try
         {
             _camera.Environment=_depthEnvironment;
-            var meshToMaterial=new Dictionary<MeshInstance3D,ShaderMaterial>();
-            foreach(var item in objects)
+            var materials=_maskMaterials;
+            if(materials==null)
             {
-                if(item.Root==null||!GodotObject.IsInstanceValid(item.Root))continue;
-                var mat=new ShaderMaterial{Shader=_segmentationShader};
-                mat.SetShaderParameter("mask_color",item.Color);
-                _transientMaterials.Add(mat);
-                foreach(var mesh in Descendants(item.Root).OfType<MeshInstance3D>().Where(m=>m.Mesh!=null&&(m.Layers&1u)!=0&&m.IsVisibleInTree()))
-                    meshToMaterial[mesh]=mat;
+                materials=new Dictionary<MeshInstance3D,ShaderMaterial>();
+                foreach(var item in objects)
+                {
+                    if(item.Root==null||!GodotObject.IsInstanceValid(item.Root))continue;
+                    var mat=new ShaderMaterial{Shader=_segmentationShader};
+                    mat.SetShaderParameter("mask_color",item.Color);
+                    _transientMaterials.Add(mat);
+                    foreach(var mesh in Descendants(item.Root).OfType<MeshInstance3D>())materials[mesh]=mat;
+                }
+                if(SceneIsFixed)_maskMaterials=materials;
             }
-            foreach(var mesh in Descendants(_scene).OfType<MeshInstance3D>().Where(mesh=>mesh.Mesh!=null&&(mesh.Layers&1u)!=0&&mesh.IsVisibleInTree()))
+            foreach(var mesh in SceneMeshes())
             {
                 _materials.Add(new MaterialState(mesh,mesh.MaterialOverride,mesh.MaterialOverlay));
                 mesh.MaterialOverlay=null;
-                mesh.MaterialOverride=meshToMaterial.TryGetValue(mesh,out var assigned)?assigned:_blackMaskMaterial;
+                mesh.MaterialOverride=materials.TryGetValue(mesh,out var assigned)?assigned:_blackMaskMaterial;
             }
         }
         catch{EndActivePass();throw;}
@@ -169,30 +188,32 @@ public sealed class ControlPassRenderer : IDisposable
         if(!_passActive)return;
         foreach(var state in _materials)if(GodotObject.IsInstanceValid(state.Mesh)){state.Mesh.MaterialOverride=state.Override;state.Mesh.MaterialOverlay=state.Overlay;}
         if(GodotObject.IsInstanceValid(_camera))_camera.Environment=_originalEnvironment;
-        foreach(var mat in _transientMaterials)mat.Dispose();
-        _transientMaterials.Clear();_materials.Clear();_originalEnvironment=null;_passActive=false;
+        if(!SceneIsFixed)ReleaseMaskMaterials();
+        _materials.Clear();_originalEnvironment=null;_passActive=false;
     }
 
     public static void UnpackDepth16(Image encoded,out ushort[] pixels16,out Image preview8)
     {
-        int width=encoded.GetWidth(),height=encoded.GetHeight();
-        using var copy=(Image)encoded.Duplicate();
-        copy.Convert(Image.Format.Rgb8);
-        byte[] src=copy.GetData();
-        pixels16=new ushort[checked(width*height)];
-        byte[] gray8=new byte[src.Length];
-        for(int i=0,p=0;i<pixels16.Length;i++,p+=3)
-        {
-            byte hi=src[p],lo=src[p+1];
-            pixels16[i]=(ushort)((hi<<8)|lo);
-            gray8[p]=gray8[p+1]=gray8[p+2]=hi;
-        }
-        preview8=Image.CreateFromData(width,height,false,Image.Format.Rgb8,gray8);
+        using var copy=(Image)encoded.Duplicate();copy.Convert(Image.Format.Rgb8);
+        UnpackDepth16(copy.GetData(),out pixels16,out var gray8);
+        preview8=Image.CreateFromData(encoded.GetWidth(),encoded.GetHeight(),false,Image.Format.Rgb8,gray8);
     }
 
+    /// <summary>Splits packed RGB depth into 16-bit values and an 8-bit grey RGB picture. Uses no engine objects.</summary>
+    public static void UnpackDepth16(byte[] packed,out ushort[] pixels16,out byte[] gray8)
+    {
+        pixels16=new ushort[packed.Length/3];gray8=new byte[packed.Length];
+        for(int i=0,p=0;i<pixels16.Length;i++,p+=3)
+        {
+            byte high=packed[p];pixels16[i]=(ushort)(high<<8|packed[p+1]);
+            gray8[p]=gray8[p+1]=gray8[p+2]=high;
+        }
+    }
+
+    void ReleaseMaskMaterials(){foreach(var mat in _transientMaterials)mat.Dispose();_transientMaterials.Clear();_maskMaterials=null;}
     public void Dispose()
     {
-        if(_disposed)return;EndActivePass();_disposed=true;
+        if(_disposed)return;EndActivePass();_disposed=true;ReleaseMaskMaterials();
         _depthMaterial.Dispose();_depth16Material.Dispose();_normalMaterial.Dispose();_blackMaskMaterial.Dispose();
         _depthShader.Dispose();_depth16Shader.Dispose();_normalShader.Dispose();_segmentationShader.Dispose();
         _depthEnvironment.Dispose();
@@ -201,15 +222,15 @@ public sealed class ControlPassRenderer : IDisposable
     /// <summary>Decodes the linear camera-axis depth represented by an interior surface pixel.</summary>
     public float DecodeDepth(Color pixel)=>_far-Math.Clamp(pixel.R,0,1)*(_far-_near);
 
-    public PosePassResult RenderPose(IEnumerable<PoseActorSample> actors,Image? depthImage,double timeSeconds,IEnumerable<NativePoseActorSample>? nativeRigs=null,float occlusionTolerance=.18f)
+    /// <param name="depth">RGB pixels of the depth pass of the same frame. Only the red channel is read, so 8-bit and packed 16-bit depth both work.</param>
+    public PosePassResult RenderPose(IEnumerable<PoseActorSample> actors,byte[]? depth,double timeSeconds,IEnumerable<NativePoseActorSample>? nativeRigs=null,float occlusionTolerance=.18f)
     {
         ObjectDisposedException.ThrowIf(_disposed,this);
         if(!double.IsFinite(timeSeconds))throw new ArgumentException("Pose time must be finite.");
         int width=(int)_camera.GetViewport().GetVisibleRect().Size.X;
         int height=(int)_camera.GetViewport().GetVisibleRect().Size.Y;
         if(width<1||height<1)throw new InvalidOperationException("The capture camera must belong to a sized viewport.");
-        if(depthImage!=null&&(depthImage.GetWidth()!=width||depthImage.GetHeight()!=height))throw new ArgumentException("Pose and depth frames must have identical dimensions.");
-        byte[]? depth=null;if(depthImage!=null){using var copy=(Image)depthImage.Duplicate();copy.Convert(Image.Format.Rgb8);depth=copy.GetData();}
+        if(depth!=null&&depth.Length!=width*height*3)throw new ArgumentException("Pose and depth frames must have identical dimensions.");
         var nativeSamples=nativeRigs?.ToArray()??Array.Empty<NativePoseActorSample>();bool hasNative=nativeSamples.Length>0;
         var pixels=new byte[checked(width*height*3)];var annotation=new PosePassFrame{TimeSeconds=timeSeconds,Width=width,Height=height,OcclusionToleranceMetres=occlusionTolerance,Format=!hasNative?"OpenPose COCO-18 body":"COCO-18 human body + native-rig topology",AnimalPolicy=!hasNative?"The image contains prepared humanoid bodies only. Animal rigs are not relabelled as human COCO joints.":"Native rigs retain their own bone names and parent indices. This hybrid map is not a standard human OpenPose topology."};
         var inverse=_camera.GetCameraTransform().AffineInverse();float quantization=(_far-_near)/255f*.55f;
@@ -222,7 +243,7 @@ public sealed class ControlPassRenderer : IDisposable
             for(int index=0;index<18;index++)
             {
                 var position=world[index];var view=inverse*position;float z=-view.Z;bool inDepth=z>=_camera.Near&&z<=_camera.Far;
-                var projected=inDepth?_camera.UnprojectPosition(position):Vector2.Zero;bool inside=inDepth&&projected.X>=0&&projected.Y>=0&&projected.X<width&&projected.Y<height;
+                var projected=inDepth?_camera.ScreenPoint(position):Vector2.Zero;bool inside=inDepth&&projected.X>=0&&projected.Y>=0&&projected.X<width&&projected.Y<height;
                 bool visible=inside&&DepthVisible(projected,z,depth,width,height,tolerance);bool derived=index is 0 or 14 or 15 or 16 or 17;float confidence=visible?(derived?.5f:1):0;
                 points[index]=new ProjectedJoint(position,view,projected,inDepth,inside,visible,derived,confidence);
                 person.PoseKeypoints2D[index*3]=visible?projected.X:0;person.PoseKeypoints2D[index*3+1]=visible?projected.Y:0;person.PoseKeypoints2D[index*3+2]=confidence;
@@ -257,7 +278,7 @@ public sealed class ControlPassRenderer : IDisposable
                 float tolerance=Math.Max(Math.Max(0,occlusionTolerance),WorldMeshHeight(sample.ModelRoot)*.12f)+quantization;
                 for(int index=0;index<count;index++)
                 {
-                    var world=skeleton.GlobalTransform*skeleton.GetBoneGlobalPose(index).Origin;var view=inverse*world;float z=-view.Z;bool inDepth=z>=_camera.Near&&z<=_camera.Far;var pixel=inDepth?_camera.UnprojectPosition(world):Vector2.Zero;
+                    var world=skeleton.GlobalTransform*skeleton.GetBoneGlobalPose(index).Origin;var view=inverse*world;float z=-view.Z;bool inDepth=z>=_camera.Near&&z<=_camera.Far;var pixel=inDepth?_camera.ScreenPoint(world):Vector2.Zero;
                     bool inside=inDepth&&pixel.X>=0&&pixel.Y>=0&&pixel.X<width&&pixel.Y<height;bool visible=inside&&DepthVisible(pixel,z,depth,width,height,tolerance);
                     points[index]=new ProjectedJoint(world,view,pixel,inDepth,inside,visible,false,visible?1:0);
                     rig.Joints.Add(new PosePassJoint{Name=names[index],World=new[]{world.X,world.Y,world.Z},Pixel=new[]{pixel.X,pixel.Y},Normalized=new[]{pixel.X/width,pixel.Y/height},CameraDepthMetres=z,InsideFrame=inside,Visible=visible,Derived=false,Confidence=visible?1:0});
@@ -276,7 +297,7 @@ public sealed class ControlPassRenderer : IDisposable
                 for(int index=0;index<count;index++)if(points[index].Visible)PaintDisk(pixels,width,height,points[index].Pixel,radius*1.5f,Palette[index%Palette.Length]);
             }
         }
-        return new PosePassResult(Image.CreateFromData(width,height,false,Image.Format.Rgb8,pixels),annotation);
+        return new PosePassResult(pixels,annotation);
     }
 
     Vector3[] HumanJoints(RiggedActor actor)
@@ -299,7 +320,7 @@ public sealed class ControlPassRenderer : IDisposable
     {
         float za=-a.View.Z,zb=-b.View.Z,t0=0,t1=1;
         if(!ClipInterval(za,zb,_camera.Near,_camera.Far,ref t0,ref t1))return false;
-        var worldA=a.World.Lerp(b.World,t0);var worldB=a.World.Lerp(b.World,t1);a=a with{World=worldA,View=inverse*worldA,Pixel=_camera.UnprojectPosition(worldA)};b=b with{World=worldB,View=inverse*worldB,Pixel=_camera.UnprojectPosition(worldB)};return true;
+        var worldA=a.World.Lerp(b.World,t0);var worldB=a.World.Lerp(b.World,t1);a=a with{World=worldA,View=inverse*worldA,Pixel=_camera.ScreenPoint(worldA)};b=b with{World=worldB,View=inverse*worldB,Pixel=_camera.ScreenPoint(worldB)};return true;
     }
     static bool ClipInterval(float from,float to,float minimum,float maximum,ref float t0,ref float t1)
     {
@@ -321,66 +342,68 @@ public sealed class ControlPassRenderer : IDisposable
     }
     static IEnumerable<Node> Descendants(Node node){yield return node;foreach(Node child in node.GetChildren())foreach(var nested in Descendants(child))yield return nested;}
 
-    // VERTEX is the final view-space fragment position, including skeletal skinning.
-    // Compatibility produces sRGB output directly; Forward+/Mobile need an inverse
-    // display transfer so the saved byte represents the requested linear gray value.
-    const string DepthShader="""
+    // The saved byte has to equal the requested value: masks are matched by colour, depth and normals are measured.
+    // Compatibility converts sRGB to linear for tone mapping and back, but with a cubic approximation one way and a
+    // power curve the other, which shifts values by up to 7 of 255. The shader undoes exactly that pair of curves.
+    // Forward+ and Mobile store linear values and only need the standard inverse transfer.
+    const string DataPassHeader="""
         shader_type spatial;
         render_mode unshaded, fog_disabled, shadows_disabled, ambient_light_disabled, cull_disabled;
+        vec3 exact_output(vec3 c, bool srgb_output) {
+            if (!srgb_output)
+                return mix(c / 12.92, pow((c + vec3(0.055)) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
+            vec3 linear = pow((c + vec3(0.055)) / 1.055, vec3(2.4));
+            vec3 x = c;
+            for (int i = 0; i < 5; i++) {
+                vec3 value = x * (x * (x * 0.305306011 + 0.682171111) + 0.012522878) - linear;
+                x -= value / (x * (x * 0.915918033 + 1.364342222) + 0.012522878);
+            }
+            return mix(x, vec3(0.0), lessThan(c, vec3(0.001)));
+        }
+        """;
+
+    // VERTEX is the final view-space fragment position, including skeletal skinning.
+    const string DepthShader=DataPassHeader+"""
+
         uniform float depth_near = 0.05;
         uniform float depth_far = 30.0;
-        vec3 gray_to_linear(vec3 c) {
-            return mix(c / 12.92, pow((c + vec3(0.055)) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
-        }
         void fragment() {
             float gray = clamp((depth_far + VERTEX.z) / max(0.00001, depth_far - depth_near), 0.0, 1.0);
-            ALBEDO = OUTPUT_IS_SRGB ? vec3(gray) : gray_to_linear(vec3(gray));
+            ALBEDO = exact_output(vec3(gray), OUTPUT_IS_SRGB);
         }
         """;
 
     // Packs 16-bit normalized depth across R (high byte) and G (low byte) so even 8-bit
     // Compatibility render targets export lossless 65,535-level 16-bit depth PNGs.
-    const string Depth16Shader="""
-        shader_type spatial;
-        render_mode unshaded, fog_disabled, shadows_disabled, ambient_light_disabled, cull_disabled;
+    const string Depth16Shader=DataPassHeader+"""
+
         uniform float depth_near = 0.05;
         uniform float depth_far = 30.0;
-        vec3 srgb_to_linear(vec3 c) {
-            return mix(c / 12.92, pow((c + vec3(0.055)) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
-        }
         void fragment() {
             float d = clamp((depth_far + VERTEX.z) / max(0.00001, depth_far - depth_near), 0.0, 1.0);
             float q = floor(d * 65535.0 + 0.5);
             float hi = floor(q / 256.0) / 255.0;
             float lo = mod(q, 256.0) / 255.0;
             vec3 encoded = vec3(hi, lo, 0.0);
-            ALBEDO = OUTPUT_IS_SRGB ? encoded : srgb_to_linear(encoded);
+            ALBEDO = exact_output(encoded, OUTPUT_IS_SRGB);
         }
         """;
 
     // Camera view-space normals mapped to RGB [0,1] (standard ControlNet / video normal convention).
-    const string NormalShader="""
-        shader_type spatial;
-        render_mode unshaded, fog_disabled, shadows_disabled, ambient_light_disabled, cull_disabled;
-        vec3 srgb_to_linear(vec3 c) {
-            return mix(c / 12.92, pow((c + vec3(0.055)) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
-        }
+    const string NormalShader=DataPassHeader+"""
+
         void fragment() {
             vec3 n = normalize(NORMAL) * 0.5 + 0.5;
-            ALBEDO = OUTPUT_IS_SRGB ? n : srgb_to_linear(n);
+            ALBEDO = exact_output(n, OUTPUT_IS_SRGB);
         }
         """;
 
     // Flat per-instance RGB segmentation mask.
-    const string SegmentationShader="""
-        shader_type spatial;
-        render_mode unshaded, fog_disabled, shadows_disabled, ambient_light_disabled, cull_disabled;
+    const string SegmentationShader=DataPassHeader+"""
+
         uniform vec3 mask_color = vec3(0.0, 0.0, 0.0);
-        vec3 srgb_to_linear(vec3 c) {
-            return mix(c / 12.92, pow((c + vec3(0.055)) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
-        }
         void fragment() {
-            ALBEDO = OUTPUT_IS_SRGB ? mask_color : srgb_to_linear(mask_color);
+            ALBEDO = exact_output(mask_color, OUTPUT_IS_SRGB);
         }
         """;
 }

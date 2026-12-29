@@ -17,6 +17,7 @@ public partial class GoPrevisApp
 
     static MeshInstance3D AgentMeshPart(Entry entry, string path) =>
         AgentMeshes(entry).FirstOrDefault(m => entry.Node.GetPathTo(m).ToString() == path)
+        ?? AgentMeshes(entry).FirstOrDefault(m => SamePart(entry.Data, entry.Node.GetPathTo(m).ToString(), path))
         ?? throw new ArgumentException("Unknown mesh part. Use a path returned by inspect_object.");
 
     Entry InspectionEntry(string id)
@@ -179,7 +180,7 @@ public partial class GoPrevisApp
             var shot = _cameras.FirstOrDefault(c => c.Id == (string.IsNullOrEmpty(cameraId) ? ActiveCameraId : cameraId))
                 ?? throw new ArgumentException("Unknown shot camera.");
             var source = shot.Rig.ShotCamera;
-            camera.KeepAspect = source.KeepAspect; camera.Fov = source.Fov; camera.Near = source.Near; camera.Far = source.Far;
+            shot.Rig.CopyLensTo(camera);
             camera.GlobalTransform = new Transform3D(new Basis(Vector3.Up, Mathf.Pi) * source.GlobalBasis.Orthonormalized(), source.GlobalPosition);
             return "turned 180 degrees about world Y at shot camera " + shot.Name;
         }
@@ -244,7 +245,8 @@ public partial class GoPrevisApp
         try
         {
             if (playing) StopHistoryPlayback();
-            if (time != previous) SetTime(time);
+            if (ViewFor(McpStateId(args), args["cameraId"]?.GetValue<string>(), McpHidden(args)) is { } shown) { _sceneView = shown; SetTime(time); }
+            else if (time != previous) SetTime(time);
             AddChild(view);
             var camera = new Camera3D { Current = true, CullMask = 1 };
             view.AddChild(camera);
@@ -257,7 +259,8 @@ public partial class GoPrevisApp
         finally
         {
             view.QueueFree();
-            if (time != previous) SetTime(previous);
+            bool other = _sceneView != null; _sceneView = null;
+            if (other || time != previous) SetTime(previous);
             if (playing) SetPlaying(true);
         }
     }

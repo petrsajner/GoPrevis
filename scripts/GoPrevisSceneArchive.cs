@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 
@@ -9,24 +10,22 @@ public partial class GoPrevisApp
 {
     void ExportSceneArchive()
     {
-        if (IsBusy) return;
+        if(OperationRunning())return;
         ChooseFile("Export portable scene archive", FileDialog.FileModeEnum.SaveFile,
             new[] { "*.goprevispack ; GoPrevis scene archive" }, selected =>
             {
                 string path = SceneArchive.IsArchive(selected) ? selected : selected + SceneArchive.Extension;
                 SaveSceneArchive(path, string.Equals(Path.GetFullPath(path), _projectPath,
                     OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
-            });
-        if (!string.IsNullOrEmpty(_projectPath)) _fileDialog.CurrentDir = Path.GetDirectoryName(Path.GetFullPath(_projectPath))!;
-        _fileDialog.CurrentFile = ProjectDisplayName + SceneArchive.Extension;
-        _fileDialog.GetLineEdit().SelectAll();
+            }, directory: ProjectDirectory, file: ProjectDisplayName + SceneArchive.Extension, purpose: "project");
     }
 
     void SaveSceneArchive(string path, bool makeCurrent)
     {
         StopHistoryPlayback();
-        var baseDirectory = string.IsNullOrEmpty(_projectPath) ? Directory.GetCurrentDirectory() : Path.GetDirectoryName(Path.GetFullPath(_projectPath))!;
-        var text = SceneArchive.Write(path, Snapshot(), baseDirectory, _time, WriteSceneInterchange, ConvertFbxToPortableModel);
+        var missing = new List<string>();
+        var text = WriteSceneArchive(path, missing, out var packed);
+        RememberPackedAssets(path, packed);
         if (makeCurrent)
         {
             string saved = Path.GetFullPath(path);
@@ -34,14 +33,31 @@ public partial class GoPrevisApp
             _projectPath = saved;
             MarkProjectClean(text);
         }
-        Status("Saved portable scene archive: " + Path.GetFileName(path));
+        Status("Saved portable scene archive: " + Path.GetFileName(path) + MissingFilesNote(missing));
+    }
+
+    static string ArchiveCache => ProjectSettings.GlobalizePath(DiagnosticRun ? "res://output/archive-cache" : "user://archive-cache");
+
+    string WriteSceneArchive(string path, List<string> missing, out Dictionary<string, string> packed)
+    {
+        string baseDirectory = string.IsNullOrEmpty(_projectPath) ? Directory.GetCurrentDirectory() : Path.GetDirectoryName(Path.GetFullPath(_projectPath))!;
+        packed = new(AssetLocator.Paths);
+        return SceneArchive.Write(path, Snapshot(), baseDirectory, _time, WriteSceneInterchange, ConvertFbxToPortableModel, missing, packed);
+    }
+
+    // A source deleted after saving is unpacked from the archive when the scene needs it again.
+    static void RememberPackedAssets(string archive, Dictionary<string, string> packed)
+    {
+        string file = Path.GetFullPath(archive), cache = ArchiveCache;
+        foreach (var (source, member) in packed)
+            if (!AssetLocator.Paths.Equals(source, Path.GetFullPath(Path.Combine(cache, member))))
+                AssetLocator.Remember(source, () => SceneArchive.Unpack(file, member, cache));
     }
 
     void OpenSceneArchive(string path)
     {
         string fullPath = Path.GetFullPath(path);
-        string cache = ProjectSettings.GlobalizePath(DiagnosticRun ? "res://output/archive-cache" : "user://archive-cache");
-        var archive = SceneArchive.Open(fullPath, cache);
+        var archive = SceneArchive.Open(fullPath, ArchiveCache);
         var before = Snapshot();
         string? objectId = _selected?.Data.Id, cameraId = _selectedCamera?.Id;
         double time = _time;
@@ -60,6 +76,7 @@ public partial class GoPrevisApp
             RestoreInteractionSelection(objectId, cameraId);
             throw;
         }
+        ReportMissingFiles();
     }
 
     static string ConvertFbxToPortableModel(string source, string output)

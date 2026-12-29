@@ -31,8 +31,8 @@ public sealed class CameraMovementData
         static float[] Copy(float[] values,string name)
         {if(values is not{Length:3}||values.Any(v=>!float.IsFinite(v)||Math.Abs(v)>10000))throw new ArgumentException(name+" needs three finite XYZ values.");return values.ToArray();}
         if(Mode is not("None" or "Orbit" or "Path"))throw new ArgumentException("Camera movement must be None, Orbit or Path.");
-        if(!double.IsFinite(Start)||Start<0||Start>600||!double.IsFinite(Duration)||Duration<=0||Duration>600)throw new ArgumentException("Camera movement start/duration must fit within 600 seconds.");
-        if(!float.IsFinite(Radius)||Radius<.1f||Radius>2000||!float.IsFinite(StartAngleDegrees)||Math.Abs(StartAngleDegrees)>36000||!float.IsFinite(OrbitDegrees)||Math.Abs(OrbitDegrees)>3600||!float.IsFinite(StartHeight)||!float.IsFinite(EndHeight)||Math.Abs(StartHeight)>1000||Math.Abs(EndHeight)>1000)throw new ArgumentException("Invalid camera orbit radius, angle or height.");
+        if(!double.IsFinite(Start)||Start<0||!double.IsFinite(Duration)||Duration<=0)throw new ArgumentException("Camera movement start/duration must be positive.");
+        if(!float.IsFinite(Radius)||Radius<.1f||!float.IsFinite(StartAngleDegrees)||Math.Abs(StartAngleDegrees)>36000||!float.IsFinite(OrbitDegrees)||Math.Abs(OrbitDegrees)>3600||!float.IsFinite(StartHeight)||!float.IsFinite(EndHeight)||Math.Abs(StartHeight)>1000||Math.Abs(EndHeight)>1000)throw new ArgumentException("Invalid camera orbit radius, angle or height.");
         if(!KeyInterpolation.Modes.Contains(Easing))throw new ArgumentException("Unknown camera movement easing.");
         var path=System.Text.Json.JsonSerializer.Deserialize<ActorPathData>(System.Text.Json.JsonSerializer.Serialize(Path??new()))!;
         var aimPath=System.Text.Json.JsonSerializer.Deserialize<ActorPathData>(System.Text.Json.JsonSerializer.Serialize(AimPath??new()))!;
@@ -40,13 +40,13 @@ public sealed class CameraMovementData
         {
             if(path.Points.Count<2||path.PointTimes.Count!=path.Points.Count)throw new ArgumentException("A camera path needs at least 2 points and matching arrival times.");
             double before=-1;foreach(var point in path.Points)Copy(point,"Camera path point");
-            foreach(double time in path.PointTimes){if(!double.IsFinite(time)||time<0||time<=before||time>600)throw new ArgumentException("Camera path times must strictly increase.");before=time;}
+            foreach(double time in path.PointTimes){if(!double.IsFinite(time)||time<0||time<=before)throw new ArgumentException("Camera path times must strictly increase.");before=time;}
             path.Enabled=true;
         }
         if(AimPathEnabled)
         {
             if(aimPath.Points.Count<2||aimPath.Points.Count!=aimPath.PointTimes.Count)throw new ArgumentException("An aim path needs matching points and arrival times.");
-            foreach(var point in aimPath.Points)Copy(point,"Camera aim path");double previous=-1;foreach(double time in aimPath.PointTimes){if(!double.IsFinite(time)||time<0||time<=previous||time>600)throw new ArgumentException("Camera aim arrival times must strictly increase.");previous=time;}aimPath.Enabled=true;
+            foreach(var point in aimPath.Points)Copy(point,"Camera aim path");double previous=-1;foreach(double time in aimPath.PointTimes){if(!double.IsFinite(time)||time<0||time<=previous)throw new ArgumentException("Camera aim arrival times must strictly increase.");previous=time;}aimPath.Enabled=true;
         }
         return new(){Mode=Mode,TargetId=TargetId??"",TargetPosition=Copy(TargetPosition,"Camera target"),TargetOffset=Copy(TargetOffset,"Camera aim offset"),AimAtTarget=AimAtTarget,Start=Start,Duration=Duration,Radius=Radius,StartAngleDegrees=StartAngleDegrees,OrbitDegrees=OrbitDegrees,StartHeight=StartHeight,EndHeight=EndHeight,Easing=Easing,Path=path,AimPathEnabled=AimPathEnabled,AimPath=aimPath,PositionOffset=Copy(PositionOffset,"Camera position correction"),RotationOffset=Copy(RotationOffset,"Camera rotation correction")};
     }

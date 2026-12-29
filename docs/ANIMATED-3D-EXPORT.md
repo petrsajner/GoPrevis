@@ -16,7 +16,7 @@ Export samples the full shot from zero at the project's frame rate. The first im
 
 Object animation, camera paths, Follow, Look at, parenting and rig poses are evaluated in GoPrevis. The interchange files carry the resulting motion as animation channels. Rigged characters include their skeletons. The original GoPrevis project retains the editable paths, controller settings, source motion timing and correction layers. Save a **scene archive** alongside the export when you also want those original controls and source files.
 
-The active camera and playback settings are applied by the Blender scene converter. glTF readers differ in their support for animated camera and material parameters. Use the native Blender scene to preserve those settings in Blender. Camera background images and videos used as viewport framing references remain available in the [scene archive](SCENE-ARCHIVE.md).
+The active camera and playback settings are applied by the Blender scene converter. It also sets the sensor width, lens shift and depth of field of each camera, with their changes over time. glTF readers differ in their support for animated camera and material parameters. Use the native Blender scene to preserve those settings in Blender. Camera background images and videos used as viewport framing references remain available in the [scene archive](SCENE-ARCHIVE.md).
 
 ## Export from an MCP client
 

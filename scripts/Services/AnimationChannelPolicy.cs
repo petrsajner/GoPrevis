@@ -98,7 +98,7 @@ public static class AnimationChannelPolicy
             ? RemoveChannels(data, path => IsTransformPath(path, "All") || IsCameraMovementPath(path) || path.StartsWith("Correction.", StringComparison.Ordinal))
             : RemoveChannels(data, path => IsTransformPath(path, channel));
 
-    public static bool HasKeyNear(PropertyAnimationData? data, string group, double time, int fps)
+    public static bool HasKeyNear(PropertyAnimationData? data, string group, double time, double fps)
     {
         if (data?.Channels == null || data.Channels.Count == 0) return false;
         double tolerance = 0.5 / Math.Max(1, fps);

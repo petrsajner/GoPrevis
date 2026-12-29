@@ -58,22 +58,25 @@ public partial class GoPrevisApp
     void ChangeSceneLight(Action<SceneLightData> edit)
     {
         if(_refreshing||_refreshingLight||_selected is not {} entry||!IsSceneLightKind(entry.Data.Kind))return;
-        var data=(entry.Data.Light??new()).ValidatedCopy();edit(data);data=data.ValidatedCopy();PushUndo();entry.Data.Light=data;ApplySceneLight(entry);RefreshLightInspector();
+        PushUndo();
+        void Change(){var data=(entry.Data.Light??new()).ValidatedCopy();edit(data);entry.Data.Light=data.ValidatedCopy();}
+        if(EditInState(entry.Data.Id,"Light.",Change)){SetTime(_time);RefreshStateControls();}else{Change();ApplySceneLight(entry);}
+        RefreshLightInspector();
     }
     void BuildLightInspector()
     {
         _lightPanel=new VBoxContainer{Visible=false};_inspector.AddChild(_lightPanel);_lightPanel.AddChild(Text("LIGHT",11,true));
         _lightEnabled=new CheckButton{Text="Enabled"};_lightEnabled.Toggled+=value=>ChangeSceneLight(data=>data.Enabled=value);_lightPanel.AddChild(Row(_lightEnabled,Space(),AnimatedParameterKey("Light.Enabled")));
         _lightColor=new ColorPickerButton{EditAlpha=false,CustomMinimumSize=new Vector2(92,25)};_lightColor.ColorChanged+=value=>ChangeSceneLight(data=>data.Color=new[]{value.R,value.G,value.B});_lightPanel.AddChild(Row(Text("Color",11,true),Space(),_lightColor,AnimatedParameterKey("Light.Color",group:true)));
-        _lightEnergy=Spin(0,16,.01,1);_lightEnergy.ValueChanged+=value=>ChangeSceneLight(data=>data.Energy=(float)value);_lightPanel.AddChild(Row(Text("Intensity",11,true),Space(),_lightEnergy,AnimatedParameterKey("Light.Energy")));
-        _lightRange=Spin(.1,500,.1,10);_lightRange.ValueChanged+=value=>ChangeSceneLight(data=>data.Range=(float)value);_lightRangeRow=Row(Text("Range (m)",11,true),Space(),_lightRange,AnimatedParameterKey("Light.Range"));_lightPanel.AddChild(_lightRangeRow);
+        _lightEnergy=Spin(0,16,.01,1,true);_lightEnergy.ValueChanged+=value=>ChangeSceneLight(data=>data.Energy=(float)value);_lightPanel.AddChild(Row(Text("Intensity",11,true),Space(),_lightEnergy,AnimatedParameterKey("Light.Energy")));
+        _lightRange=Spin(.1,500,.1,10,true);_lightRange.ValueChanged+=value=>ChangeSceneLight(data=>data.Range=(float)value);_lightRangeRow=Row(Text("Range (m)",11,true),Space(),_lightRange,AnimatedParameterKey("Light.Range"));_lightPanel.AddChild(_lightRangeRow);
         _lightShadows=new CheckButton{Text="Cast shadows"};_lightShadows.Toggled+=value=>ChangeSceneLight(data=>data.Shadows=value);_lightPanel.AddChild(Row(_lightShadows,Space(),AnimatedParameterKey("Light.Shadows")));
         var help=Text("Move/rotate with Shift. Shadows update in the viewport and color exports.",11,true);help.AutowrapMode=TextServer.AutowrapMode.WordSmart;_lightPanel.AddChild(help);
     }
     void RefreshLightInspector()
     {
         if(_lightPanel==null)return;bool visible=_inspectorSection=="Object"&&_selected!=null&&IsSceneLightKind(_selected.Data.Kind);_lightPanel.Visible=visible;
-        if(!visible)return;_refreshingLight=true;var data=_selected!.Data.Light??new();
+        if(!visible)return;using var shown=EvaluateEntryPropertyState(_selected!,_time);_refreshingLight=true;var data=_selected!.Data.Light??new();
         _lightEnabled.ButtonPressed=data.Enabled;_lightShadows.ButtonPressed=data.Shadows;_lightEnergy.Value=data.Energy;_lightRange.Value=data.Range;
         _lightRangeRow.Visible=_selected.Data.Kind=="point_light";_lightColor.Color=new Color(data.Color[0],data.Color[1],data.Color[2]);_refreshingLight=false;
     }

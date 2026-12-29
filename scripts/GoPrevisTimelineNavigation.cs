@@ -115,7 +115,7 @@ public partial class GoPrevisApp
         _animationTimeRange.Changed+=()=>
         {
             if(_animationViewRangeLabel!=null)_animationViewRangeLabel.Text=AnimationTimeLabel(_animationTimeRange.Start)+" – "+AnimationTimeLabel(_animationTimeRange.End);
-            _animationDope?.QueueRedraw();_animationHierarchy?.QueueRedraw();_animationGraph?.RefreshView();_timeline?.QueueRedraw();
+            _animationDope?.QueueRedraw();_animationHierarchy?.QueueRedraw();_animationGraph?.RefreshView();_timeline?.QueueRedraw();_soundLane?.QueueRedraw();
             if(_motionSourceViewButton!=null)_motionSourceViewButton.Text=_animationTimeRange.Minimum<0||_animationTimeRange.Maximum>_duration+1e-6?"Shot range":"Fit source";
         };
         _animationTimeRange.FitShot();

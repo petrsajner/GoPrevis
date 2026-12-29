@@ -44,7 +44,7 @@ public sealed partial class AiDirectorClient:IDisposable
         Units: metres, Y up, actor/camera forward -Z. Rotation XYZ is in degrees. Place figures on Y=0 unless instructed otherwise.
         IDs: existing IDs update those items; new short IDs create items. Existing object assetId="" preserves its model. Keep unrelated items when editing.
         Empty transform/color arrays mean keep current/default. New object scale defaults to its library scale; nonempty scale is absolute.
-        Duration/fps=0 preserves the project value. Stay within the supplied project duration or explicitly extend it (max 600 seconds).
+        Duration/fps=0 preserves the project value. Stay within the supplied project duration or explicitly extend it.
         width/height=0 keeps the current aspect/resolution. Set both to even pixel sizes only when the user requests a format change. sceneSettings=null keeps the normal scene setup.
         path is a list of absolute world positions and arrival times in seconds. replacePath=true replaces/clears the path. A path needs >=2 points and strictly increasing times.
         orientToPath=true follows the curve; manual base rotation adds an artistic correction, so use rotation [0,0,0] for natural facing.

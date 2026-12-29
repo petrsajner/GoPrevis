@@ -46,10 +46,10 @@ public partial class GoPrevisApp
     void PollAutoSave(double delta)
     {
         if (_recovery == null || IsBusy || _playing || _dirtyTrackingSuspended > 0) return;
-        if (!_recovery.Tick(delta, _projectDirty, _documentStore.Revision)) return;
+        if (!_recovery.Tick(delta, _projectDirty, _documentStore.ContentVersion)) return;
         try
         {
-            _recovery.SaveRecovery(Snapshot(), _projectPath, _documentStore.Revision);
+            _recovery.SaveRecovery(Snapshot(), _projectPath, _documentStore.ContentVersion);
         }
         catch (Exception ex)
         {
@@ -104,6 +104,7 @@ public partial class GoPrevisApp
                 SetProjectDirty(true);
                 abandoned.Discard();
                 Status("Recovered unsaved work from auto-save snapshot. Save project to keep your changes.");
+                ReportMissingFiles();
             }
             catch (Exception ex)
             {

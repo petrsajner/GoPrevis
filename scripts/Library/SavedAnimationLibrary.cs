@@ -20,7 +20,7 @@ public sealed class SavedAnimationPreset
     public string ActorFamily {get;set;}="";
     public string? LibraryModelId {get;set;}
     public string? ModelPath {get;set;}
-    public int SourceFps {get;set;}=24;
+    public double SourceFps {get;set;}=24;
     public double SourceStart {get;set;}
     public double Duration {get;set;}=1;
     public float[] AnchorPosition {get;set;}=new float[3];
@@ -75,7 +75,7 @@ public static class SavedAnimationLibrary
         root??=StoragePath;var value=Copy(preset);value.Name=ValidName(value.Name);Validate(value);string file=FilePath(value.Id,root);Directory.CreateDirectory(root);
         if(value.Object!=null)foreach(var clip in value.Object.MotionClips.Where(c=>string.IsNullOrEmpty(c.SourceAnimation)&&!string.IsNullOrWhiteSpace(c.MotionPath)))
         {
-            string original=Path.IsPathRooted(clip.MotionPath)?clip.MotionPath:Path.Combine(root,clip.MotionPath);
+            string original=AssetLocator.Locate(Path.IsPathRooted(clip.MotionPath)?clip.MotionPath:Path.Combine(root,clip.MotionPath));
             if(!File.Exists(original))throw new FileNotFoundException("The motion source must be available before saving the animation.",original);
             using var input=File.OpenRead(original);
             string hash=Convert.ToHexString(SHA256.HashData(input)).ToLowerInvariant(),directory=Path.Combine(root,"sources"),target=Path.Combine(directory,hash+".bvh");Directory.CreateDirectory(directory);
@@ -103,7 +103,7 @@ public static class SavedAnimationLibrary
     {
         _=FilePath(item.Id);_=ValidName(item.Name);
         if(item.TargetNames==null)throw new InvalidDataException("The animation target list is invalid.");
-        if(item.Version!=1||item.TargetKind is not("Object" or "Camera")||item.RigKind is not("None" or "Human" or "Native")||item.SourceFps is <1 or >120||!double.IsFinite(item.SourceStart)||item.SourceStart<0||item.SourceStart>600||!double.IsFinite(item.Duration)||item.Duration<=0||item.Duration>600)throw new InvalidDataException("Unsupported animation preset format or timing.");
+        if(item.Version!=1||item.TargetKind is not("Object" or "Camera")||item.RigKind is not("None" or "Human" or "Native")||!(item.SourceFps>0)||!double.IsFinite(item.SourceStart)||item.SourceStart<0||!double.IsFinite(item.Duration)||item.Duration<=0)throw new InvalidDataException("Unsupported animation preset format or timing.");
         if(item.TargetKind=="Object"?(item.Object==null||item.Camera!=null):(item.Camera==null||item.Object!=null))throw new InvalidDataException("The animation preset target data is invalid.");
         V(item.AnchorPosition,3);
         void Time(double t){if(!double.IsFinite(t)||t<0||t>item.Duration+.000001)throw new InvalidDataException("Animation key times must fit within the saved action's duration.");}
@@ -119,10 +119,10 @@ public static class SavedAnimationLibrary
         void Transform(TransformAnimationData t){foreach(var k in t.Position.Concat(t.Rotation).Concat(t.Scale)){Time(k.Time);V(k.Value,3);}}
         void PathData(ActorPathData p)
         {
-            if(p.Points==null||p.PointTimes==null||!double.IsFinite(p.Start)||p.Start<0||p.Start>600||!double.IsFinite(p.Duration)||p.Duration<=0||p.Duration>600)throw new InvalidDataException("The animation path is invalid.");
+            if(p.Points==null||p.PointTimes==null||!double.IsFinite(p.Start)||p.Start<0||!double.IsFinite(p.Duration)||p.Duration<=0)throw new InvalidDataException("The animation path is invalid.");
             foreach(var point in p.Points)V(point,3);double previous=-1;
             if(p.PointTimes.Count!=0&&p.PointTimes.Count!=p.Points.Count)throw new InvalidDataException("The animation path arrival times are invalid.");
-            foreach(double t in p.PointTimes){if(!double.IsFinite(t)||t<0||t<=previous||t>600)throw new InvalidDataException("Path arrival times must strictly increase.");previous=t;}
+            foreach(double t in p.PointTimes){if(!double.IsFinite(t)||t<0||t<=previous)throw new InvalidDataException("Path arrival times must strictly increase.");previous=t;}
         }
         void Controller(PropertyAnimationData properties,string prefix,double start,double duration)
         {

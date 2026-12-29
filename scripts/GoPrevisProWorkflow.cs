@@ -103,14 +103,14 @@ public partial class GoPrevisApp
         Span<Vector3> corners = stackalloc Vector3[8];
         foreach (var entry in _entries)
         {
-            if (!IsEffectivelyVisible(entry) || IsEffectivelyLocked(entry) || !entry.Node.IsVisibleInTree()) continue;
+            if (!entry.Shown || IsEffectivelyLocked(entry) || !entry.Node.IsVisibleInTree()) continue;
             var bounds = PreparedEntryBounds(entry);
             var xf = entry.Node.GlobalTransform;
             var worldCenter = xf * bounds.GetCenter();
             bool centerInFront = !_editorCamera.IsPositionBehind(worldCenter);
             if (centerInFront)
             {
-                var center2D = _editorCamera.UnprojectPosition(worldCenter);
+                var center2D = _editorCamera.ScreenPoint(worldCenter);
                 if (center2D.IsFinite() && vpRect.HasPoint(center2D))
                 {
                     matches.Add(entry);
@@ -127,7 +127,7 @@ public partial class GoPrevisApp
                     (i & 2) != 0 ? bounds.Size.Y : 0,
                     (i & 4) != 0 ? bounds.Size.Z : 0));
                 if (_editorCamera.IsPositionBehind(corners[i])) continue;
-                var p = _editorCamera.UnprojectPosition(corners[i]);
+                var p = _editorCamera.ScreenPoint(corners[i]);
                 if (!p.IsFinite()) continue;
                 if (vpRect.HasPoint(p)) cornersInside++;
                 if (!anyInFront) { min2D = max2D = p; anyInFront = true; }
@@ -225,7 +225,7 @@ public partial class GoPrevisApp
                 var vpRect = new Rect2(vpMin.Min(vpMax), (vpMax - vpMin).Abs());
                 var cam = _cameras.FirstOrDefault(c => c.Rig.IsVisibleInTree() && !c.Locked
                     && !_editorCamera.IsPositionBehind(c.Rig.GlobalPosition)
-                    && vpRect.HasPoint(_editorCamera.UnprojectPosition(c.Rig.GlobalPosition)));
+                    && vpRect.HasPoint(_editorCamera.ScreenPoint(c.Rig.GlobalPosition)));
                 if (cam != null) SelectCamera(cam);
                 else Select(null);
             }
@@ -299,7 +299,7 @@ public partial class GoPrevisApp
         popup.AddItem("Camera (Dual view)", 2);
         popup.IdPressed += id =>
         {
-            if (IsBusy) return;
+            if(OperationRunning())return;
             ApplyWorkspacePreset(id switch { 1 => "Animate", 2 => "Camera", _ => "Layout" });
         };
         return _workspaceMenu;
@@ -371,12 +371,12 @@ public partial class GoPrevisApp
 
     bool HasSelectedAncestor(Entry entry)
     {
-        string? pid = entry.Data.Parent?.TargetId;
+        string? pid = ParentIdAt(entry.Data, _time);
         var seen = new HashSet<string>(StringComparer.Ordinal) { entry.Data.Id };
         while (!string.IsNullOrEmpty(pid) && seen.Add(pid))
         {
             if (_multiSelectedIds.Contains(pid)) return true;
-            pid = _entries.FirstOrDefault(e => e.Data.Id == pid)?.Data.Parent?.TargetId;
+            pid = _entries.FirstOrDefault(e => e.Data.Id == pid) is { } above ? ParentIdAt(above.Data, _time) : null;
         }
         return false;
     }
@@ -386,17 +386,14 @@ public partial class GoPrevisApp
         if (!finalLocal.IsFinite()) return;
         if (group == "Scale")
         {
-            finalLocal = new Vector3(
-                Math.Clamp(finalLocal.X, 0.05f, 1000f),
-                Math.Clamp(finalLocal.Y, 0.05f, 1000f),
-                Math.Clamp(finalLocal.Z, 0.05f, 1000f));
+            finalLocal = finalLocal.Max(1e-4f);
         }
         bool hasProp = entry.Data.PropertyAnimation.Channels.Keys.Any(k => k.StartsWith("Transform." + group + ".", StringComparison.Ordinal));
         var list = TransformLayerRuntime.Channel(entry.Data.TransformAnimation, group);
         Vector3 manual;
-        if (entry.Data.Parent != null && !string.IsNullOrEmpty(entry.Data.Parent.TargetId))
+        if (AttachedNow(entry))
         {
-            bool animated = _autoKey || hasProp || list.Count > 0;
+            bool animated = _autoKey || StateTakes(entry.Data.Id, "Transform." + group + ".X") || entry.Data.Attachments.Count > 0 || hasProp || list.Count > 0;
             if (!animated && group is "Position" or "Rotation")
             {
                 if (TryUpdateParentedChildTransform(entry, group, finalLocal)) return;
@@ -417,6 +414,7 @@ public partial class GoPrevisApp
                 manual += delta;
             }
         }
+        if (WriteStateTransform(entry, group, manual)) return;
         if (_autoKey || hasProp)
         {
             var channels = AnimationBindings(entry.Data.Id)
@@ -572,10 +570,11 @@ public partial class GoPrevisApp
             _viewportContextMenu.AddSeparator();
             if (_selected != null)
             {
-                _viewportContextMenu.AddItem(_selected.Data.Visible ? "Hide" + suffix : "Show" + suffix, 7);
+                _viewportContextMenu.AddItem(OwnVisible(_selected) ? "Hide" + suffix : "Show" + suffix, 7);
                 _viewportContextMenu.AddItem(_selected.Data.Locked ? "Unlock" + suffix : "Lock" + suffix, 8);
-                if (_selected.Data.Parent != null && !string.IsNullOrEmpty(_selected.Data.Parent.TargetId))
+                if (AttachedNow(_selected))
                     _viewportContextMenu.AddItem("Detach to World", 9);
+                AddStateMenuItems(_viewportContextMenu);
             }
             else if (_selectedCamera != null)
             {
@@ -607,7 +606,7 @@ public partial class GoPrevisApp
         _viewportContextMenu = new PopupMenu();
         _viewportContextMenu.IdPressed += id =>
         {
-            if (IsBusy) return;
+            if(OperationRunning()||HandleStateMenu(id))return;
             switch (id)
             {
                 case 1: FrameSelected(); break;
@@ -624,8 +623,8 @@ public partial class GoPrevisApp
                             var support = PlacementSupport(e, false);
                             var desired = e.Node.GlobalPosition + Vector3.Up * (SceneGroundHeight - support.Y);
                             var parent = e.Node.GetParentNode3D();
-                            e.Data.Position = Array3(parent == null ? desired : parent.GlobalTransform.AffineInverse() * desired);
-                            e.Node.Position = Vector(e.Data.Position);
+                            var local = parent == null ? desired : parent.GlobalTransform.AffineInverse() * desired;
+                            if (!WriteStateTransform(e, "Position", local)) { e.Data.Position = Array3(local); e.Node.Position = local; }
                         }
                         SetTime(_time);
                         Status($"Placed {groundTargets.Count} objects on ground.");
@@ -638,10 +637,10 @@ public partial class GoPrevisApp
                     if (hideTargets.Count <= 1) { if (_selected != null) ToggleObjectVisibility(_selected); }
                     else
                     {
-                        bool nextVis = !_selected!.Data.Visible;
+                        bool nextVis = !OwnVisible(_selected!);
                         PushUndo();
-                        foreach (var e in hideTargets) { e.Data.Visible = nextVis; e.Node.Visible = nextVis && e.Data.Appearance.Opacity > 1e-6f; }
-                        RefreshAllObjectLabels(); RefreshObjects(); RefreshProjectDirtyState();
+                        foreach (var e in hideTargets) SetOwnVisible(e, nextVis);
+                        ApplyEffectiveVisibilityToAllEntries(); RefreshAllObjectLabels(); RefreshObjects(); RefreshProjectDirtyState();
                         Status((nextVis ? "Shown " : "Hidden ") + hideTargets.Count + " objects.");
                     }
                     break;

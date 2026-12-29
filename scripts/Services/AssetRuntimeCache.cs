@@ -60,7 +60,7 @@ public static class AssetRuntimeCache
         if (string.IsNullOrWhiteSpace(path)) throw new FormatException("Choose a BVH motion file.");
         try
         {
-            string fullPath = Path.GetFullPath(path);
+            string fullPath = AssetLocator.Locate(path);
             var info = new FileInfo(fullPath);
             if (!info.Exists) throw new FileNotFoundException("Could not find BVH file.", fullPath);
             if (info.Length > 256L * 1024 * 1024)
@@ -117,10 +117,29 @@ public static class AssetRuntimeCache
     /// Instantiates a fresh scene tree from a cached immutable PackedScene template and attaches
     /// cached immutable trimesh collision shapes to its meshes.
     /// </summary>
-    public static Node InstantiateModel(string path, Node3D sceneRoot, bool deferStaticCollisions = false)
+    public static Node InstantiateModel(string path, Node3D sceneRoot, bool deferStaticCollisions = false) => Instantiate(path, sceneRoot, deferStaticCollisions);
+
+    /// <summary>The model without collision shapes, for reading its parts. The caller frees it.</summary>
+    public static Node ReadModel(string path) => Instantiate(path, null, false);
+
+    /// <summary>SHA-256 of a model file. A file is read again only after it changes.</summary>
+    public static string ContentKey(string path)
+    {
+        string fullPath = AssetLocator.Locate(path); var info = new FileInfo(fullPath);
+        if (!info.Exists) return "";
+        var stamp = new FileStamp(fullPath, info.Length, info.LastWriteTimeUtc.Ticks);
+        lock (Sync) if (ContentKeys.TryGetValue(stamp, out var known)) return known;
+        using var stream = new FileStream(fullPath, FileMode.Open, System.IO.FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        string key = Convert.ToHexStringLower(SHA256.HashData(stream));
+        lock (Sync) ContentKeys[stamp] = key;
+        return key;
+    }
+    static readonly Dictionary<FileStamp, string> ContentKeys = new(new FileStampComparer());
+
+    static Node Instantiate(string path, Node3D? sceneRoot, bool deferStaticCollisions)
     {
         if (string.IsNullOrWhiteSpace(path)) throw new InvalidDataException("The model path is missing.");
-        string fullPath = Path.GetFullPath(path);
+        string fullPath = AssetLocator.Locate(path);
         var info = new FileInfo(fullPath);
         if (!info.Exists) throw new InvalidDataException("The model file could not be found: " + Path.GetFileName(fullPath));
 
@@ -157,13 +176,15 @@ public static class AssetRuntimeCache
 
             var template = document.GenerateScene(state)
                 ?? throw new InvalidDataException("No scene was found in the model.");
+            // The importer names the root after the file. Part paths start with it, and the file name differs between an import and a saved project.
+            template.Name = "Model";
             var shapes = new Shape3D?[CollectMeshes(template).Count];
             SetRecursiveOwner(template, template);
             var packed = new PackedScene();
             if (packed.Pack(template) != Godot.Error.Ok)
             {
                 packed.Dispose();
-                AttachCachedTrimeshCollisions(template, sceneRoot, shapes, deferStaticCollisions);
+                if (sceneRoot != null) AttachCachedTrimeshCollisions(template, sceneRoot, shapes, deferStaticCollisions);
                 return template;
             }
             template.Free();
@@ -196,7 +217,7 @@ public static class AssetRuntimeCache
 
         var model = cached.Scene.Instantiate()
             ?? throw new InvalidDataException("No scene was found in the model.");
-        AttachCachedTrimeshCollisions(model, sceneRoot, cached.TrimeshShapes, deferStaticCollisions);
+        if (sceneRoot != null) AttachCachedTrimeshCollisions(model, sceneRoot, cached.TrimeshShapes, deferStaticCollisions);
         return model;
     }
 
@@ -254,7 +275,10 @@ public static class AssetRuntimeCache
         if (pending.Count == 0) return;
         ulong id = model.GetInstanceId();
         PendingCollisions[id] = new PendingModel((Node3D)model, bounds, pending, shapes);
+        // A state can take a model out of the scene and bring it back.
+        var waiting = PendingCollisions[id];
         model.TreeExiting += () => PendingCollisions.Remove(id);
+        model.TreeEntered += () => PendingCollisions[id] = waiting;
     }
 
     public static Godot.Collections.Dictionary IntersectRay(World3D world, PhysicsRayQueryParameters3D query)

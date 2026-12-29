@@ -36,7 +36,7 @@ public partial class GoPrevisApp
             catch (IOException) when (File.Exists(model) && AssetMatches(model, digest, bytes.Length)) { }
             return model;
         }
-        finally { File.Delete(staging); }
+        finally { TemporaryFiles.Remove(staging); }
 
         static bool AssetMatches(string file, string expectedDigest, int expectedSize)
         {

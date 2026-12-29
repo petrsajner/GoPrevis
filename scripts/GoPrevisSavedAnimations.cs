@@ -60,7 +60,7 @@ public partial class GoPrevisApp
             if(o.Link is {} link)foreach(string id in new[]{link.StartTargetId,link.EndTargetId})if(_entries.FirstOrDefault(e=>e.Data.Id==id) is {} target)preset.TargetNames[id]=target.Data.Name;
         }
         else throw new InvalidOperationException("Select the object or camera whose animation you want to save.");
-        if(times.Any(t=>!double.IsFinite(t)||t<0||t>MaxSceneDuration))throw new InvalidDataException("The action must fit within the 600-second timeline.");
+        if(times.Any(t=>!double.IsFinite(t)||t<0))throw new InvalidDataException("The action has keys before the start of the timeline.");
         preset.SourceStart=times.Min();preset.Duration=Math.Max(1.0/_fps,times.Max()-preset.SourceStart);
         ShiftSavedAction(preset,-preset.SourceStart,false);SavedAnimationLibrary.Validate(preset);return preset;
     }
@@ -145,7 +145,7 @@ public partial class GoPrevisApp
             }
             foreach(var clip in source.MotionClips)
             {
-                if(preset.RigKind=="Human"&&!File.Exists(clip.MotionPath)){reason="The saved motion source is unavailable. Restore the animation library's sources folder.";return false;}
+                if(preset.RigKind=="Human"&&!AssetLocator.Exists(clip.MotionPath)){reason="The saved motion source is unavailable. Restore the animation library's sources folder.";return false;}
                 if(preset.RigKind=="Native"&&target.Player?.HasAnimation(clip.SourceAnimation??clip.Name)!=true){reason="The selected rig does not contain the saved source motion.";return false;}
             }
             if(source.PropertyAnimation.Channels.Keys.Any(k=>k.StartsWith("Light.",StringComparison.Ordinal))&&target.Data.Light==null){reason="This action contains animated light settings. Select a light object.";return false;}
@@ -188,7 +188,7 @@ public partial class GoPrevisApp
         try{preset=SavedAnimationLibrary.Find(id,SavedAnimationDirectory);if(preset==null)throw new FileNotFoundException("The saved animation no longer exists.");}
         catch(Exception e){Status("Cannot apply animation: "+e.Message);return false;}
         if(!CanApplySavedAnimation(preset,out string reason)){Status("Cannot apply animation: "+reason);return false;}
-        double start=Math.Round(_time*_fps)/_fps;if(start+preset.Duration>MaxSceneDuration+.000001){Status("The animation would exceed the 600-second shot limit. Choose an earlier playhead position.");return false;}
+        double start=Math.Round(_time*_fps)/_fps;
         // Validate source syntax before creating history or mutating the document.
         try{if(preset.Object is {} source&&preset.RigKind=="Human")foreach(string path in source.MotionClips.Select(c=>c.MotionPath).Distinct())if(_selected!.Node is RiggedActor human&&human.MotionSourceDuration(source.MotionClips.First(c=>c.MotionPath==path))<=0)_=BvhMotion.Parse(File.ReadAllText(path));}
         catch(Exception e){Status("Cannot apply animation: "+e.Message);return false;}
@@ -270,13 +270,13 @@ public partial class GoPrevisApp
             source.PositionCorrection=Array3(Vector(source.PositionCorrection)+residual);ShiftSavedWorldProperties(source.PropertyAnimation,"Correction.Position.",residual);
         }
         else{camera.BasePosition=Vector(source.Position);camera.BaseRotation=Vector(source.Rotation);camera.BaseScale=Vector(source.Scale,Vector3.One);}
-        camera.PropertyAnimation=source.PropertyAnimation;camera.Animation=source.TransformAnimation;camera.LensKeys=source.LensKeys;camera.Movement=source.Movement;camera.Tracking=source.Tracking;
+        camera.PropertyAnimation=source.PropertyAnimation;camera.Animation=source.TransformAnimation;camera.LensKeys=source.LensKeys;camera.Movement=source.Movement;camera.Tracking=source.Tracking;if(source.PropertyAnimation.Channels.Keys.Any(k=>k.StartsWith("Optics.",StringComparison.Ordinal)))camera.Optics=source.Optics.ValidatedCopy();
         camera.PositionCorrection=Vector(source.PositionCorrection);camera.RotationCorrection=Vector(source.RotationCorrection);camera.AnimationInitialized=true;camera.Rig.ClearKeys();
     }
     CameraEntry SavedCameraEvaluation(CameraTrackData source,CameraEntry destination,double time)
     {
         var c=new CameraEntry{Id=source.Id,Name=source.Name,Rig=destination.Rig,BasePosition=Vector(source.Position),BaseRotation=Vector(source.Rotation),BaseScale=Vector(source.Scale,Vector3.One),BaseLens=source.FocalLength,Animation=source.TransformAnimation,LensKeys=source.LensKeys,
-            PropertyAnimation=source.PropertyAnimation,Movement=CloneAnimationState(source.Movement),Tracking=CloneAnimationState(source.Tracking),Reference=CloneAnimationState(source.Reference),PositionCorrection=Vector(source.PositionCorrection),RotationCorrection=Vector(source.RotationCorrection),AnimationInitialized=true};
+            PropertyAnimation=source.PropertyAnimation,Movement=CloneAnimationState(source.Movement),Tracking=CloneAnimationState(source.Tracking),Reference=CloneAnimationState(source.Reference),Optics=CloneAnimationState(source.Optics),PositionCorrection=Vector(source.PositionCorrection),RotationCorrection=Vector(source.RotationCorrection),AnimationInitialized=true};
         foreach(var b in CameraPropertyBindings(c).Where(b=>GeneralProperty(b.Path)))if(b.Curve() is {Keys.Count:>0} curve)b.Apply?.Invoke(Math.Clamp(PropertyCurveRuntime.Evaluate(curve,time,b.BaseRead!()),b.Minimum,b.Maximum));
         return c;
     }

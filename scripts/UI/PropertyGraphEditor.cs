@@ -22,10 +22,12 @@ public partial class PropertyGraphEditor : Control
     public List<AnimationChannelBinding> Channels { get; set; } = new();
     public double Duration { get; set; } = 8;
     public double Time { get; set; }
-    public int Fps { get; set; } = 24;
+    public double Fps { get; set; } = 24;
     public bool SpeedMode { get; set; }
     public Action? BeginEdit;
     public Action? CancelEdit;
+    /// <summary>A drag, or an edit in one step, is complete.</summary>
+    public Action? EditEnded;
     public Action? Changed;
     public Action<double>? Scrub;
     public Action? SelectionChanged;
@@ -956,6 +958,7 @@ public partial class PropertyGraphEditor : Control
                 foreach (var key in AllKeys())
                     if (_marquee.HasPoint(Point(key.Key.Time, SpeedMode ? KeySpeed(key) : key.Key.Value))) _selected.Add(key.Identity);
             if (_gesture) MergeCollisions();
+            if (_gesture) EditEnded?.Invoke();
             _drag = DragMode.None; _activeBoxHandle = BoxHandle.None; _axisLock = AxisLock.None; _gesture = false; SelectionChanged?.Invoke(); QueueRedraw();
             GetViewport().SetInputAsHandled();
         }
@@ -1220,7 +1223,7 @@ public partial class PropertyGraphEditor : Control
             AllKeys().Select(k => new KeyGroupPoint(k.Binding.Identity, k.Key.Id, k.Key.Time)), time - keys[0].Key.Time, Duration, Fps);
         if (Math.Abs(delta) < 1e-9) return;
         BeginEdit?.Invoke(); MaterializeSelectedCurves(); foreach (var key in SelectedKeys().ToArray()) key.Key.Time += delta;
-        MergeCollisions();
+        MergeCollisions(); EditEnded?.Invoke();
     }
     public void SetSelectedValue(double value)
     {

@@ -82,6 +82,15 @@ internal sealed partial class AnimatedGltfWriter
         }
         samples.Add(_frame,[visible?1f:0]);
     }
+    /// <summary>Sensor and focus have no place in glTF; the Blender import reads them from the shot data.</summary>
+    internal void SetOptics(int cameraNode,float sensorWidth,bool depthOfField,float aperture,float focusDistance,Vector2 shift)
+    {
+        if(_shot["optics"] is not JsonObject cameras)_shot["optics"]=cameras=new JsonObject();
+        string key=(Node(cameraNode)["camera"]?.GetValue<int>()??throw new InvalidDataException("Missing glTF camera.")).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if(cameras[key] is not JsonArray frames)cameras[key]=frames=new JsonArray();
+        var state=new JsonArray(sensorWidth,depthOfField?1:0,aperture,focusDistance,shift.X,shift.Y);
+        if(frames.Count==0||frames[^1]!["state"]!.ToJsonString()!=state.ToJsonString())frames.Add(new JsonObject{["frame"]=_frame+1,["state"]=state});
+    }
     internal void SetLens(int cameraNode,float verticalFovRadians)
     {
         if(!float.IsFinite(verticalFovRadians)||verticalFovRadians<=0||verticalFovRadians>=Math.PI)

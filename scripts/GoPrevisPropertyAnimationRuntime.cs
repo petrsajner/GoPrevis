@@ -20,16 +20,17 @@ public partial class GoPrevisApp
             yield return BindProperty(c.Id,c.Name,"Transform/"+g,"Transform."+g+"."+"XYZ"[a],"XYZ"[a].ToString(),g=="Rotation"?"°":g=="Position"?"m":"",p,
                 ()=>p.Channels.ContainsKey("Transform."+g+"."+"XYZ"[axis])?Basis()[axis]:TransformLayerRuntime.EvaluateVector(list,_time,Basis(),g=="Rotation")[axis],value=>{var v=Basis();v[axis]=(float)value;if(g=="Position")c.BasePosition=v;else if(g=="Rotation")c.BaseRotation=v;else c.BaseScale=v;},g=="Scale"?.001:-100000,g=="Scale"?1000:100000,false,()=>LegacyVectorCurve(list,axis,v=>v,g=="Rotation"));
         }
-        yield return BindProperty(c.Id,c.Name,"Camera","Lens","Focal length","mm",p,()=>p.Channels.ContainsKey("Lens")?c.BaseLens:EvaluateLensLegacy(c,_time),v=>c.BaseLens=(float)v,8,300,false,()=>
+        yield return BindProperty(c.Id,c.Name,"Camera","Lens","Focal length","mm",p,()=>p.Channels.ContainsKey("Lens")?c.BaseLens:EvaluateLensLegacy(c,_time),v=>c.BaseLens=(float)v,.1,OpenEnd,false,()=>
         {var curve=new ScalarAnimationCurve();foreach(var k in c.LensKeys){var key=PropertyCurveRuntime.Upsert(curve,k.Time,k.Value);key.Id=k.Id;key.Interpolation=k.Interpolation.Mode=="Curved"?"Bezier":k.Interpolation.Mode;}return curve;});
         yield return BindProperty(c.Id,c.Name,"Display","ShowLabel","Show label","",p,()=>c.ShowLabel?1:0,v=>c.ShowLabel=v>=.5,0,1,true);
         foreach(var b in ReflectPropertyBindings(c.Id,c.Name,"Follow / Look at","Tracking",p,()=>c.Tracking))yield return b;
         foreach(var b in ReflectPropertyBindings(c.Id,c.Name,"Camera movement","Movement",p,()=>c.Movement))yield return b;
+        foreach(var b in ReflectPropertyBindings(c.Id,c.Name,"Lens and focus","Optics",p,()=>c.Optics))yield return b;
         foreach(var b in ReflectPropertyBindings(c.Id,c.Name,"Camera background","Reference",p,()=>c.Reference))yield return b;
         foreach(string group in new[]{"Position","Rotation"})foreach(var b in BindVector(c.Id,c.Name,"Final corrections/"+group,"Correction."+group,p,()=>Array3(group=="Position"?c.PositionCorrection:c.RotationCorrection),v=>{if(group=="Position")c.PositionCorrection=Vector(v);else c.RotationCorrection=Vector(v);},group=="Position"?"m":"°"))yield return b;
     }
     bool _studioKeyBase;
-    bool StudioKeyBase=>_sceneAnimation.Channels.ContainsKey("Scene.StudioKeyEnabled")?_studioKeyBase:_lighting.DirectionalEnabled;
+    bool StudioKeyBase=>_studioHeld||_sceneAnimation.Channels.ContainsKey("Scene.StudioKeyEnabled")?_studioKeyBase:_lighting.DirectionalEnabled;
     void SetStudioKeyBase(bool value){_studioKeyBase=value;_lighting.DirectionalEnabled=value;}
     IEnumerable<AnimationChannelBinding> ScenePropertyBindings()
     {
@@ -38,13 +39,16 @@ public partial class GoPrevisApp
         var ensure=studio.EnsureCurve;studio.EnsureCurve=()=>{if(!_sceneAnimation.Channels.ContainsKey("Scene.StudioKeyEnabled"))_studioKeyBase=_lighting.DirectionalEnabled;return ensure();};yield return studio;
     }
 
+    /// <summary>The end of ranges that have no natural maximum.</summary>
+    const double OpenEnd=1e9;
     static (double Min,double Max,string Unit) PropertyLimits(string path)
     {
         string name=path.Split('.').Last();
         if(path.Contains("Color"))return(0,1,"");
         return name switch{
-            "Brightness"=>(0,4,"×"),"Opacity" or "GroundOpacity"=>(0,1,""),"Energy"=>(0,16,""),"Range"=>(.1,500,"m"),
-            "FollowSmoothness" or "LookAtSmoothness"=>(0,5,"s"),"Radius"=>(.1,2000,"m"),"Start"=>(0,600,"s"),"Duration"=>(.01,600,"s"),
+            "Brightness"=>(0,OpenEnd,"×"),"Opacity" or "GroundOpacity"=>(0,1,""),"Energy"=>(0,OpenEnd,""),"Range"=>(.1,OpenEnd,"m"),
+            "FollowSmoothness" or "LookAtSmoothness"=>(0,OpenEnd,"s"),"Radius"=>(.1,OpenEnd,"m"),"Start"=>(0,OpenEnd,"s"),"Duration"=>(.01,OpenEnd,"s"),
+            "SensorWidth"=>(.1,OpenEnd,"mm"),"Aperture"=>(.05,OpenEnd,"f/"),"FocusDistance"=>(.01,OpenEnd,"m"),"ShiftX" or "ShiftY"=>(-OpenEnd,OpenEnd,"× width"),
             "OffsetSeconds"=>(-86400,86400,"s"),"StartAngleDegrees"=>(-36000,36000,"°"),"OrbitDegrees"=>(-3600,3600,"°"),
             "StartHeight" or "EndHeight" or "GroundHeight"=>(-1000,1000,"m"),_=>(-10000,10000,"")};
     }
@@ -170,7 +174,7 @@ public partial class GoPrevisApp
                 string group="Motion/"+(e.Data.MotionClips.IndexOf(clip)+1)+" "+clip.Name;var data=clip.PropertyAnimation;int first=all.Count;
                 all.Add(BindProperty(id,name,group,"Speed","Playback rate","×",data,()=>CurrentClip().Speed,v=>{if(v<=0){if(!data.Channels.TryGetValue("Speed",out var rate))data.Channels["Speed"]=rate=new();PropertyCurveRuntime.Upsert(rate,_time,0);}else CurrentClip().Speed=v;RebuildTrack(e);},0,100));
                 all.Add(BindProperty(id,name,group,"SourceOffset","Source offset","s",data,()=>CurrentClip().SourceOffset,v=>{CurrentClip().SourceOffset=v;RebuildTrack(e);},0,86400));
-                all.Add(BindProperty(id,name,group,"BlendIn","Blend in","s",data,()=>CurrentClip().BlendIn,v=>{CurrentClip().BlendIn=v;RebuildTrack(e);},0,600));
+                all.Add(BindProperty(id,name,group,"BlendIn","Blend in","s",data,()=>CurrentClip().BlendIn,v=>{CurrentClip().BlendIn=v;RebuildTrack(e);},0,OpenEnd));
                 all.Add(BindProperty(id,name,group,"Loop","Loop","",data,()=>CurrentClip().Loop?1:0,v=>{CurrentClip().Loop=v>=.5;RebuildTrack(e);},0,1,true));
                 all.Add(BindProperty(id,name,group,"InPlace","In place","",data,()=>CurrentClip().InPlace?1:0,v=>{CurrentClip().InPlace=v>=.5;RebuildTrack(e);},0,1,true));
                 for(int j=first;j<all.Count;j++)all[j].Path="Motion."+clip.Id+"."+all[j].Path;
@@ -183,6 +187,7 @@ public partial class GoPrevisApp
             all.Add(BindProperty(c.Id,c.Name,"Display","ShowLabel","Show label","",p,()=>c.ShowLabel?1:0,v=>c.ShowLabel=v>=.5,0,1,true));
             all.AddRange(ReflectPropertyBindings(c.Id,c.Name,"Follow / Look at","Tracking",p,()=>c.Tracking));
             all.AddRange(ReflectPropertyBindings(c.Id,c.Name,"Camera movement","Movement",p,()=>c.Movement));
+            all.AddRange(ReflectPropertyBindings(c.Id,c.Name,"Lens and focus","Optics",p,()=>c.Optics));
             all.AddRange(ReflectPropertyBindings(c.Id,c.Name,"Camera background","Reference",p,()=>c.Reference));
             foreach(string group in new[]{"Position","Rotation"})all.AddRange(BindVector(c.Id,c.Name,"Final corrections/"+group,"Correction."+group,p,()=>Array3(group=="Position"?c.PositionCorrection:c.RotationCorrection),v=>{if(group=="Position")c.PositionCorrection=Vector(v);else c.RotationCorrection=Vector(v);},group=="Position"?"m":"°"));
         }
@@ -190,17 +195,17 @@ public partial class GoPrevisApp
         return all;
     }
     static readonly MethodInfo AnimationMemberClone=typeof(object).GetMethod("MemberwiseClone",BindingFlags.Instance|BindingFlags.NonPublic)!;
-    static ObjectData ClonePropertyEvaluation(ObjectData source)
+    static ObjectData ClonePropertyEvaluation(ObjectData source,bool path=false)
     {
         var result=(ObjectData)AnimationMemberClone.Invoke(source,null)!;
-        if(source.PropertyAnimation.Channels.Keys.Any(k=>k.StartsWith("Path.")))result.Path=CloneAnimationState(source.Path);result.Appearance=CloneAnimationState(source.Appearance);
+        if(path||source.PropertyAnimation.Channels.Keys.Any(k=>k.StartsWith("Path.")))result.Path=CloneAnimationState(source.Path);result.Appearance=CloneAnimationState(source.Appearance);
         result.Light=source.Light?.ValidatedCopy();result.Link=source.Link==null?null:CloneAnimationState(source.Link);
         return result;
     }
     AnimatedStateScope EvaluateEntryPropertyState(Entry entry,double time)
     {
-        var scope=new AnimatedStateScope();if(!entry.Data.PropertyAnimation.Channels.Keys.Any(GeneralProperty))return scope;
-        var original=entry.Data;entry.Data=ClonePropertyEvaluation(original);scope.Add(()=>entry.Data=original);
+        var scope=new AnimatedStateScope();var changes=StatesInForce().GetValueOrDefault(entry.Data.Id);if(changes==null&&!entry.Data.PropertyAnimation.Channels.Keys.Any(GeneralProperty))return scope;
+        var original=entry.Data;entry.Data=ClonePropertyEvaluation(original,changes!=null);scope.Add(()=>entry.Data=original);
         var bindings=NonLegacyAnimationBindings();
         for(int i=0;i<bindings.Count;i++)
         {
@@ -208,25 +213,29 @@ public partial class GoPrevisApp
             if(b.TargetId!=entry.Data.Id||!GeneralProperty(b.Path))continue;
             if(b.Curve() is {Keys.Count:>0} curve)b.Apply?.Invoke(Math.Clamp(PropertyCurveRuntime.Evaluate(curve,time,b.Read()),b.Minimum,b.Maximum));
         }
+        if(changes!=null)ApplyStateValues(entry.Data.Id,changes);
         return scope;
     }
     AnimatedStateScope EvaluatePropertyState(double time,bool visuals)
     {
         var scope=new AnimatedStateScope();bool previous=_propertyEvaluating;_propertyEvaluating=true;scope.Add(()=>_propertyEvaluating=previous);
+        var states=StatesInForce();bool studio=states.ContainsKey("scene")&&StateValue("scene","Scene.StudioKeyEnabled")!=null;
+        if(studio&&!_studioHeld){_studioKeyBase=StudioKeyBase;_studioHeld=true;}
         bool studioBase=_studioKeyBase;scope.Add(()=>_studioKeyBase=studioBase);
-        if(!_sceneAnimation.Channels.Any()&&!_entries.Any(e=>e.Data.PropertyAnimation.Channels.Keys.Any(GeneralProperty))&&!_cameras.Any(c=>c.PropertyAnimation.Channels.Keys.Any(GeneralProperty)))
-        {if(visuals)foreach(var e in _entries){e.Node.Visible=IsEffectivelyVisible(e)&&e.Data.Appearance.Opacity>1e-6;if(ObjectAppearanceNeedsUpdate(e))ApplyObjectAppearance(e);}return scope;}
+        if(states.Count==0&&_stateTouched.Count==0&&!_sceneAnimation.Channels.Any()&&!_entries.Any(e=>e.Data.PropertyAnimation.Channels.Keys.Any(GeneralProperty))&&!_cameras.Any(c=>c.PropertyAnimation.Channels.Keys.Any(GeneralProperty)))
+        {if(visuals)_shownSceneSettings=null;if(visuals)foreach(var e in _entries){ShowEntry(e);if(ObjectAppearanceNeedsUpdate(e))ApplyObjectAppearance(e);}return scope;}
         foreach(var e in _entries)
         {
-            if(e.Data.PropertyAnimation.Channels.Keys.Any(GeneralProperty))
-            {var original=e.Data;e.Data=ClonePropertyEvaluation(original);scope.Add(()=>e.Data=original);}
+            if(states.ContainsKey(e.Data.Id)||e.Data.PropertyAnimation.Channels.Keys.Any(GeneralProperty))
+            {var original=e.Data;e.Data=ClonePropertyEvaluation(original,states.ContainsKey(original.Id));scope.Add(()=>e.Data=original);}
         }
         foreach(var c in _cameras)
         {
             if(c.PropertyAnimation.Channels.Any(x=>x.Value.Keys.Count>0&&GeneralProperty(x.Key)))
-            {var tracking=c.Tracking;var movement=c.Movement;var reference=c.Reference;bool labels=c.ShowLabel;c.Tracking=CloneAnimationState(tracking);c.Movement=CloneAnimationState(movement);c.Reference=CloneAnimationState(reference);scope.Add(()=>{c.Tracking=tracking;c.Movement=movement;c.Reference=reference;c.ShowLabel=labels;});}
+            {var tracking=c.Tracking;var movement=c.Movement;var reference=c.Reference;var optics=c.Optics;bool labels=c.ShowLabel;c.Tracking=CloneAnimationState(tracking);c.Movement=CloneAnimationState(movement);c.Reference=CloneAnimationState(reference);c.Optics=CloneAnimationState(optics);scope.Add(()=>{c.Tracking=tracking;c.Movement=movement;c.Reference=reference;c.Optics=optics;c.ShowLabel=labels;});}
         }
-        var scene=_sceneSettings;if(_sceneAnimation.Channels.Any(x=>x.Value.Keys.Count>0)){_sceneSettings=CloneAnimationState(scene);scope.Add(()=>_sceneSettings=scene);}
+        var scene=_sceneSettings;if(states.ContainsKey("scene")||_sceneAnimation.Channels.Any(x=>x.Value.Keys.Count>0)){_sceneSettings=CloneAnimationState(scene);scope.Add(()=>_sceneSettings=scene);}
+        if(visuals)_shownSceneSettings=ReferenceEquals(scene,_sceneSettings)?null:_sceneSettings;
         var bindings=NonLegacyAnimationBindings();
         for(int i=0;i<bindings.Count;i++)
         {
@@ -234,13 +243,18 @@ public partial class GoPrevisApp
             if(!GeneralProperty(binding.Path))continue;
             if(binding.Curve() is {Keys.Count:>0} curve)binding.Apply?.Invoke(Math.Clamp(PropertyCurveRuntime.Evaluate(curve,time,binding.Read()),binding.Minimum,binding.Maximum));
         }
+        foreach(var (target,changes) in states)ApplyStateValues(target,changes);
         if(visuals)
         {
-            if(_sceneAnimation.Channels.Count>0)ApplySceneSettings(_sceneSettings);
-            foreach(var e in _entries){e.Node.Visible=IsEffectivelyVisible(e)&&e.Data.Appearance.Opacity>1e-6;if(e.Data.PropertyAnimation.Channels.Count>0||ObjectAppearanceNeedsUpdate(e)){ApplySceneLight(e);ApplyObjectAppearance(e);}}
+            if(_studioHeld&&!studio){_studioHeld=false;if(!_sceneAnimation.Channels.ContainsKey("Scene.StudioKeyEnabled"))_lighting.DirectionalEnabled=studioBase;}
+            if(_sceneAnimation.Channels.Count>0||states.ContainsKey("scene")||_stateTouched.Contains("scene"))ApplySceneSettings(_sceneSettings);
+            foreach(var e in _entries)if(e.Variants!=null||states.ContainsKey(e.Data.Id))ShowModel(e,DecidingChange(e.Data.Id,"Model")?.ModelPath);
+            foreach(var e in _entries){ShowEntry(e);if(e.Data.PropertyAnimation.Channels.Count>0||states.ContainsKey(e.Data.Id)||_stateTouched.Contains(e.Data.Id)||ObjectAppearanceNeedsUpdate(e)){ApplySceneLight(e);ApplyObjectAppearance(e);}}
+            _stateTouched.Clear();_stateTouched.UnionWith(states.Keys);
         }
         return scope;
     }
+    void ShowEntry(Entry e){e.Shown=IsEffectivelyVisible(e);e.Node.Visible=e.Shown&&e.Data.Appearance.Opacity>1e-6;}
     Vector3 AnimatedCameraVector(CameraEntry c,string group,double time,Vector3 fallback)
         =>PropertyVector(c.PropertyAnimation,"Transform."+group,time,fallback,group=="Position"?c.BasePosition:group=="Rotation"?c.BaseRotation:c.BaseScale);
     void ApplyCameraPropertyCorrections(CameraEntry c,double time)

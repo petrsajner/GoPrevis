@@ -65,7 +65,7 @@ public partial class GoPrevisApp
         }
         bool HitTimelineItem(List<TrackRow> rows,int index,float x)
         {
-            if(index<0||index>=rows.Count)return false;var row=rows[index];
+            if(index<0||index>=rows.Count)return false;var row=rows[index];if(row.Kind=="HandOver")return true;
             return row.Kind=="Motion"?row.Object!.Data.MotionClips.Any(c=>x>=X(c.Start)&&x<=X(c.Start+c.Duration))||row.Object.NativeTrack==null&&row.Object.Player!=null&&row.Object.Animation!=""
                 :HitCameraMove(row,x)||HitPathSpan(row,x)||RowTimes(row).Any(time=>Math.Abs(x-X(time))<9);
         }

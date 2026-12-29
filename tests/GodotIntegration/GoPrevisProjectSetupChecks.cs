@@ -34,7 +34,7 @@ public partial class GoPrevisApp
                 var size=_layoutCameraPreview.Size;Check(size.Y>0&&Math.Abs(size.X/size.Y-ProjectAspect)<.03,format.Name+" preview uses the actual project aspect");
             }
             foreach(int fps in new[]{12,15,24,25,30,37})
-            {ChangeProjectFps(fps);Check(_fps==fps&&Math.Abs(_scrub.Step-1.0/fps)<.00001&&_fpsChoice.GetSelectedId()==fps,fps+" fps is selectable and controls timeline sampling");}
+            {ChangeProjectFps(fps);Check(_fps==fps&&Math.Abs(_scrub.Step-1.0/fps)<.00001&&Math.Abs(SelectedFps(_fpsChoice)-fps)<1e-9,fps+" fps is selectable and controls timeline sampling");}
             var before=SnapshotProjectSetup();bool rejected=false;try{ApplyProjectSetup(new ProjectSetupData{Width=777});}catch(ArgumentException){rejected=true;}
             Check(rejected&&ProjectResolution==new Vector2I(before.Width,before.Height),"invalid odd dimensions fail before changing the project");
             var gate=AspectGate(new Vector2(1600,900),9f/16);Check(Math.Abs(gate.Size.X/gate.Size.Y-9f/16)<.00001&&gate.Position.X>0,"portrait camera gate is exact inside a landscape viewport");
@@ -46,12 +46,12 @@ public partial class GoPrevisApp
             Check((_editorCamera.CullMask&CameraReferenceLayer)==0,"the working orbit camera cannot see the reference layer");
             string projectFile=Path.Combine(output,"reference-scene.previs");SaveTo(projectFile);var serialized=JsonSerializer.Deserialize<ProjectData>(File.ReadAllText(projectFile))!;
             Check(serialized.Setup.Width==512&&serialized.Fps==37&&!Path.IsPathRooted(serialized.Cameras.Single(camera=>camera.Id==serialized.ActiveCameraId).Reference.Path)&&File.Exists(Path.Combine(output,serialized.Cameras.Single(camera=>camera.Id==serialized.ActiveCameraId).Reference.Path)),"portable projects bundle the original reference and custom frame rate");
-            LoadProjectFromPath(projectFile);await ReferenceReady();Check(ProjectResolution==new Vector2I(512,512)&&_fps==37&&_fpsChoice.GetSelectedId()==37,"custom frame rate, aspect and reference reopen correctly");
-            BuildShotExportDialog();EnsureOptionId(_shotExportFps,_fps,_fps+" fps");Check(ShotExportDimensions(0)==ProjectResolution&&Math.Abs(ShotExportDimensions(1).X/(float)ShotExportDimensions(1).Y-ProjectAspect)<.00001,"export dimensions start from the project and keep its aspect when scaled");
+            LoadProjectFromPath(projectFile);await ReferenceReady();Check(ProjectResolution==new Vector2I(512,512)&&_fps==37&&SelectedFps(_fpsChoice)==37,"custom frame rate, aspect and reference reopen correctly");
+            BuildShotExportDialog();SelectFps(_shotExportFps,_fps," fps");Check(ShotExportDimensions(0)==ProjectResolution&&Math.Abs(ShotExportDimensions(1).X/(float)ShotExportDimensions(1).Y-ProjectAspect)<.00001,"export dimensions start from the project and keep its aspect when scaled");
             ApplyProjectSetup(new ProjectSetupData{Width=2582,Height=1080});
             Check(ShotExportDimensions(1)==new Vector2I(1292,540),"Half export on 2582x1080 scales cleanly to even 1292x540 instead of falling back to full size");
             ApplyProjectSetup(new ProjectSetupData{Width=8192,Height=4608});var doubled=ShotExportDimensions(2);
-            Check(doubled.X<=8192&&doubled.Y<=8192&&doubled.X%2==0&&doubled.Y%2==0,"Double export clamps cleanly inside 8192 with even dimensions");
+            Check(doubled==new Vector2I(16384,9216),"Double export is twice the project size for any project");
             ApplyProjectSetup(new ProjectSetupData{Width=1080,Height=1920});var portraitSegs=ObjectGizmoCameraSegments(_cameras[0]).ToArray();
             float frustumW=portraitSegs[1].A.DistanceTo(portraitSegs[1].B),frustumH=portraitSegs[3].A.DistanceTo(portraitSegs[3].B);
             Check(Math.Abs(frustumW/frustumH-ProjectAspect)<.001f,"camera frustum picking segments follow the active portrait project aspect instead of hardcoded 16:9");

@@ -13,7 +13,7 @@ For version-specific behavior, check **current/connection**, **current/installat
 1. Call `get_scene`. Read the project identity, selection, duration, FPS, playhead in seconds, active camera and revision. Page through matching objects if necessary. Read object bounds to determine floor height, door width, clearance, sight lines and spacing.
 2. Call `get_properties` on a specific ID to obtain the exact channel path, unit, limits, current value and number of keys. Query `Transform.Rotation.Y` to inspect the hinge of a selected door leaf. The special ID `selected` resolves to the editor selection at call time. Prefer a stable object ID for an edit.
 3. Call `search_library` for a model or motion. Use the returned ID and actor family. The ability to look up a pose in the library is independent of whether an operation is available to apply it.
-4. Refresh `get_scene` after selecting an item, moving the playhead or a manual edit. Supply its revision to `apply_edits`. Put additions, path or motion operations and camera controls first, then property edits and keys. Use the revision again only if it still matches. A batch forms one Undo step. The number of operations is not capped; one request carries up to 1 MiB of JSON.
+4. Refresh `get_scene` after selecting an item, moving the playhead or a manual edit. Supply its revision to `apply_edits`. Put additions, path or motion operations and camera controls first, then property edits and keys. Use the revision again only if it still matches. A batch forms one Undo step. The number of operations is not capped; the size of a request is not limited.
 5. Inspect `preview_frame` from the intended camera at several times. The image shows the shot without editor handles. Check feet, facing direction, timing at a turn, the silhouette, screen direction and subject visibility. Describe the results and make a smaller corrective batch if needed. Save the shot explicitly with the project tools after the result has been accepted.
 
 ## Extend a set behind the camera
@@ -83,6 +83,117 @@ Find a prepared human model with `search_library` using `kind=models`. Search `k
 
 Inspect the start, turn and end from an oblique camera. Check that the face and feet point along the route. For animals, choose the exact prepared rig family. Character correction keys can be added to joint channels returned by `get_properties`; the **manual/poses** and **manual/keyframes** topics explain how these combine with source motion.
 
+## Hand a prop over
+
+Use `attach_object` when an actor or another object takes hold of a prop during the shot, and `release_object` when it lets go. Both work at a `time` and the prop does not jump: it is taken where it is, and it stays where it was left. Give `position` and `rotation` (degrees) to set the grip in the space of the bone or part instead. `bone` names come from `sample_scene` with `includeBones: true`; `part` is a path from `inspect_object`. With `until`, the prop is released at that time. `targetId` can also be a table or a tray.
+
+```json
+{
+  "expectedRevision": "<revision from get_scene>",
+  "operations": [
+    {"op":"attach_object","id":"<cup-id>","time":1,"targetId":"<actor-id>","bone":"RightHand"},
+    {"op":"release_object","id":"<cup-id>","time":2.5},
+    {"op":"import_motion","id":"<cup-id>","file":"motion/cup-fall.json","start":2.5,"end":3.25}
+  ]
+}
+```
+
+While the prop is held, its transform keys are relative to what holds it; otherwise they are world values. `get_scene` lists `attachments` with the time, frame and holder of each part of the shot. Read them before a change: the user may have moved a hand-over by hand, and your edit should keep that. Use `move_hand_over` with `time` and `to`, or `remove_hand_over`, instead of attaching again. `keepMotion: true` keeps the motion that was already keyed after the hand-over.
+
+## Import calculated motion
+
+Write a fall, a bounce, a rolling stone or a camera move that you calculated or baked in Blender into a JSON file, and import it with one `import_motion` operation instead of thousands of keys. Do not send the shot through Blender for it: the motion lands in ordinary keys that the user can edit.
+
+- `id` is the object or camera. With `"id":"scene"` every track goes to the item whose ID or unique name it has.
+- `start` and `end` in seconds limit the section that is replaced. Without them it is the time the samples cover. Outside the section every frame stays as it is, including edits made by hand.
+- `channels` limits the import to `position`, `rotation` or `scale`. `timeOffset` moves the samples in seconds.
+- Keys on a straight line are left out. `tolerance` (0.00001 m) and `toleranceDegrees` (0.001) say how exactly; 0 keeps every sample.
+- The result reports the keys written, how the file was read (`readAs`) and the distance to the previous motion at both ends (`jumpMetres`, `jumpDegrees`). A jump at the start of a fall means that the calculation did not begin where the hand let go.
+
+The file states how its numbers are meant. Every field except `tracks` has a default:
+
+```text
+{
+  "units": "m",                m, cm, mm, in, ft or metres per unit
+  "axes": "z-up",              y-up (default, GoPrevis and glTF) or z-up (Blender)
+  "quaternionOrder": "wxyz",   xyzw (default) or wxyz (Blender)
+  "fps": 12,                   of the frame numbers; default: the project's
+  "firstFrame": 1,             frame number at the start of the shot; default 0
+  "startTime": 0,              seconds added to every time
+  "space": "world",            world (default) or local: relative to the holder
+  "interpolation": "linear",   linear, step, bezier or ease
+  "tracks": [
+    {"id": "Cup", "samples": [
+      {"frame": 31, "position": [1.0, -2.0, 0.9], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]}
+    ]},
+    {"id": "Stone", "times": [0, 0.5], "positions": [[0, 0, 0], [0, 0, 1]]}
+  ]
+}
+```
+
+A track has either `samples` or the columns `frames` or `times` with `positions`, `rotations` and `scales`. Rotations are quaternions. World samples of a held object are converted to the space of its holder. In Blender, `object.matrix_world.decompose()` for every frame gives the three values; cameras need no correction either.
+
+## Replace a model that is already in the scene
+
+When you made a better version of a model, use `replace_model`; do not remove the object and import it again. Position, keys, children, camera targets, materials, hidden parts, states and checks stay. Parts are recognised by their geometry first and by name second, so a renamed or reordered node keeps its settings and the node that took over its name does not get them.
+
+```json
+{
+  "expectedRevision": "<revision from get_scene>",
+  "dryRun": true,
+  "operations": [
+    {"op":"replace_model","id":"<curtain-id>","file":"curtain-v53.glb"}
+  ]
+}
+```
+
+- `dryRun: true` changes nothing and returns the plan: `objects` and `states` that use the model, `parts` (same, moved, changed, missing, added) and `uses`, the settings that depend on a part. Read it, then send the same batch without `dryRun`.
+- `scope: "all"` (default) replaces the model in every object and state that has it. `scope: "this"` gives a single object its own version.
+- When a part with settings has no counterpart, the batch stops and names the part and its settings. Say which part takes over with `partMap`, for example `{"Room/Curtain": "Room/Drape"}`, or give the settings up with `drop`.
+- Without `file`, the file the model came from is read again. A project keeps its own copy of every model, so an overwritten source file changes nothing until you do this, and an earlier saved project still opens as it was.
+
+## States of the scene
+
+Do not copy a project to show the same place in another scene. A state is the one shared scene with a few differences, and a camera can have an exception of its own.
+
+```json
+{
+  "expectedRevision": "<revision from get_scene>",
+  "operations": [
+    {"op":"set_state","id":"yard-15","name":"Scenes 15 and 16"},
+    {"op":"set_state_change","id":"<bell-id>","stateId":"yard-15","visible":false},
+    {"op":"set_state_change","id":"<sun-id>","stateId":"yard-15","values":{"Light.Energy":0.44}},
+    {"op":"set_state_change","id":"scene","stateId":"yard-15","values":{"Scene.Brightness":0.61}},
+    {"op":"set_state_change","id":"<gate-id>","cameraId":"<camera-id>","part":"Set/RoofHouse","visible":false}
+  ]
+}
+```
+
+- A change can hold `visible`, `position`, `rotation`, `scale`, any `values` from `get_properties`, or another model (`file`). A `part` takes `visible` only. Set `enabled: false` to switch a change off without losing it; keys are never deleted.
+- The shown value is decided in this order: the change of this state for this camera, the camera's exception in every state, the change of the state, then keys and the shared value.
+- `preview_frame`, `inspect_view`, `sample_scene`, `query_visibility` and the jobs of `render_batch` take `stateId` (`scene` = the shared scene) and `hide` (object IDs, or `actors` for the empty set). They do not change what the user has open. Use `set_working_state` only to show a state to the user.
+- `get_scene` says why an object is hidden (`hiddenBy`), and `get_properties` returns the shown value, the `shared` one and `overriddenBy`. An edit of a shared value that a state covers succeeds and carries a `note`.
+- `get_states` lists everything; with `compare` it returns the differences between two views. A shot can have a `stateId` in `set_shots`.
+- States do not hold a camera's own position or lens. Add another camera for that.
+
+## Check continuity
+
+Say once what must stay visible, and check it again after every change of the set.
+
+```json
+{
+  "expectedRevision": "<revision from get_scene>",
+  "operations": [
+    {"op":"set_check","id":"cup-k36","name":"Cup lands","cameraId":"<camera-id>","stateId":"scene","start":3.8,"end":6,
+     "points":[{"objectId":"<cup-id>"},{"objectId":"<divan-id>","part":"Set/Corner"},{"name":"entrance","position":[106,4,-122]}]}
+  ]
+}
+```
+
+- `check_continuity` goes through every frame and reports the first bad one: `covered` with the object and part in the way, `out_of_frame`, `behind_camera`, `hidden` or `missing`, with the place in the picture and the depth. `expect` is `visible`, `in_frame` (a cover is fine) or `hidden` (must not be seen).
+- When a cover is intended, add the object to `allowBlockers` instead of removing the check.
+- `find_outdated_renders` compares the pictures of a `render_batch` with the scene as it is now and names the ones to render again and the objects that changed. A change outside the picture does not count; the shadow of an object outside the picture is not compared.
+
 ## Move a camera
 
 For a continuous orbit, use the built-in orbit controller and a subject ID. A camera's travel path and its aim may also be authored independently through `camera_path` with timed `points` and optional `aimPoints`. With `aimPoints` the camera looks along that aim path for the whole move; a `targetId` is not needed. Use `camera_follow` for a live Follow / Look at relationship. The subject's route can then change while the camera still tracks it.
@@ -98,6 +209,38 @@ For a continuous orbit, use the built-in orbit controller and a subject ID. A ca
 ```
 
 Preview the new camera by passing `cameraId: "orbit-01"` and different times to `preview_frame`. This does not require changing the active camera. For the camera to become active in the editor, use `select_item`.
+
+## Set the lens
+
+`set_camera_optics` changes only the values it receives: `sensorWidth` in millimetres (36 is full frame), `shiftX` and `shiftY`, `depthOfField`, `aperture`, `focusDistance` in metres and `focusTargetId` (an object that stays in focus; an empty text uses the distance). The shift is a part of the picture width as in Blender, so the numbers of a Blender camera can be passed on unchanged: positive `shiftY` shows more above while verticals stay vertical.
+
+```json
+{
+  "expectedRevision": "<revision from get_scene>",
+  "operations": [
+    {"op":"set_camera_optics","id":"gate-000","sensorWidth":36,"shiftY":0.146,"depthOfField":true,"aperture":2.8,"focusDistance":6}
+  ]
+}
+```
+
+A cut-out of a picture equals a longer lens with a shift. For a cut-out of width `w` (as a part of the original width) whose centre lies `x`, `y` original widths right of and above the original centre, use `focalLength / w`, `shiftX = (originalShiftX + x) / w` and `shiftY = (originalShiftY + y) / w`. `sample_scene`, `query_visibility` and the matrices in `batch-manifest.json` include sensor and shift. The values also have property paths such as `Optics.ShiftY` for keys.
+
+## Cut the scene into shots
+
+`set_shots` with `id: "scene"` replaces the list of shots in the order of the cut. Each has `cameraId`, `start`, `end` and optionally `name`, `notes` and the `id` of an existing shot to keep. `get_scene` returns them with their place in the cut (`cutStart`).
+
+## Add sound
+
+`set_sounds` with `id: "scene"` replaces the list of sounds. Each has `start` in scene seconds and either the `id` of an existing sound or the absolute `path` of a sound or video file. `offset` leaves out the beginning of the file, `duration` limits its length (without it the whole file plays), `volumeDb` changes its loudness and `muted` silences it. Read the list from `get_scene` first and send back the entries that should stay.
+
+```json
+{
+  "expectedRevision": "<revision from get_scene>",
+  "operations": [
+    {"op":"set_sounds","id":"scene","sounds":[{"id":"<existing sound>","start":0},{"path":"C:\\Film\\steps.wav","start":2.5,"volumeDb":-6}]}
+  ]
+}
+```
 
 ## Save and exchange the result
 

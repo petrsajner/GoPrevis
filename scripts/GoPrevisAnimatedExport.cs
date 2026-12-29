@@ -24,6 +24,7 @@ public partial class GoPrevisApp
     string? ConfiguredBlender()
     {
         string? preferred=File.Exists(BlenderPathSetting)?File.ReadAllText(BlenderPathSetting).Trim():null;
+        // A Blender that was moved or updated leaves an old path here: any other installed one is used.
         return BlenderSceneExporter.FindExecutable(preferred);
     }
 
@@ -37,7 +38,7 @@ public partial class GoPrevisApp
         formats.AddItem("Locate Blender…",3);
         formats.IdPressed+=id=>
         {
-            if(IsBusy)return;
+            if(OperationRunning())return;
             if(id==3){ChooseBlenderExecutable(path=>Status("Blender executable saved: "+path));return;}
             string ext=id switch {0=>".blend",1=>".glb",_=>".gltf"};
             if(ext==".blend" && ConfiguredBlender()==null)
@@ -60,7 +61,7 @@ public partial class GoPrevisApp
                 Directory.CreateDirectory(Path.GetDirectoryName(BlenderPathSetting)!);
                 File.WriteAllText(BlenderPathSetting,path);
                 next(path);
-            });
+            },purpose:"blender");
     }
     void ChooseAnimatedExportPath(string ext,string? blender)
     {
@@ -69,10 +70,7 @@ public partial class GoPrevisApp
         {
             if(!file.EndsWith(ext,StringComparison.OrdinalIgnoreCase))file+=ext;
             RunSafeAsync(()=>WriteAnimatedSceneAsync(file,blender,overwrite:true),"Animated scene export");
-        });
-        if(!string.IsNullOrWhiteSpace(_projectPath))_fileDialog.CurrentDir=Path.GetDirectoryName(_projectPath)!;
-        _fileDialog.CurrentFile=ProjectDisplayName+ext;
-        _fileDialog.GetLineEdit().SelectAll();
+        },directory:ProjectDirectory,file:ProjectDisplayName+ext,purpose:"export");
     }
 
     // Conventional export uses the full timeline even when preview playback loops a work area.
@@ -142,7 +140,7 @@ public partial class GoPrevisApp
                 for(int i=0;i<frames;i++)
                 {
                     cancel.Token.ThrowIfCancellationRequested();
-                    double t=i/(double)_fps;
+                    double t=i/_fps;
                     SetTime(t);
                     writer.BeginFrame((float)t);
                     geometry.Sample(writer);
@@ -158,7 +156,7 @@ public partial class GoPrevisApp
             }
             if(ext==".blend")
             {
-                Progress("Blender is packing the scene and animation…",90);
+                Progress("Blender is packing the scene and animation…\n"+blender,90);
                 await BlenderSceneExporter.ConvertAsync(blender!,animated,result,cancel.Token);
             }
             cancel.Token.ThrowIfCancellationRequested();

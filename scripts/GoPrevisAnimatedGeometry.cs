@@ -322,7 +322,7 @@ public partial class GoPrevisApp
             var camera=new Camera3D { KeepAspect=Camera3D.KeepAspectEnum.Height,Fov=Mathf.RadToDeg(YFov()),Near=shot.Near,Far=shot.Far };
             Attach(_scene,camera,node.Token,shot.GlobalTransform);
             node.Transform=()=>shot.GlobalTransform;
-            node.Properties=(writer,index)=>writer.SetLens(index,YFov());
+            node.Properties=(writer,index)=>{writer.SetLens(index,YFov());writer.SetOptics(index,source.Rig.SensorWidthMm,source.Rig.DepthOfField,source.Rig.Aperture,source.Rig.FocusDistance,source.Rig.Shift);};
             _objects.Add((source.Id,source.Name,node));
             if(source.Id==_app.ActiveCameraId)_active=node;
         }

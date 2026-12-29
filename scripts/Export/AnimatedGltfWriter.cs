@@ -20,14 +20,15 @@ internal sealed partial class AnimatedGltfWriter : IDisposable
     readonly Dictionary<string,List<int>> _namedNodes=new(StringComparer.Ordinal);
     readonly Dictionary<int,string> _displayNames=new();
     readonly AnimatedGltfSamples _samples=new();
-    readonly int _fps, _frameCount;
+    readonly double _fps;
+    readonly int _frameCount;
     readonly double _duration;
     int _frame=-1;
     bool _complete;
 
-    internal AnimatedGltfWriter(string baseGlb,int fps,double duration,int width,int height)
+    internal AnimatedGltfWriter(string baseGlb,double fps,double duration,int width,int height)
     {
-        if(fps is <1 or >120 || !double.IsFinite(duration) || duration<=0 || duration>600 || width<=0 || height<=0)
+        if(!(fps>0) || !double.IsFinite(duration) || duration<=0 || width<=0 || height<=0)
             throw new ArgumentException("Invalid animated export range or resolution.");
         _fps=fps; _duration=duration; _frameCount=checked((int)Math.Ceiling(duration*fps-1e-8));
         if(_frameCount<1)throw new ArgumentException("The selected export range has no frames.");
@@ -113,7 +114,7 @@ internal sealed partial class AnimatedGltfWriter : IDisposable
     }
     internal void BeginFrame(float time)
     {
-        if(!float.IsFinite(time)||_complete||++_frame>=_frameCount||Math.Abs(time-_frame/(double)_fps)>.00008)
+        if(!float.IsFinite(time)||_complete||++_frame>=_frameCount||Math.Abs(time-_frame/_fps)>.00008)
             throw new InvalidOperationException("Expected consecutive project frames beginning at zero.");
     }
     public void Dispose()=>_samples.Dispose();

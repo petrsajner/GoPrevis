@@ -15,8 +15,8 @@ public sealed class ProjectSetupData
 
     public ProjectSetupData ValidatedCopy()
     {
-        if(Width<64||Height<64||Width>8192||Height>8192||(Width&1)!=0||(Height&1)!=0)
-            throw new ArgumentException("Project dimensions must be even values between 64 and 8192 pixels.");
+        if(Width<2||Height<2||(Width&1)!=0||(Height&1)!=0)
+            throw new ArgumentException("Project dimensions must be even numbers of pixels.");
         if(!float.IsFinite(ReferenceOpacity)||ReferenceOpacity<0||ReferenceOpacity>1)
             throw new ArgumentException("Reference opacity must be between 0 and 100%.");
         if(!double.IsFinite(ReferenceOffsetSeconds)||Math.Abs(ReferenceOffsetSeconds)>86400)

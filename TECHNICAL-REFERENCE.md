@@ -6,6 +6,10 @@ See [Animation editor](docs/ANIMATION-EDITOR.md) for the property hierarchy, ind
 - **Work Area (`WorkAreaData`):** `B`/`N`/`Shift+B`/`Shift+N`, draggable navigator handles, seamless looped playback inside `[Start, End]`, Clips timeline shading, persistence/Undo, and automatic export-range selection.
 - **Control passes & batch export (`ControlPassRenderer`, `Png16BitWriter`):** synchronized **Color**, **Depth** (8-bit RGB8 or true lossless **16-bit grayscale PNG** with **Auto-fit** Near/Far scene measurement), **Normal** (view-space RGB normals), **Mask** (deterministic instance segmentation with `segmentationLegend` in `manifest.json`), **Pose**, plus per-camera selection and **All cameras** batch export.
 - **Object & Bone Parenting (`ObjectParentData`):** `ATTACH / PARENT` inspector for object-to-object and object-to-rig-bone attachments (`InheritRotation`, world-pose preservation, cycle-safe topological evaluation, clean child detach on parent delete, serialized in project and `ShotContent`).
+- **Hand-overs (`ObjectData.Attachments`):** sorted `AttachmentKeyData` with a time and a holder (object, bone or part; empty = world). From each time on, `Transform.*` keys are in the space of the holder; the last key before a hand-over holds, so spaces never blend. An object has either `Parent` for the whole shot or `Attachments`. `scripts/GoPrevisHandOvers.cs`, `scripts/GoPrevisMotionImport.cs`, `scripts/Services/MotionFile.cs`.
+- **Scene states (`ProjectData.States`, `StateChanges`):** a `StateChangeData` belongs to a state, a camera or both and holds property values, a part's visibility or another model. `EvaluatePropertyState` applies the changes in force (state, camera, state and camera) above keys and shared values; nothing shared is written. `_sceneView` shows another state, camera or empty set for a preview, a measurement or a render. `scripts/GoPrevisStates*.cs`, `scripts/Scene/SceneStateData.cs`.
+- **Model replacement:** `ModelPartMatcher` pairs the parts of two GLB files by a hash of their geometry, their place and their name. `ObjectData.ModelSource` remembers the imported file; the project holds its own copy, so saved revisions do not depend on it. `scripts/GoPrevisModelReplace.cs`.
+- **Continuity checks (`ProjectData.Checks`):** rays to each point through the evaluated triangles, frame by frame. `ViewContent` makes a fingerprint of what a camera sees; `render_batch` stores it per picture (`views` in the manifest, details in `batch-views.json`) and `find_outdated_renders` compares it. `scripts/GoPrevisContinuity*.cs`.
 - **Auto-Save & Crash Recovery (`RecoveryService`):** atomic `.tmp` + move recovery snapshots every 90 s when dirty, cleared on clean save/exit, recovery prompt on launch after unexpected shutdown. Each running editor writes into a folder of its own below `user://recovery` and holds `editor.lock` there while its snapshot exists, so editors that run side by side never read, overwrite or delete one another's snapshot. A starting editor claims the snapshots whose lock is free (their editor is no longer running) and offers them one at a time, newest first; a snapshot that 0.31.5 or older left directly in `user://recovery` is offered the same way.
 - **Composition Guides & Orthographic Views:** editor-only `ShowRuleOfThirds` and `ShowSafeFrames` inside the camera aspect gate; `View` menu and `Numpad 7/1/3/5/0` quick axis views.
 - **AI Director extensions:** optional soft limits (`MaxEstimatedUsd`, `MaxRequests`, default `0` = off) in Connection; AI scene plans support `ScenePropertyKeys`, `PropertyKeys` on objects/cameras, and cycle-checked `Parent` attachments.
@@ -40,6 +44,16 @@ The top bar and native window title show the current project name. A new/unsaved
 An **asterisk (*)** beside the project name in the header and native title means the current content has unsaved changes. Successful Save/Save As clears it; Undo back to the saved content clears it too. Playback, scrubbing and navigation in the working view do not mark a project dirty. Changes to the active camera, animation, object/pose data and project settings are included.
 
 Closing the application, opening another project, creating a new scene or opening the demo protects unsaved work with **Save / Discard / Cancel**. Save completes before the requested action; an untitled project first opens Save As. Cancelling that picker or a failed save cancels the pending action. Discard continues without saving; Cancel keeps the current project open. Active AI/export work is cancelled and allowed to restore the working scene before deciding whether it needs saving; completed AI provider work remains in the existing resumable session.
+
+### Missing files
+
+A project opens even when some of its files cannot be found or read. A missing model is shown as a red box that never appears in exported frames; an actor plays its remaining clips; a missing texture or camera background is left out. Nothing is removed from the project, and it can be edited and saved as usual. **File > Missing files…** lists what is missing and offers:
+
+- **Choose file…** for the selected item. Other missing files in the same folder are found with it.
+- **Search folder…** including its subfolders. Files are matched by name, by the name of the object or by the name of the motion clip.
+- **Check again** after the files are back in their original place.
+
+After a project is saved, the original model, motion and image files can be moved or deleted: GoPrevis continues from the copies in the `.assets` folder or in the scene archive.
 
 ## Removing timeline animation
 
@@ -134,7 +148,7 @@ Object **Transform** tracks remain collapsed by default. Expand one to see group
 
 ## Project setup and camera references
 
-Use the **Project** button in the header to open **Project setup**. Aspect presets include **16:9, 9:16, 1:1, 4:3, 3:2 and 2.39:1**, with custom even pixel dimensions from 64 to 8192. Choose **12, 15, 24, 25, 30, 48, 50 or 60 fps**, or a custom whole rate from 1 to 120. The timeline fps control remains available and edits the same project frame rate. Frame times and key snapping follow it; changing fps preserves keys in seconds.
+Use the **Project** button in the header to open **Project setup**. Aspect presets include **16:9, 9:16, 1:1, 4:3, 3:2 and 2.39:1**, with any even pixel dimensions. Choose a preset such as **12, 23.976, 24, 25, 29.97, 30, 48, 50, 59.94 or 60 fps**, or type any other rate. 23.976, 29.97 and 59.94 are exactly 24000/1001, 30000/1001 and 60000/1001 in videos and edit lists. The timeline fps control remains available and edits the same project frame rate. Frame times and key snapping follow it; changing fps preserves keys in seconds.
 
 The camera preview, main **Camera view** gate, camera-frustum drawings and framing presets use the selected aspect ratio. Clean still output uses the project dimensions; whole-shot export starts with that size and fps. Half/double export sizes retain the project ratio.
 
@@ -305,7 +319,29 @@ A continuous numeric scrub creates one Undo action. After reaching a minimum or 
 
 ## Save, reopen and export
 
-Save creates a **version 13 .goprevis** project and neighbouring .assets folder containing used sources. Keep both together when moving a project. It preserves embedded static body poses and keyed additive pose corrections, motion tracks, paths and path keys, final transform channels, camera channels/lenses and live constraints, active camera, scene display settings, per-object colors/labels, lighting, interpolation curves, native poses and project setup. Every camera’s original image/video source is bundled under a separate safe content-addressed filename in the neighbouring assets folder; decoded preview frames are disposable cache data. Version 1/2/3/4/5/6/7/8/9/10/11/12 scenes are accepted on opening. Version 7 projects migrate their former global reference to the saved active camera. Other cameras start without a reference. Legacy .previs projects remain accepted without renaming; their project data and neighbouring assets retain their existing layout. Format 10 introduced repaired native-foot hierarchy snapshots. Format 11 adds independent light objects and their properties; format 12 adds native procedural camera motion; format 13 adds independent camera aim paths and live linked lines. Earlier releases reject newer schemas instead of silently discarding those fields. Overwriting an existing project keeps the previous JSON as .goprevis.bak.
+Save creates a **version 14 .goprevis** project and neighbouring .assets folder containing used sources. Keep both together when moving a project. It preserves embedded static body poses and keyed additive pose corrections, motion tracks, paths and path keys, final transform channels, camera channels/lenses and live constraints, active camera, scene display settings, per-object colors/labels, lighting, interpolation curves, native poses and project setup. Every camera’s original image/video source is bundled under a separate safe content-addressed filename in the neighbouring assets folder; decoded preview frames are disposable cache data. Scenes of versions 1 to 13 are accepted on opening. Version 7 projects migrate their former global reference to the saved active camera. Other cameras start without a reference. Legacy .previs projects remain accepted without renaming; their project data and neighbouring assets retain their existing layout. Format 10 introduced repaired native-foot hierarchy snapshots. Format 11 adds independent light objects and their properties; format 12 adds native procedural camera motion; format 13 adds independent camera aim paths and live linked lines. Shots, sounds and the lens settings of a camera (sensor, depth of field, shift) are additions to format 14: an earlier release opens such a project, leaves them out and drops them when it saves; it cannot open a project with a fractional frame rate. Earlier releases reject newer schemas instead of silently discarding those fields. Overwriting an existing project keeps the previous JSON as .goprevis.bak.
+
+### Shots, the cut and its exports
+
+Open the shot strip with **Shots** in the transport bar. **+ Shot** adds a shot: a camera and a part of the scene. The strip shows the shots in the order of the cut with a picture of each. Drag a shot to change the order, drag its edge to trim it, and use the right-click menu for the rest. **Play all** plays the cut, each shot through its own camera, and leaves the active camera as it was.
+
+**Export ⌄ > All shots and the cut…** writes every shot into its own folder and next to them a video of each shot, `cut.mp4` for the whole cut and `cut.edl`, a CMX 3600 edit list for DaVinci Resolve, Premiere Pro or Avid. **Storyboard PDF…** in the same menu makes a document with a picture, lens, length and notes of each shot, and a second picture where the camera moves.
+
+### Lens and focus
+
+**Lens & focus** in the camera's properties has everything that depends on the optics. All values can have keys.
+
+- **Sensor** is the width of the recorded picture. Together with the focal length it gives the angle of view. Presets cover common cinema cameras.
+- **Shift** moves the picture without turning the camera, so verticals stay vertical. The numbers are those of Blender: 1 is one picture width, positive values show more on the right and above.
+- **Depth of field** blurs the preview, camera view and colour exports according to the aperture, focal length, sensor and focus distance. The focus can stay on an object. Depth, normal, mask and pose passes stay sharp.
+
+A static or animated glTF has no place for a shifted lens; the values travel in its extras and the `.blend` export sets them on the Blender camera.
+
+### Sound
+
+**File > Import sound…** puts a sound on the time axis at the playhead. Any format FFmpeg reads works, including the sound of a video. Drag a sound to move it, drag its edges to trim it, double-click it for volume, and right-click it to mute, cut, repeat or remove it. It is heard during playback, also in an In/Out loop and in the cut.
+
+`color.mp4` and `cut.mp4` contain the mix. Exports without a colour video get `sound.wav`, and a cut also `cut.wav`. A missing or unreadable file does not stop an export: the summary, the status line and `soundProblems` in the manifest name it. Decoded samples are kept in the program's cache folder and made again when needed.
 
 ### Export a complete shot
 
@@ -334,6 +370,10 @@ MP4-only export removes its temporary PNG cache after encoding but retains pose 
 
 The existing **Export frame** action remains available for a clean **PNG at the project resolution from the active camera** with JSON shot data.
 
+Mask, depth and normal passes contain exact values: every pixel of an object has exactly the colour of its legend entry. Masks and depth are rendered without antialiasing, because blended edge pixels would belong to no object and to no distance. The dialog and `render_batch` assign the same colours; lights and Nulls take none.
+
+**Save** during an export or while AI Director works is carried out as soon as the operation ends.
+
 ## Navigation and lighting
 
 - Arrange: click to select, drag the object or its box while preserving its height. Hold Shift for XYZ move/scale/rotation handles, including height. Ctrl snaps movement.
@@ -354,7 +394,7 @@ The scene and library previews use neutral hemisphere illumination, with **no di
 - Imported FBX/GLB/glTF models preserve their own rigs and embedded clips. Native skeletal sequencing works on supported skeletons; library compatibility is restricted to prepared actor families.
 - Use self-contained GLB for portable models. External glTF dependencies are not bundled; saving such a model is refused. FBX may require embedded textures.
 - The original Dog blockout model remains a static prop. Husky and Shiba Inu are supplied rigged dogs with native animation cycles.
-- Camera cuts, audio, video plates, edge/mask passes and direct AI generation are not implemented. The current whole-shot export contains video frames and selected depth/pose guidance; compatibility with an AI model depends on that model's required control format.
+- Video plates, edge passes and direct AI generation are not implemented. Compatibility with an AI model depends on that model's required control format.
 - Windows x64 is the verified development platform. macOS/Linux builds have not been verified.
 
 See VALIDATION.md for the exact checks and final delivery status.

@@ -25,7 +25,7 @@ public partial class GoPrevisApp
         if(copy.Human)
         {
             if(target.Node is not RiggedActor){reason="This human motion requires a prepared human character.";return false;}
-            if(string.IsNullOrWhiteSpace(copy.Clip.MotionPath)||!File.Exists(copy.Clip.MotionPath)){reason="The copied BVH source is no longer available. Restore its source file before pasting.";return false;}
+            if(string.IsNullOrWhiteSpace(copy.Clip.MotionPath)||!AssetLocator.Exists(copy.Clip.MotionPath)){reason="The copied BVH source is no longer available. Restore its source file before pasting.";return false;}
         }
         else
         {
@@ -56,7 +56,7 @@ public partial class GoPrevisApp
     {
         if(_exportBusy||_aiBusy)return false;
         if(!MotionPasteCompatible(copy,target,out string reason)){Status("Cannot paste motion: "+reason);return false;}
-        if(!double.IsFinite(start)||start<0||start+copy.Clip.Duration>MaxSceneDuration+.000001){Status("The copied clip would exceed the 600-second shot limit. Choose an earlier playhead position.");return false;}
+        if(!double.IsFinite(start)||start<0)start=0;
         var inserted=CopyMotionClipData(copy.Clip);inserted.Id=Guid.NewGuid().ToString("N");inserted.IsPlaceholder=false;
         ShiftMotionPropertyKeys(inserted,start-inserted.Start);inserted.Start=start;
         foreach(var curve in inserted.PropertyAnimation.Channels.Values)foreach(var key in curve.Keys)key.Id=Guid.NewGuid().ToString("N");
@@ -158,7 +158,7 @@ public partial class GoPrevisApp
     }
 
     bool HandleMotionClipboardShortcut(InputEventKey key)
-        =>_animationWorkspaceMode=="Clips"&&_timeline.HasFocus()&&_timeline.HandleMotionClipboardShortcut(key);
+        =>_animationWorkspaceMode!="Graph"&&_timeline.HasFocus()&&_timeline.HandleMotionClipboardShortcut(key);
 
     partial class TimelineView
     {

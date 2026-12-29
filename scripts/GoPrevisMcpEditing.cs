@@ -21,20 +21,24 @@ public partial class GoPrevisApp
         var before=Snapshot();
         var staged=AiClone(before);
         var propertyOps=new List<(string Kind,string Id,JsonObject Args)>();
-        bool structural=false;
+        bool structural=false,dryRun=args["dryRun"]?.GetValue<bool>()??false;
+        var results=new JsonArray();
         foreach(var node in operations)
         {
             token.ThrowIfCancellationRequested();
             var op=node as JsonObject ?? throw new ArgumentException("Each operation must be an object.");
             string kind=McpText(op,"op"),id=McpId(op);
             GoPrevis.Mcp.EditorToolCatalog.ValidateEdit(op,kind);
-            if(kind is "key_property" or "set_property")
+            if(kind is "key_property" or "set_property" or "import_motion" or "attach_object" or "release_object" or "move_hand_over" or "remove_hand_over")
             {
                 propertyOps.Add((kind,id,op));
                 continue;
             }
-            if(propertyOps.Count!=0)throw new ArgumentException("Put structural operations before property writes in the batch.");
-            StageMcpOperation(staged,kind,id,op);
+            if(propertyOps.Count!=0)throw new ArgumentException("Put operations that add or change items before those that write keys (set_property, key_property, import_motion, attach_object, release_object and hand-overs).");
+            if(kind=="replace_model")results.Add(StageModelReplacement(staged,id,op));
+            else if(kind is "set_state" or "remove_state" or "set_working_state" or "set_state_change" or "remove_state_change")StageState(staged,kind,id,op,results);
+            else if(kind is "set_check" or "remove_check")StageCheck(staged,kind,id,op);
+            else StageMcpOperation(staged,kind,id,op);
             structural=true;
         }
         double oldTime=_time;
@@ -55,6 +59,13 @@ public partial class GoPrevisApp
             foreach(var (kind,id,op) in propertyOps)
             {
                 token.ThrowIfCancellationRequested();
+                if(kind is not ("key_property" or "set_property"))
+                {
+                    touched=true;
+                    if(kind=="import_motion")foreach(var item in McpImportMotion(id,op).ToArray())results.Add(item!.DeepClone());
+                    else results.Add(McpHandOver(kind,id,op));
+                    continue;
+                }
                 string path=McpText(op,"path");
                 var b=AnimationBindings(id).FirstOrDefault(p=>p.Path==path)
                     ?? throw new ArgumentException("Unknown property on "+id+": "+path+". Use get_properties.");
@@ -75,6 +86,7 @@ public partial class GoPrevisApp
                 }
                 else if(b.Apply!=null)b.Apply(value);
                 else throw new ArgumentException("This property does not support a base-value edit.");
+                if(DecidingChange(id,path) is {} held)results.Add(new JsonObject{["op"]=kind,["id"]=id,["path"]=path,["note"]="Written into the shared scene. Now "+ChangeScopeName(held)+" shows "+SceneStates.Text(path,held.Values[path])+" instead; change that with set_state_change.",["overriddenBy"]=held.Id});
             }
             _propertyEditBefore=null;
             SetTime(oldTime);
@@ -83,6 +95,11 @@ public partial class GoPrevisApp
             RefreshSequenceInspector();
             RefreshTimelineSize();
             RefreshProjectDirtyState();
+            if(dryRun)
+            {
+                Restore(before,"",true);RestoreInteractionSelection(selectedObject,selectedCamera);SetTime(oldTime);RefreshProjectDirtyState();SetPlaying(playing);
+                return McpResult(new {dryRun=true,changes=operations.Count,revision=McpDocumentRevision(),selectedId=McpSelection,results=results.Count>0?results:null});
+            }
         }
         catch
         {
@@ -100,7 +117,7 @@ public partial class GoPrevisApp
         PushUndoSnapshot(before);
         _lastMcpUndoRevision=McpContentRevision();
         Status($"MCP applied {operations.Count} operations. Ctrl+Z restores the previous scene.");
-        return McpResult(new {changes=operations.Count,revision=McpDocumentRevision(),selectedId=McpSelection});
+        return McpResult(new {changes=operations.Count,revision=McpDocumentRevision(),selectedId=McpSelection,results=results.Count>0?results:null});
     }
 
     void StageMcpOperation(ProjectData doc,string kind,string id,JsonObject op)
@@ -123,13 +140,69 @@ public partial class GoPrevisApp
                 if(id!="scene")throw new ArgumentException("Use id='scene' for shot settings.");
                 if(op.ContainsKey("width")!=op.ContainsKey("height"))throw new ArgumentException("Provide both width and height for the shot.");
                 plan.Duration=op.ContainsKey("duration")?McpNumber(op,"duration"):0;
-                plan.Fps=op["fps"]?.GetValue<int>()??0;
+                plan.Fps=McpRate(op,"fps")??0;
                 plan.Width=op["width"]?.GetValue<int>()??0;
                 plan.Height=op["height"]?.GetValue<int>()??0;
                 if(op.ContainsKey("duration") && plan.Duration<=0 || op.ContainsKey("fps") && plan.Fps<=0 ||
                     op.ContainsKey("width") && (plan.Width<=0 || plan.Height<=0))
                     throw new ArgumentException("Explicit shot dimensions, FPS and duration must be positive.");
                 break;
+            case "set_shots":
+                if(id!="scene")throw new ArgumentException("Use id='scene' for the shot list.");
+                var shots=new List<ShotData>();
+                foreach(var node in op["shots"]!.AsArray())
+                {
+                    var row=(JsonObject)node!;string cameraId=McpText(row,"cameraId");
+                    if(doc.Cameras.All(c=>c.Id!=cameraId))throw new ArgumentException("Unknown camera in the shot list: "+cameraId);
+                    double start=McpNumber(row,"start"),end=McpNumber(row,"end");
+                    if(end<=start)throw new ArgumentException("A shot must end after it starts.");
+                    var shot=new ShotData{Name=row["name"]?.GetValue<string>()??ShotSequence.NextName(shots),CameraId=cameraId,Start=start,End=end,Notes=row["notes"]?.GetValue<string>()??""};
+                    if(row["id"]?.GetValue<string>() is {Length:>0} known)shot.Id=known;
+                    shot.StateId=row["stateId"]?.GetValue<string>()??doc.Shots.FirstOrDefault(s=>s.Id==shot.Id)?.StateId??"";if(shot.StateId=="scene")shot.StateId="";
+                    if(shot.StateId!=""&&doc.States.All(s=>s.Id!=shot.StateId))throw new ArgumentException("Unknown state in the shot list: "+shot.StateId);
+                    shots.Add(shot);
+                }
+                doc.Shots=shots;
+                return;
+            case "set_sounds":
+                if(id!="scene")throw new ArgumentException("Use id='scene' for the sounds.");
+                var sounds=new List<SoundData>();
+                foreach(var node in op["sounds"]!.AsArray())
+                {
+                    var row=(JsonObject)node!;string soundId=row["id"]?.GetValue<string>()??"";
+                    var sound=doc.Sounds.FirstOrDefault(s=>s.Id==soundId)?.Copy()??new SoundData{Path=McpText(row,"path"),Name=""};
+                    if(soundId!="")sound.Id=soundId;
+                    if(row["path"]?.GetValue<string>() is {Length:>0} soundPath)
+                    {
+                        if(!Path.IsPathRooted(soundPath)||!AssetLocator.Exists(soundPath))throw new ArgumentException("Use the absolute path of an existing sound file: "+soundPath);
+                        if(soundPath!=sound.Path)sound.Duration=0;sound.Path=Path.GetFullPath(soundPath);
+                    }
+                    sound.Name=row["name"]?.GetValue<string>()??(sound.Name!=""?sound.Name:Path.GetFileNameWithoutExtension(sound.Path));
+                    sound.Start=McpNumber(row,"start");
+                    if(row.ContainsKey("offset"))sound.Offset=McpNumber(row,"offset");
+                    if(row.ContainsKey("duration"))sound.Duration=McpNumber(row,"duration");
+                    if(row.ContainsKey("volumeDb"))sound.Volume=McpNumber(row,"volumeDb");
+                    if(sound.Offset<0||sound.Duration<0)throw new ArgumentException("A sound's offset and duration must not be negative.");
+                    sound.Muted=row["muted"]?.GetValue<bool>()??sound.Muted;sounds.Add(sound);
+                }
+                doc.Sounds=sounds;
+                return;
+            case "set_camera_optics":
+                if(camera==null)throw new ArgumentException("Use the id of a camera for its optics.");
+                var optics=camera.Optics;
+                if(op.ContainsKey("sensorWidth"))optics.SensorWidth=(float)McpNumber(op,"sensorWidth");
+                if(op.ContainsKey("shiftX"))optics.ShiftX=(float)McpNumber(op,"shiftX");
+                if(op.ContainsKey("shiftY"))optics.ShiftY=(float)McpNumber(op,"shiftY");
+                if(op.ContainsKey("aperture"))optics.Aperture=(float)McpNumber(op,"aperture");
+                if(op.ContainsKey("focusDistance"))optics.FocusDistance=(float)McpNumber(op,"focusDistance");
+                if(optics.SensorWidth<=0||optics.Aperture<=0||optics.FocusDistance<=0)throw new ArgumentException("Sensor width, aperture and focus distance must be positive.");
+                optics.DepthOfField=op["depthOfField"]?.GetValue<bool>()??optics.DepthOfField;
+                if(op["focusTargetId"]?.GetValue<string>() is {} focusTarget)
+                {
+                    if(focusTarget!=""&&doc.Objects.All(o=>o.Id!=focusTarget))throw new ArgumentException("Unknown focus target: "+focusTarget);
+                    optics.FocusTargetId=focusTarget;
+                }
+                return;
             case "remove_item":
                 if(camera!=null && doc.Cameras.Count==1)throw new ArgumentException("The shot needs a camera. Add a replacement before removing this one.");
                 plan.RemoveIds.Add(id);
@@ -179,10 +252,10 @@ public partial class GoPrevisApp
                 string partPath = McpText(op, "part");
                 bool visible = op["visible"]?.GetValue<bool>() ?? throw new ArgumentException("set_part_visibility requires boolean 'visible'.");
                 var liveEntry = _entries.FirstOrDefault(e => e.Data.Id == id);
-                if (liveEntry != null) _ = AgentMeshPart(liveEntry, partPath);
+                if (liveEntry != null && liveEntry.Data.ModelPath == item.ModelPath) partPath = liveEntry.Node.GetPathTo(AgentMeshPart(liveEntry, partPath)).ToString();
                 item.Appearance ??= new ObjectAppearanceData();
                 item.Appearance.PartOverrides ??= new List<PartOverrideData>();
-                var existing = item.Appearance.PartOverrides.FirstOrDefault(o => o.PartPath == partPath && o.SurfaceIndex == null);
+                var existing = item.Appearance.PartOverrides.FirstOrDefault(o => SamePart(item, o.PartPath, partPath) && o.SurfaceIndex == null);
                 if (existing == null)
                 {
                     existing = new PartOverrideData { PartPath = partPath };
@@ -198,9 +271,9 @@ public partial class GoPrevisApp
                 int? surfIdx = op["surfaceIndex"] == null ? null : op["surfaceIndex"]!.GetValue<int>();
                 if (surfIdx.HasValue && surfIdx.Value < 0) throw new ArgumentException("surfaceIndex must be non-negative.");
                 var liveEntry = _entries.FirstOrDefault(e => e.Data.Id == id);
-                if (liveEntry != null)
+                if (liveEntry != null && liveEntry.Data.ModelPath == item.ModelPath)
                 {
-                    var meshInst = AgentMeshPart(liveEntry, partPath);
+                    var meshInst = AgentMeshPart(liveEntry, partPath); partPath = liveEntry.Node.GetPathTo(meshInst).ToString();
                     if (surfIdx.HasValue && surfIdx.Value >= meshInst.Mesh.GetSurfaceCount())
                         throw new ArgumentException($"surfaceIndex {surfIdx.Value} is out of range for part '{partPath}' ({meshInst.Mesh.GetSurfaceCount()} surfaces).");
                 }
@@ -209,17 +282,22 @@ public partial class GoPrevisApp
                 bool clear = op["clear"]?.GetValue<bool>() ?? false;
                 if (clear)
                 {
-                    item.Appearance.PartOverrides.RemoveAll(o => o.PartPath == partPath && o.SurfaceIndex == surfIdx);
+                    item.Appearance.PartOverrides.RemoveAll(o => SamePart(item, o.PartPath, partPath) && o.SurfaceIndex == surfIdx);
                     return;
                 }
-                var ov = item.Appearance.PartOverrides.FirstOrDefault(o => o.PartPath == partPath && o.SurfaceIndex == surfIdx);
+                var ov = item.Appearance.PartOverrides.FirstOrDefault(o => SamePart(item, o.PartPath, partPath) && o.SurfaceIndex == surfIdx);
                 if (ov == null)
                 {
                     ov = new PartOverrideData { PartPath = partPath, SurfaceIndex = surfIdx };
                     item.Appearance.PartOverrides.Add(ov);
                 }
                 if (op["image"]?.GetValue<string>() is { Length: > 0 } relImg)
-                    ov.AlbedoTexturePath = FindMcpImage(relImg);
+                {
+                    string image = FindMcpImage(relImg);
+                    using var decoded = Image.LoadFromFile(image);
+                    if (decoded == null || decoded.IsEmpty()) throw new InvalidOperationException("Could not decode part override image: " + relImg);
+                    ov.AlbedoTexturePath = image;
+                }
                 if (op["color"] != null)
                 {
                     var col = op["color"]!.Deserialize<float[]>() ?? Array.Empty<float>();
@@ -268,7 +346,7 @@ public partial class GoPrevisApp
                 string file=FindMcpModel(McpText(op,"file"));
                 var pos=VectorArg("position");var rotation=VectorArg("rotation");var scale=VectorArg("scale");
                 AiVector(pos,"Position");AiVector(rotation,"Rotation");AiVector(scale,"Scale",scale:true);
-                doc.Objects.Add(new ObjectData {Id=id,Name=label,Kind="imported",ModelPath=file,ModelAnimation="",
+                doc.Objects.Add(new ObjectData {Id=id,Name=label,Kind="imported",ModelPath=StoreModel(file),ModelSource=ModelSourceOf(file),ModelAnimation="",
                     Position=pos.Length==0?new float[3]:pos,Rotation=rotation.Length==0?new float[3]:rotation,
                     Scale=scale.Length==0?new[]{1f,1f,1f}:scale});
                 return;
