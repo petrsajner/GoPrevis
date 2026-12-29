@@ -94,6 +94,22 @@ public static class ShotVideoEncoder
         finally{if(File.Exists(temporary))File.Delete(temporary);}
     }
 
+    /// <summary>Joins videos exported with the same settings into one, without encoding them again.</summary>
+    public static async Task JoinAsync(IReadOnlyList<string> parts,string output,int frames,CancellationToken cancellation=default)
+    {
+        output=Path.GetFullPath(output);string id=Guid.NewGuid().ToString("N"),list=output+"."+id+".txt",temporary=Path.Combine(Path.GetDirectoryName(output)!,Path.GetFileNameWithoutExtension(output)+".partial-"+id+".mp4");
+        try
+        {
+            await File.WriteAllLinesAsync(list,parts.Select(part=>"file '"+Path.GetFullPath(part).Replace('\\','/').Replace("'","'\\''")+"'"),new UTF8Encoding(false),cancellation);
+            var result=await RunProcessAsync(FindBinary("ffmpeg"),new[]{"-hide_banner","-loglevel","error","-nostdin","-n","-f","concat","-safe","0","-i",list,"-c","copy","-movflags","+faststart",temporary},null,cancellation);
+            if(result.ExitCode!=0)throw new IOException("The shots could not be joined into one video (FFmpeg exit "+result.ExitCode+"). "+result.Error.Trim());
+            var probe=await ProbeAsync(temporary,cancellation);
+            if(probe.FrameCount!=frames)throw new InvalidDataException($"The joined video has {probe.FrameCount} of {frames} frames.");
+            File.Move(temporary,output,false);
+        }
+        finally{File.Delete(list);if(File.Exists(temporary))File.Delete(temporary);}
+    }
+
     /// <summary>The H.264 settings every exported video shares.</summary>
     internal static readonly string[] OutputArguments={"-vf","scale=in_range=full:out_range=tv:out_color_matrix=bt709","-c:v","libx264","-preset","fast","-crf","18","-pix_fmt","yuv420p","-color_range","tv","-color_primaries","bt709","-color_trc","bt709","-colorspace","bt709","-movflags","+faststart"};
 

@@ -21,6 +21,8 @@ public sealed class ProjectData
     public PropertyAnimationData PropertyAnimation { get; set; } = new();
     public ProjectSetupData Setup { get; set; } = new();
     public WorkAreaData WorkArea { get; set; } = new();
+    /// <summary>The shots in the order of the cut.</summary>
+    public List<ShotData> Shots { get; set; } = new();
     public ProjectProvenanceData? Provenance { get; set; }
 }
 

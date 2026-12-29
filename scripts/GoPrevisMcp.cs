@@ -252,6 +252,7 @@ public partial class GoPrevisApp
         string revision=McpDocumentRevision();
         return McpResult(new {project=ProjectDisplayName,projectPath=_projectPath,editorPid=System.Environment.ProcessId,version=AppVersion,mcpUrl=_mcpHttp?.EndpointUrl,revision,unsaved=_projectDirty,selectedId=McpSelection,
             activeCameraId=ActiveCameraId,time=_time,duration=_duration,fps=_fps,width=ProjectResolution.X,height=ProjectResolution.Y,totalObjects=matched.Length,offset,
+            shots=PlacedShots().Select(s=>new{id=s.Shot.Id,name=s.Shot.Name,cameraId=s.Shot.CameraId,start=s.Shot.Start,end=s.Shot.End,cutStart=s.CutStart,notes=s.Shot.Notes}),
             coordinates="Y up; metres; Euler degrees; camera looks down local -Z",objects,
             cameras=_cameras.Select(c=>new{id=c.Id,name=c.Name,position=Array3(c.Rig.GlobalPosition),rotation=Array3(c.Rig.GlobalRotationDegrees),forward=Array3(-c.Rig.ShotCamera.GlobalBasis.Z.Normalized()),lens=c.Rig.FocalLengthMm})});
     }

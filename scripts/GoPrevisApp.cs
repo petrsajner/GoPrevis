@@ -64,7 +64,7 @@ public partial class GoPrevisApp : Control
     bool IsBusy => _exportBusy || _aiBusy || _mcpPreviewBusy;
     void SetPlaying(bool playing)
     {
-        _playing = playing;
+        _playing = playing; if (!playing) EndCutPlayback();
         if (_play != null) _play.Text = _playing ? "Ⅱ" : "▶";
         if (_playing && _workArea.Enabled && (_time < _workArea.Start - 1e-6 || _time >= _workArea.End - 1e-6))
             SetTime(_workArea.Start);
@@ -471,8 +471,10 @@ public partial class GoPrevisApp : Control
     {
         if(CommitPendingPropertyEdits())SetTime(_time);UpdateCompactChrome();RefreshHistoryControls();
         UpdateMcpAccess(delta);
-        _mcpHost?.Pump();
-        if (_playing)
+        if (_playingCut && !_playing) EndCutPlayback();
+        if (!_shotPicturesRunning) _mcpHost?.Pump();
+        if (_playingCut) AdvanceCut(delta);
+        else if (_playing)
         {
             double next = _time + delta;
             if (_workArea.Enabled)
@@ -496,7 +498,7 @@ public partial class GoPrevisApp : Control
             if (direction.LengthSquared() > 0) { Vector3 move = direction.Normalized() * (float)delta * (Input.IsPhysicalKeyPressed(Key.Shift) ? 10 : 3); _editorCamera.Position += move; _orbitTarget += move; if (_pilot) {_shot.GlobalTransform = _editorCamera.GlobalTransform;StorePilotedCameraPose();} }
         }
         if(_saveWhenIdle&&!IsBusy){_saveWhenIdle=false;SaveProject();}
-        UpdatePreview();PollProjectDirtyState(delta);PollAutoSave(delta);
+        UpdatePreview();PollProjectDirtyState(delta);if(!_shotPicturesRunning)PollAutoSave(delta);PollShotPictures(delta);
     }
     void SetTime(double seconds)
     {
@@ -517,6 +519,7 @@ public partial class GoPrevisApp : Control
         UpdateObjectParents();UpdateObjectLinks();foreach(var camera in _cameras)EvaluateCamera(camera,_time); if(_pilot)_editorCamera.GlobalTransform = _shot.GlobalTransform;
         if(_renderingFrames)return;
         bool previous = _refreshing; _refreshing = true; _scrub.Value = _time; _lens.Value = _shot.FocalLengthMm; _refreshing = previous;
+        if(_shotStrip?.IsVisibleInTree()==true)_shotStrip.QueueRedraw();
         int frame = (int)Math.Floor(_time * _fps + .00001);
         int totalFrames = Math.Max(1, (int)Math.Round(_duration * _fps));
         _timeLabel.Text=$"{frame / _fps / 60:00}:{frame / _fps % 60:00}:{frame % _fps:00}";
@@ -692,6 +695,7 @@ public partial class GoPrevisApp : Control
     }
     public override void _Input(InputEvent input)
     {
+        if(_shotPicturesRunning&&input is InputEventMouseButton{Pressed:true} or InputEventKey{Pressed:true})StopShotPictures();
         if(input is InputEventKey{Pressed:true,Echo:false,Keycode:Key.Escape}&&PathWaypointDragging)
         {CancelPathWaypointDrag();GetViewport().SetInputAsHandled();return;}
         if(input is InputEventKey{Pressed:true,Echo:false,Keycode:Key.Escape}&&HasActiveTransformDrag)
@@ -738,7 +742,7 @@ public partial class GoPrevisApp : Control
     void Status(string text) { if (_status != null) _status.Text = text; }
     void Error(string message) { Status(message); _message.Title = "GoPrevis — action could not be completed"; _message.DialogText = message; _message.PopupCentered(new Vector2I(640, 230)); GD.PushWarning(message); }
     void NewScene()=>RequestProjectTransition(NewSceneCore,"creating a new scene");
-    void NewSceneCore() { CancelViewportMarquee();if(_drawingPath)CancelDrawingPath();if(_outlinerSearch!=null)_outlinerSearch.Text="";PushUndo();_sceneAnimation=new(); ClearObjects(); ClearCameras();CreateCamera("Camera A",null,true);_shot.ClearKeys();_lighting.DirectionalEnabled=false;ApplySceneSettings(new());ApplyProjectSetup(new());ApplyWorkArea(new WorkAreaData{Enabled=false,Start=0,End=_duration}); _projectPath = ""; SetTime(0);MarkProjectClean(); Status("New neutral scene. Add an actor or prop from the library."); }
+    void NewSceneCore() { CancelViewportMarquee();if(_drawingPath)CancelDrawingPath();if(_outlinerSearch!=null)_outlinerSearch.Text="";PushUndo();_sceneAnimation=new(); ClearObjects(); ClearCameras();CreateCamera("Camera A",null,true);_shot.ClearKeys();_lighting.DirectionalEnabled=false;ApplySceneSettings(new());ApplyProjectSetup(new());ApplyWorkArea(new WorkAreaData{Enabled=false,Start=0,End=_duration});ApplyShots(null); _projectPath = ""; SetTime(0);MarkProjectClean(); Status("New neutral scene. Add an actor or prop from the library."); }
     bool _restoringEntries;
 
     void ClearObjects(HashSet<Entry>? retained = null)
@@ -793,7 +797,7 @@ public partial class GoPrevisApp : Control
     static float[] Array3(Vector3 v) => new[] { v.X, v.Y, v.Z };
     static Vector3 Vector(float[] v, Vector3 fallback = default) => v.Length == 3 && v.All(float.IsFinite) ? new Vector3(v[0], v[1], v[2]) : fallback;
     ObjectData SnapshotObject(Entry e) {var d=JsonSerializer.Deserialize<ObjectData>(JsonSerializer.Serialize(e.Data))!;if(e.ModelProblem==null)d.ModelAnimation=e.Animation;return d;}
-    ProjectData Snapshot() => new() { Fps = _fps, Duration = _duration, Objects = _entries.Select(SnapshotObject).ToList(), CameraKeys = _shot.Keys.Select(k => new CameraData { Time = k.TimeSeconds, Position = Array3(k.Position), Quaternion = new[] { k.Rotation.X, k.Rotation.Y, k.Rotation.Z, k.Rotation.W }, FocalLength = k.FocalLengthMm }).ToList(), ShotPosition = Array3(_shot.GlobalPosition), ShotRotation = Array3(_shot.GlobalRotationDegrees), FocalLength = _shot.FocalLengthMm,Cameras=_cameras.Select(SnapshotCamera).ToList(),ActiveCameraId=ActiveCameraId,DirectionalLightEnabled=StudioKeyBase,SceneSettings=SnapshotSceneSettings(),Setup=SnapshotProjectSetup(),WorkArea=SnapshotWorkArea(),PropertyAnimation=CloneAnimationState(_sceneAnimation),Provenance=_projectProvenance==null?null:JsonSerializer.Deserialize<ProjectProvenanceData>(JsonSerializer.Serialize(_projectProvenance)) };
+    ProjectData Snapshot() => new() { Fps = _fps, Duration = _duration, Objects = _entries.Select(SnapshotObject).ToList(), CameraKeys = _shot.Keys.Select(k => new CameraData { Time = k.TimeSeconds, Position = Array3(k.Position), Quaternion = new[] { k.Rotation.X, k.Rotation.Y, k.Rotation.Z, k.Rotation.W }, FocalLength = k.FocalLengthMm }).ToList(), ShotPosition = Array3(_shot.GlobalPosition), ShotRotation = Array3(_shot.GlobalRotationDegrees), FocalLength = _shot.FocalLengthMm,Cameras=_cameras.Select(SnapshotCamera).ToList(),ActiveCameraId=ActiveCameraId,DirectionalLightEnabled=StudioKeyBase,SceneSettings=SnapshotSceneSettings(),Setup=SnapshotProjectSetup(),WorkArea=SnapshotWorkArea(),Shots=_shots.Select(s=>s.Copy()).ToList(),PropertyAnimation=CloneAnimationState(_sceneAnimation),Provenance=_projectProvenance==null?null:JsonSerializer.Deserialize<ProjectProvenanceData>(JsonSerializer.Serialize(_projectProvenance)) };
     // standIn keeps an object whose files cannot be loaded; a fresh import reports the error instead.
     Entry RestoreObject(ObjectData data, string baseDirectory, Entry? retained = null, bool standIn = false)
     {
@@ -841,7 +845,7 @@ public partial class GoPrevisApp : Control
             _sceneAnimation=data.PropertyAnimation??new();_projectProvenance=data.Provenance==null?null:JsonSerializer.Deserialize<ProjectProvenanceData>(JsonSerializer.Serialize(data.Provenance));_studioKeyBase=data.DirectionalLightEnabled;_lighting.DirectionalEnabled=data.DirectionalLightEnabled;ApplySceneSettings(data.SceneSettings??new());
             var setup=JsonSerializer.Deserialize<ProjectSetupData>(JsonSerializer.Serialize(data.Setup??new()))!;
             RestoreCameraReferences(data,baseDirectory);
-            ApplyProjectSetup(setup);ApplyWorkArea(data.WorkArea);
+            ApplyProjectSetup(setup);ApplyWorkArea(data.WorkArea);ApplyShots(data.Shots);
         }
         finally
         {

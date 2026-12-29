@@ -63,13 +63,22 @@ public partial class GoPrevisApp
         var dialog=new AcceptDialog{Title="Shot exported",DialogText="Export complete.\n\n"+result.Directory+(apps.Count>0?"\n\nSend it to "+string.Join(" or ",apps.ConvertAll(a=>a.Product))+" to use its passes there.":""),Exclusive=true};
         AddChild(dialog);_shotExportedDialog=dialog;
         _shotExportedButtons.Clear();
+        dialog.AddButton("Open folder",true,"folder");
         for(int i=0;i<apps.Count;i++)_shotExportedButtons.Add(dialog.AddButton("→ "+apps[i].Product,true,"vividia"+i));
         dialog.CustomAction+=action=>
         {
-            string name=action.ToString();
+            string name=action.ToString();if(name=="folder"){OS.ShellOpen(result.Directory);return;}
             if(!name.StartsWith("vividia",StringComparison.Ordinal)||!int.TryParse(name["vividia".Length..],out int index)||index<0||index>=apps.Count)return;
             dialog.Hide();SendShotToVividia(apps[index],result.Directory);
         };
+        dialog.PopupCentered(new Vector2I(660,230));
+    }
+
+    void ShowCutExported(CutExportResult result)
+    {
+        var dialog=new AcceptDialog{Title="Shots exported",DialogText=$"{result.Shots.Count} shots exported"+(result.Cuts.Count>0?" and joined into cut.mp4":"")+".\nThe edit list cut.edl opens in DaVinci Resolve, Premiere Pro and Avid.\n\n"+result.Directory,Exclusive=true};
+        AddChild(dialog);dialog.AddButton("Open folder",true,"folder");
+        dialog.CustomAction+=_=>OS.ShellOpen(result.Directory);dialog.VisibilityChanged+=()=>{if(!dialog.Visible)dialog.QueueFree();};
         dialog.PopupCentered(new Vector2I(660,230));
     }
 }

@@ -130,6 +130,21 @@ public partial class GoPrevisApp
                     op.ContainsKey("width") && (plan.Width<=0 || plan.Height<=0))
                     throw new ArgumentException("Explicit shot dimensions, FPS and duration must be positive.");
                 break;
+            case "set_shots":
+                if(id!="scene")throw new ArgumentException("Use id='scene' for the shot list.");
+                var shots=new List<ShotData>();
+                foreach(var node in op["shots"]!.AsArray())
+                {
+                    var row=(JsonObject)node!;string cameraId=McpText(row,"cameraId");
+                    if(doc.Cameras.All(c=>c.Id!=cameraId))throw new ArgumentException("Unknown camera in the shot list: "+cameraId);
+                    double start=McpNumber(row,"start"),end=McpNumber(row,"end");
+                    if(end<=start)throw new ArgumentException("A shot must end after it starts.");
+                    var shot=new ShotData{Name=row["name"]?.GetValue<string>()??ShotSequence.NextName(shots),CameraId=cameraId,Start=start,End=end,Notes=row["notes"]?.GetValue<string>()??""};
+                    if(row["id"]?.GetValue<string>() is {Length:>0} known)shot.Id=known;
+                    shots.Add(shot);
+                }
+                doc.Shots=shots;
+                return;
             case "remove_item":
                 if(camera!=null && doc.Cameras.Count==1)throw new ArgumentException("The shot needs a camera. Add a replacement before removing this one.");
                 plan.RemoveIds.Add(id);

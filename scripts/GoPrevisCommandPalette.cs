@@ -151,6 +151,14 @@ public partial class GoPrevisApp
             new("Tool", "Duplicate selected", "Ctrl+D", DuplicateSelected),
             new("Tool", "Delete selected", "Del", DeleteSelected),
 
+            // Shots
+            new("Shots", "Add shot", "Active camera · In/Out range or the rest of the scene", AddShot),
+            new("Shots", "Cut the shot at the playhead", "The second part uses the active camera", SplitShotAtPlayhead),
+            new("Shots", "Play the cut", "All shots, each through its camera", TogglePlayCut),
+            new("Shots", "Export all shots and the cut…", "Video per shot, edited film, EDL", OpenAllShotsExport),
+            new("Shots", "Export storyboard PDF…", "A4 pages with notes", ChooseStoryboardFile),
+            new("Shots", "Export edit list (EDL)…", "DaVinci Resolve, Premiere, Avid", ChooseEdlFile),
+
             // Scene & Outliner
             new("Scene", "Open Scene Outliner", "Full-height hierarchy & locks", () => ShowCategory("Outliner")),
             new("Scene", "Select all visible objects", "Ctrl+A", () => { var all = _entries.Where(e => IsEffectivelyVisible(e) && !IsEffectivelyLocked(e)).ToList(); SelectEntries(all); }),

@@ -26,8 +26,10 @@ public partial class GoPrevisApp
     ProgressBar _shotExportProgress=null!;
     ColorRect? _shotExportCurtain;
 
-    void OpenShotExport()=>RunSafeAsync(OpenShotExportAsync,"Export shot");
-    async Task OpenShotExportAsync()
+    /// <summary>Range entries after the full scene and the work area: the whole cut, then one entry for each shot.</summary>
+    const int AllShotsChoice=50,FirstShotChoice=100;
+    void OpenShotExport()=>RunSafeAsync(()=>OpenShotExportAsync(),"Export shot");
+    async Task OpenShotExportAsync(int? range=null)
     {
         if(OperationRunning())return;
         if(_shotExportDialog==null)BuildShotExportDialog();
@@ -44,7 +46,11 @@ public partial class GoPrevisApp
         _shotExportRange.SetItemText(0,"Full shot · 0–"+_duration.ToString("0.##")+" s");
         _shotExportRange.SetItemText(1,_workArea.Enabled?"Work area · "+_workArea.Start.ToString("0.##")+"–"+_workArea.End.ToString("0.##")+" s":"Work area (not active)");
         _shotExportRange.SetItemDisabled(1,!_workArea.Enabled);
-        _shotExportRange.Select(_workArea.Enabled?1:0);
+        while(_shotExportRange.ItemCount>2)_shotExportRange.RemoveItem(2);
+        var shots=PlacedShots();
+        if(shots.Count>0)_shotExportRange.AddItem($"All shots and the cut · {shots.Count} · {ShotSequence.Length(shots):0.##} s",AllShotsChoice);
+        foreach(var item in shots)_shotExportRange.AddItem($"{item.Shot.Name} · {ShotCamera(item.Shot).Name} · {item.Start:0.##}–{item.End:0.##} s",FirstShotChoice+item.Index);
+        _shotExportRange.Select(range is int id?Math.Max(0,_shotExportRange.GetItemIndex(id)):_workArea.Enabled?1:0);
         UpdateShotExportSummary();_shotExportDialog!.Size=new Vector2I(560,680);
         // Let wrapped labels measure at the actual dialog width before showing
         // the window, otherwise their zero-width initial height can fill a screen.
@@ -137,15 +143,19 @@ public partial class GoPrevisApp
     (double Start,double End) SelectedShotExportRange()
     {
         if(_shotExportRange!=null&&_shotExportRange.Selected==1&&_workArea.Enabled)return(_workArea.Start,_workArea.End);
+        if(SelectedExportShot() is {} item)return(item.Start,item.End);
         return(0,_duration);
     }
+    bool SelectedAllShots()=>_shotExportRange!=null&&_shotExportRange.GetSelectedId()==AllShotsChoice;
+    PlacedShot? SelectedExportShot(){int index=(_shotExportRange?.GetSelectedId()??0)-FirstShotChoice;var shots=PlacedShots();return index>=0&&index<shots.Count?shots[index]:null;}
     string SelectedShotExportCameraId()
     {
+        if(SelectedExportShot() is {} item)return ShotCamera(item.Shot).Id;
         if(_shotExportCamera==null||_shotExportCamera.ItemCount==0)return ActiveCameraId;
         int id=_shotExportCamera.GetSelectedId();
         return id>=0&&id<_cameras.Count?_cameras[id].Id:ActiveCameraId;
     }
-    bool SelectedShotExportAllCameras()=>_shotExportCamera!=null&&_shotExportCamera.ItemCount>0&&_shotExportCamera.GetSelectedId()==-1;
+    bool SelectedShotExportAllCameras()=>_shotExportCamera!=null&&_shotExportCamera.ItemCount>0&&_shotExportCamera.GetSelectedId()==-1&&_shotExportRange.GetSelectedId()<AllShotsChoice;
     internal (float Near,float Far) ComputeAutoFitDepthRange(string? cameraId=null,double startSeconds=0,double? endSeconds=null)
     {
         double end=endSeconds??_duration;
@@ -195,6 +205,15 @@ public partial class GoPrevisApp
         if(_shotExportDialog==null)return;
         int fps=_shotExportFps.GetSelectedId();
         var (start,end)=SelectedShotExportRange();
+        // A shot has its own camera.
+        _shotExportCamera.Disabled=_shotExportRange.GetSelectedId()>=AllShotsChoice;
+        if(SelectedExportShot() is {} chosen)_shotExportCamera.Select(_cameras.IndexOf(ShotCamera(chosen.Shot)));
+        if(SelectedAllShots())
+        {
+            var shots=PlacedShots();
+            _shotExportSummary.Text=$"{shots.Count} shots · {ShotSequence.Length(shots):0.##} s · {shots.Sum(s=>ShotSequence.Frames(s.Start,s.End,fps))} frames. Each shot gets its own folder and video; the cut and an edit list (EDL) come with them.";
+            return;
+        }
         double span=Math.Max(0.001,end-start);
         int frames=(int)Math.Ceiling(span*fps-1e-8);
         string camLabel=SelectedShotExportAllCameras()?$"All {_cameras.Count} cameras":_cameras.FirstOrDefault(c=>c.Id==SelectedShotExportCameraId())?.Name??ActiveCameraName;
@@ -230,7 +249,14 @@ public partial class GoPrevisApp
         try
         {
             settings.Validate(_duration);_exportCancellation=new();_shotExportCurtain!.Show();_shotExportCurtain.GrabFocus();_shotExportProgressDialog!.GetOkButton().Disabled=false;_shotExportProgress.Value=0;_shotExportProgressDialog.PopupCentered(new Vector2I(490,150));
-            if(allCameras)
+            if(SelectedAllShots())
+            {
+                var cut=await ExportAllShotsAsync(settings,_exportCancellation.Token);
+                _shotExportProgressDialog.Hide();
+                Status($"Exported {cut.Shots.Count} shots and the cut to {cut.Directory}");
+                ShowCutExported(cut);
+            }
+            else if(allCameras)
             {
                 var results=await ExportAllCamerasAsync(settings,_exportCancellation.Token);
                 _shotExportProgressDialog.Hide();
@@ -272,7 +298,8 @@ public partial class GoPrevisApp
     void CancelShotExport(){_exportCancellation?.Cancel();if(_shotExportProgressDialog!=null){_shotExportProgressText.Text="Cancelling…";_shotExportProgressDialog.GetOkButton().Disabled=true;}}
     void ReportShotExport(double progress,string text)
     {
-        if(_shotExportProgressDialog==null)return;_shotExportProgress.Value=Math.Clamp(progress,0,1)*100;_shotExportProgressText.Text=text;
+        if(_shotExportProgressDialog==null)return;if(_exportPart is {} part){progress=part.From+Math.Clamp(progress,0,1)*part.Length;text=part.Label+text;}
+        _shotExportProgress.Value=Math.Clamp(progress,0,1)*100;_shotExportProgressText.Text=text;
     }
     async Task<Image> CaptureShotImage(SubViewport view,CancellationToken cancellation)
     {
@@ -330,7 +357,7 @@ public partial class GoPrevisApp
         _exportBusy=true;SetPlaying(false);RefreshHistoryControls();
         try
         {
-            WriteManifest();stillBounds=ShotStillBounds();var frameSize=new Vector2(settings.Width,settings.Height);
+            await FinishShotPicturesAsync();WriteManifest();stillBounds=ShotStillBounds();var frameSize=new Vector2(settings.Width,settings.Height);
             renderer=new FrameRenderer(this,new FrameRenderPlan{Directory=directory,Width=settings.Width,Height=settings.Height,Fps=settings.Fps,Passes=passes,Png=settings.ExportPngSequence,Mp4=settings.ExportMp4,Depth16=settings.Depth16Bit,DepthNear=settings.DepthNear,DepthFar=settings.DepthFar,NativeRigs=settings.IncludeNativeRigs,PoseTolerance=settings.PoseOcclusionTolerance,MaskObjects=segObjects});
             for(int frame=0;frame<settings.FrameCount;frame++)
             {

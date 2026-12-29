@@ -215,7 +215,8 @@ public partial class GoPrevisApp
         _scrub=new HSlider{MinValue=0,MaxValue=_duration,Step=1.0/_fps,SizeFlagsHorizontal=SizeFlags.ExpandFill};_scrub.ValueChanged+=v=>{if(!_refreshing)SetTime(v);};
         _durationField=Spin(1,MaxSceneDuration,.1,_duration);_durationField.CustomMinimumSize=new Vector2(52,0);_durationField.SizeFlagsHorizontal=SizeFlags.ShrinkEnd;_durationField.TooltipText="Scene duration in seconds";_durationField.ValueChanged+=v=>{if(_refreshing||IsBusy)return;PushUndo();_duration=v;_scrub.MaxValue=v;_animationTimeRange.SetDocument(_duration,_fps);SetTime(Math.Min(_time,v));};
         _fpsChoice=new OptionButton();foreach(int f in ProjectFrameRates)_fpsChoice.AddItem(f.ToString(),f);_fpsChoice.Select(Array.IndexOf(ProjectFrameRates,_fps));_fpsChoice.TooltipText="Scene frame rate · more options in Project setup";_fpsChoice.ItemSelected+=i=>{if(!_refreshing)ChangeProjectFps(_fpsChoice.GetItemId((int)i));};
-        var transport=Row(toStart,prevFrame,_play,nextFrame,prevKey,nextKey,_autoKeyButton,_timeDisplayButton,_timeLabel,_scrub,Text("Len",10,true),_durationField,Text("fps",10,true),_fpsChoice);transport.AddThemeConstantOverride("separation",3);timelinePane.AddChild(CompactPanel(transport,5,2));
+        var transport=Row(toStart,prevFrame,_play,nextFrame,prevKey,nextKey,_autoKeyButton,_timeDisplayButton,_timeLabel,_scrub,Text("Len",10,true),_durationField,Text("fps",10,true),_fpsChoice,_shotsToggle=TransportBtn("Shots","Show or hide the shot strip: arrange the shots of the film, play the cut and export it",ToggleShotStrip,true));transport.AddThemeConstantOverride("separation",3);timelinePane.AddChild(CompactPanel(transport,5,2));
+        timelinePane.AddChild(BuildShotStrip());
         _timeline=new TimelineView{App=this,CustomMinimumSize=new Vector2(0,150),SizeFlagsHorizontal=SizeFlags.ExpandFill};
         var timelineScroll=new ScrollContainer{SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled};timelineScroll.AddChild(_timeline);var tracksPanel=CompactPanel(timelineScroll,2,2);tracksPanel.SizeFlagsVertical=SizeFlags.ExpandFill;timelinePane.AddChild(tracksPanel);
         InstallAnimationWorkspace(timelinePane,tracksPanel);BuildAnimatedPropertyInspector();
@@ -260,6 +261,7 @@ public partial class GoPrevisApp
             _layoutLibraryDock.Visible=true;
             _layoutTimelinePane.CustomMinimumSize=new Vector2(0,Math.Clamp(height*.30f,250,430));
         }
+        if(_shotStripPanel?.Visible==true)_layoutTimelinePane.CustomMinimumSize+=new Vector2(0,74);
         FitCompactPreview();UpdateViewportToolbarCompact(width);UpdateCompactChrome();FitLibraryDock();
     }
     /// <summary>Sizes the Library dock. Expanded, it takes the width the 3D view and the inspector can spare, so the row never grows wider than the window.</summary>

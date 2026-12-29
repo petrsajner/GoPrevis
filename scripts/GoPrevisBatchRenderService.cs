@@ -560,6 +560,7 @@ public partial class GoPrevisApp
         try
         {
             SetPlaying(false);
+            await FinishShotPicturesAsync();
             RefreshHistoryControls();
             Directory.CreateDirectory(state.OutputDirectory);
 

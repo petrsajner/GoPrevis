@@ -170,6 +170,19 @@ public partial class GoPrevisApp
             return files;
         }
 
+        /// <summary>Renders only the clean picture and returns its RGB pixels.</summary>
+        public async Task<byte[]> PictureAsync(double time, CameraEntry shot, CancellationToken cancellation)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            _app.SetTime(time);
+            Setup = CameraProjectionMath.ResolveCameraSetup(shot.Rig.ShotCamera, shot.Rig.FocalLengthMm, _plan.Width, _plan.Height, _app.ProjectAspect, _plan.AspectFit);
+            if (_surface == null) (_surface, _surfaceCamera, _surfacePasses) = OpenView(true);
+            CameraProjectionMath.ApplyToCaptureCamera(_surfaceCamera!, Setup);
+            _surface.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+            await _app.ToSignal(_app.GetTree(), SceneTree.SignalName.ProcessFrame); await _app.DrawnFrame();
+            return CameraProjectionMath.ApplyLetterboxIfNeeded(Pixels(_surface), Setup);
+        }
+
         /// <summary>Waits for the queued files, so everything reported so far is on the disk.</summary>
         public Task FlushAsync() => _files.FlushAsync();
 

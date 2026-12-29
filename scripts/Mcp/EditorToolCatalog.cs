@@ -49,6 +49,7 @@ internal static class EditorToolCatalog
             Edit("override_part_material","part",("part",Text("Part path returned by inspect_object.")),("surfaceIndex",Type("integer")),("image",Text("Project-relative path to an image inside the saved project folder, bundled into .assets on Save/Save As.")),("color",Items(Number())),("unshaded",Type("boolean")),("doubleSided",Type("boolean")),("alphaMode",Text("opaque, alpha, or scissor")),("roughness",Number()),("metallic",Number()),("uvScale",Vector(2)),("uvOffset",Vector(2)),("clear",Type("boolean"))),
             Edit("remove_item",""),
             Edit("set_shot","",("duration",Number()),("fps",Type("integer")),("width",Type("integer")),("height",Type("integer"))),
+            Edit("set_shots","shots",("shots",Items(Fields("cameraId start end",("id",Text("Keep the id of an existing shot. Omit it for a new one.")),("name",Text()),("cameraId",Text()),("start",Number()),("end",Number()),("notes",Text("Storyboard notes: action, dialogue.")))))),
             Edit("add_camera","",("name",Text()),("position",XYZ()),("rotation",XYZ()),("focalLength",Number())),
             Edit("set_path","points",("points",Points()),("orientToPath",Type("boolean")),("timing",Text())),
             Edit("add_motion","motionId start duration",("motionId",Text()),("start",Number()),("duration",Number()),("speed",Number()),("sourceIn",Number()),("blendIn",Number()),("loop",Type("boolean")),("inPlace",Type("boolean"))),
