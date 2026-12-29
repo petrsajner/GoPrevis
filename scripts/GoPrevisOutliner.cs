@@ -345,7 +345,7 @@ public partial class GoPrevisApp
             var item = _outliner.CreateItem(parentItem);
             string label = entry.Data.Name;
             if (!string.IsNullOrEmpty(entry.Data.Parent?.BoneName)) label += $"  [{entry.Data.Parent.BoneName}]";
-            bool effVisible = IsEffectivelyVisible(entry);
+            bool effVisible = entry.Shown, ownVisible = OwnVisible(entry);
             bool effLocked = IsEffectivelyLocked(entry);
             bool isSoloTarget = IsSoloActive && _isolatedIds.Contains(entry.Data.Id);
             if (isSoloTarget) label += "  [SOLO]";
@@ -358,12 +358,10 @@ public partial class GoPrevisApp
             else if (isSoloTarget) item.SetCustomColor(0, new Color("ffdf7a"));
             else if (effLocked) item.SetCustomColor(0, new Color("b0a7ac"));
 
-            Texture2D eyeIcon = !entry.Data.Visible ? UiIcon("eye_off", new Color("e0965c"))
+            Texture2D eyeIcon = !ownVisible ? UiIcon("eye_off", new Color("e0965c"))
                 : !effVisible ? UiIcon("eye_off", new Color("6e6d7a"))
                 : UiIcon("eye_on", new Color("8c8b99"));
-            string eyeTip = !entry.Data.Visible ? "Show object (H)"
-                : !effVisible ? "Hidden by parent or Solo mode"
-                : "Hide object (H)";
+            string eyeTip = effVisible && ownVisible ? "Hide object (H)" : (ownVisible ? "" : "Show object (H)\n") + VisibilitySource(entry);
             Texture2D lockIcon = entry.Data.Locked ? UiIcon("lock_closed", new Color("ef817d"))
                 : effLocked ? UiIcon("lock_closed", new Color("8a6a6c"))
                 : UiIcon("lock_open", new Color("555463"));
@@ -433,7 +431,7 @@ public partial class GoPrevisApp
             if (parent != null)
                 parts.Add("Attached to " + parent.Data.Name + (string.IsNullOrEmpty(entry.Data.Parent.BoneName) ? "" : $" ({entry.Data.Parent.BoneName})"));
         }
-        if (!entry.Data.Visible) parts.Add("Hidden");
+        if (!entry.Shown || _stateChanges.Count > 0) parts.Add(VisibilitySource(entry));
         if (entry.Data.Locked) parts.Add("Locked");
         parts.Add("Drag onto another item to parent · Double-click to frame · Right-click for menu");
         return string.Join("\n", parts);
@@ -623,7 +621,7 @@ public partial class GoPrevisApp
         _outlinerContextMenu.AddSeparator();
         if (entry != null)
         {
-            _outlinerContextMenu.AddItem((entry.Data.Visible ? "Hide" : "Show") + groupSuffix + " (H)", 4);
+            _outlinerContextMenu.AddItem((OwnVisible(entry) ? "Hide" : "Show") + groupSuffix + " (H)", 4);
             _outlinerContextMenu.AddItem(IsSoloActive && _isolatedIds.Contains(entry.Data.Id) ? "Exit Solo / Isolate (Shift+H)" : "Solo / Isolate" + groupSuffix + " (Shift+H)", 11);
             _outlinerContextMenu.AddItem((entry.Data.Locked ? "Unlock" : "Lock") + groupSuffix, 5);
             _outlinerContextMenu.AddItem("Place on ground", 6);
@@ -631,6 +629,7 @@ public partial class GoPrevisApp
             if ((multi && SelectedEntries().Any(e => e.Data.Parent != null && !string.IsNullOrEmpty(e.Data.Parent.TargetId)))
                 || (entry.Data.Parent != null && !string.IsNullOrEmpty(entry.Data.Parent.TargetId)))
                 _outlinerContextMenu.AddItem("Detach to World" + groupSuffix, 7);
+            if (_selected == entry) AddStateMenuItems(_outlinerContextMenu);
         }
         else if (cam != null)
         {
@@ -645,7 +644,7 @@ public partial class GoPrevisApp
 
     void HandleOutlinerContextMenuAction(long id)
     {
-        if(OperationRunning())return;
+        if(OperationRunning()||HandleStateMenu(id))return;
         switch (id)
         {
             case 1: FrameSelected(); break;
@@ -690,9 +689,9 @@ public partial class GoPrevisApp
         var targets = HasMultiObjectSelection && _multiSelectedIds.Contains(entry.Data.Id)
             ? SelectedEntries()
             : new List<Entry> { entry };
-        bool nextVisible = !entry.Data.Visible;
+        bool nextVisible = !OwnVisible(entry);
         PushUndo();
-        foreach (var t in targets) t.Data.Visible = nextVisible;
+        foreach (var t in targets) SetOwnVisible(t, nextVisible);
         ApplyEffectiveVisibilityToAllEntries();
         RefreshAllObjectLabels();
         RefreshObjects();

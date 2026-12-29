@@ -99,6 +99,7 @@ public partial class GoPrevisApp
         UpdateShotExportSummary();
         Status("Export preset applied: "+(preset switch{"QuickPreview"=>"Quick Preview (MP4)","AiControlPack"=>"AI Control Pack (Color + 16-bit Depth + Pose)",_=>"Full 5-Pass Pro"}));
     }
+    CheckButton _shotExportEmptySet=null!;
     void BuildShotExportDialog()
     {
         _shotExportDialog=new ConfirmationDialog{Title="Export shot",Exclusive=true,WrapControls=false};_shotExportDialog.GetOkButton().Text="Export";
@@ -128,6 +129,7 @@ public partial class GoPrevisApp
         _shotExportSegmentation=new CheckButton{Text="Mask",TooltipText="Per-object flat RGB instance segmentation mask + manifest legend"};
         _shotExportDepth16=new CheckButton{Text="16-bit depth PNG",TooltipText="Lossless 16-bit grayscale PNG depth (65,535 levels) to prevent banding"};
         box.AddChild(Row(_shotExportNormal,_shotExportSegmentation,_shotExportDepth16));
+        _shotExportEmptySet=new CheckButton{Text="Without characters (empty set)",TooltipText="Leaves out people, animals and what they hold. The camera and everything else are the same, so the picture fits exactly under the one with characters."};box.AddChild(_shotExportEmptySet);
         _shotExportPoseLayout=new OptionButton{FitToLongestItem=false};_shotExportPoseLayout.AddItem("Human body · COCO-18");_shotExportPoseLayout.AddItem("All scene rigs · humans + animals");box.AddChild(_shotExportPoseLayout);
         var poseNote=Text("Animal poses use their native skeleton topology. Human facial anchors are inferred from the head rig.",11,true);poseNote.AutowrapMode=TextServer.AutowrapMode.WordSmart;box.AddChild(poseNote);
         _shotExportDepthNear=Spin(0,StudioCameraRig.FarClipMeters-1,.01,.05,true);_shotExportDepthFar=Spin(.1,StudioCameraRig.FarClipMeters,.1,30,true);
@@ -155,7 +157,7 @@ public partial class GoPrevisApp
         return id>=0&&id<_cameras.Count?_cameras[id].Id:ActiveCameraId;
     }
     bool SelectedShotExportAllCameras()=>_shotExportCamera!=null&&_shotExportCamera.ItemCount>0&&_shotExportCamera.GetSelectedId()==-1&&_shotExportRange.GetSelectedId()<AllShotsChoice;
-    internal (float Near,float Far) ComputeAutoFitDepthRange(string? cameraId=null,double startSeconds=0,double? endSeconds=null)
+    internal (float Near,float Far) ComputeAutoFitDepthRange(string? cameraId=null,double startSeconds=0,double? endSeconds=null,string? stateId=null,IReadOnlySet<string>? hidden=null)
     {
         double end=endSeconds??_duration;
         string targetId=string.IsNullOrEmpty(cameraId)?ActiveCameraId:cameraId;
@@ -165,6 +167,7 @@ public partial class GoPrevisApp
         int samples=5;
         try
         {
+            _sceneView=new(stateId,camEntry.Id,hidden);
             for(int s=0;s<samples;s++)
             {
                 double t=samples==1?startSeconds:startSeconds+(end-startSeconds)*s/(samples-1);
@@ -184,7 +187,7 @@ public partial class GoPrevisApp
                 }
             }
         }
-        finally{SetTime(originalTime);}
+        finally{_sceneView=null;SetTime(originalTime);}
         if(!float.IsFinite(minZ)||maxZ<=minZ)return(0.05f,30f);
         float span=Math.Max(0.5f,maxZ-minZ);
         float near=Math.Clamp((float)Math.Round(Math.Max(0.05f,minZ-span*0.1f),2),0.05f,StudioCameraRig.FarClipMeters-1);
@@ -195,7 +198,7 @@ public partial class GoPrevisApp
     {
         if(OperationRunning())return;
         var range=SelectedShotExportRange();
-        var (near,far)=ComputeAutoFitDepthRange(SelectedShotExportCameraId(),range.Start,range.End);
+        var (near,far)=ComputeAutoFitDepthRange(SelectedShotExportCameraId(),range.Start,range.End,SelectedExportShot()?.Shot.StateId,_shotExportEmptySet.ButtonPressed?ActorIds().ToHashSet(StringComparer.Ordinal):null);
         _shotExportDepthNear.Value=near;_shotExportDepthFar.Value=far;
         Status($"Auto-fit depth range: {near:0.##}–{far:0.##} m.");
     }
@@ -216,7 +219,7 @@ public partial class GoPrevisApp
         double span=Math.Max(0.001,end-start);
         int frames=(int)Math.Ceiling(span*fps-1e-8);
         string camLabel=SelectedShotExportAllCameras()?$"All {_cameras.Count} cameras":_cameras.FirstOrDefault(c=>c.Id==SelectedShotExportCameraId())?.Name??ActiveCameraName;
-        _shotExportSummary.Text=$"{camLabel} · {start:0.##}–{end:0.##} s ({span:0.###} s) · {frames} frames"+ShotExportSoundNote();
+        _shotExportSummary.Text=$"{camLabel}{(_states.Count==0?"":" · "+StateName(SelectedExportShot()?.Shot.StateId??_workingStateId))} · {start:0.##}–{end:0.##} s ({span:0.###} s) · {frames} frames"+ShotExportSoundNote();
     }
     string ShotExportSoundNote()
     {
@@ -246,7 +249,7 @@ public partial class GoPrevisApp
         string name=SafeExportSlug(_shotExportName.Text,"Shot");
         var (start,end)=SelectedShotExportRange();
         bool allCameras=SelectedShotExportAllCameras();
-        var settings=new ShotExportSettings{OutputDirectory=Path.Combine(_shotExportFolder.Text,name+"-"+Guid.NewGuid().ToString("N")[..6]),Width=dimensions.X,Height=dimensions.Y,Fps=SelectedFps(_shotExportFps),StartSeconds=start,EndSeconds=end,ExportMp4=_shotExportFormat.Selected!=2,ExportPngSequence=_shotExportFormat.Selected!=1,IncludeColor=_shotExportColor.ButtonPressed,IncludeDepth=_shotExportDepth.ButtonPressed,IncludePose=_shotExportPose.ButtonPressed,IncludeNormal=_shotExportNormal.ButtonPressed,IncludeSegmentation=_shotExportSegmentation.ButtonPressed,Depth16Bit=_shotExportDepth16.ButtonPressed,IncludeNativeRigs=_shotExportPoseLayout.Selected==1,CameraId=allCameras?"":SelectedShotExportCameraId(),ExportAllCameras=allCameras,DepthNear=(float)_shotExportDepthNear.Value,DepthFar=(float)_shotExportDepthFar.Value};
+        var settings=new ShotExportSettings{OutputDirectory=Path.Combine(_shotExportFolder.Text,name+"-"+Guid.NewGuid().ToString("N")[..6]),Width=dimensions.X,Height=dimensions.Y,Fps=SelectedFps(_shotExportFps),StartSeconds=start,EndSeconds=end,ExportMp4=_shotExportFormat.Selected!=2,ExportPngSequence=_shotExportFormat.Selected!=1,IncludeColor=_shotExportColor.ButtonPressed,IncludeDepth=_shotExportDepth.ButtonPressed,IncludePose=_shotExportPose.ButtonPressed,IncludeNormal=_shotExportNormal.ButtonPressed,IncludeSegmentation=_shotExportSegmentation.ButtonPressed,Depth16Bit=_shotExportDepth16.ButtonPressed,IncludeNativeRigs=_shotExportPoseLayout.Selected==1,CameraId=allCameras?"":SelectedShotExportCameraId(),ExportAllCameras=allCameras,StateId=SelectedExportShot()?.Shot.StateId??_workingStateId,WithoutCharacters=_shotExportEmptySet.ButtonPressed,DepthNear=(float)_shotExportDepthNear.Value,DepthFar=(float)_shotExportDepthFar.Value};
         try
         {
             settings.Validate(_duration);RememberExportSettings();_exportCancellation=new();_shotExportCurtain!.Show();_shotExportCurtain.GrabFocus();_shotExportProgressDialog!.GetOkButton().Disabled=false;_shotExportProgress.Value=0;_shotExportProgressDialog.PopupCentered(new Vector2I(490,150));
@@ -352,16 +355,17 @@ public partial class GoPrevisApp
         var (segObjects,segLegend)=SegmentationColors();
         var frames=new List<object>();var videos=new Dictionary<string,VideoProbeInfo>();string status="rendering";string? failure=null;FrameRenderer? renderer=null;string? mix=null;var soundProblems=new List<string>();
         // The shot's content for the manifest (GoPrevisShotContent.cs): the document as exported, and when the camera sees each object.
-        var shotDocument=Snapshot();var visibility=new ShotFrameTracker();var stillBounds=new Dictionary<string,Aabb>(StringComparer.Ordinal);
+        settings.StateId??=_workingStateId;if(settings.StateId!=""&&_states.All(s=>s.Id!=settings.StateId))throw new ArgumentException("Unknown state: "+settings.StateId);var hidden=settings.WithoutCharacters?ActorIds().ToHashSet(StringComparer.Ordinal):null;
+        var shotDocument=Snapshot();shotDocument.WorkingStateId=settings.StateId;var visibility=new ShotFrameTracker();var stillBounds=new Dictionary<string,Aabb>(StringComparer.Ordinal);
         void WriteManifest()=>File.WriteAllText(manifestPath,JsonSerializer.Serialize(new{application="GoPrevis",version=AppVersion,status,failure,soundProblems,createdUtc=DateTime.UtcNow,camera=new{id=cameraId,name=cameraName},settings,frameCount=settings.FrameCount,completedFrames=frames.Count,mediaDurationSeconds=settings.MediaDuration,timeSampling="start + frameIndex / fps; end exclusive",depthBitDepth=settings.Depth16Bit&&settings.ExportPngSequence?16:8,depthEncoding=settings.Depth16Bit&&settings.ExportPngSequence?"linear camera-Z: 16-bit grayscale PNG (65535=near, 0=far/background); 8-bit MP4":"linear camera-Z: white near, black far/background; RGB8",normalEncoding=settings.IncludeNormal?"camera view-space unit normals; rgb=normalize(normal)*0.5+0.5; black=background":null,segmentationLegend=settings.IncludeSegmentation?segLegend:null,poseFormat=settings.IncludeNativeRigs?"human COCO-18 + native animal rigs":"human COCO-18 body",editorHelpersExcluded=true,shot=ShotContent(shotDocument,cameraId,visibility,settings.FrameTime(0)+frames.Count/(double)settings.Fps),frames,videos},_json));
         async Task StopRendering(){if(renderer!=null)await renderer.DisposeAsync();}
         _exportBusy=true;SetPlaying(false);RefreshHistoryControls();
         try
         {
-            await FinishShotPicturesAsync();WriteManifest();stillBounds=ShotStillBounds();var frameSize=new Vector2(settings.Width,settings.Height);
+            await FinishShotPicturesAsync();_sceneView=new(settings.StateId,cameraId,hidden);SetTime(settings.StartSeconds);WriteManifest();stillBounds=ShotStillBounds();var frameSize=new Vector2(settings.Width,settings.Height);
             mix=await WriteSoundMixAsync(new[]{(settings.StartSeconds,settings.MediaDuration)},soundProblems,cancellation);
             if(mix!=null&&!(settings.ExportMp4&&settings.IncludeColor))await WriteWavAsync(mix,Path.Combine(directory,"sound.wav"),cancellation);
-            renderer=new FrameRenderer(this,new FrameRenderPlan{Directory=directory,Width=settings.Width,Height=settings.Height,Fps=settings.Fps,Passes=passes,Png=settings.ExportPngSequence,Mp4=settings.ExportMp4,Depth16=settings.Depth16Bit,DepthNear=settings.DepthNear,DepthFar=settings.DepthFar,NativeRigs=settings.IncludeNativeRigs,PoseTolerance=settings.PoseOcclusionTolerance,MaskObjects=segObjects,Sound=mix==null?null:SoundInput(mix)});
+            renderer=new FrameRenderer(this,new FrameRenderPlan{Directory=directory,Width=settings.Width,Height=settings.Height,Fps=settings.Fps,Passes=passes,Png=settings.ExportPngSequence,Mp4=settings.ExportMp4,Depth16=settings.Depth16Bit,DepthNear=settings.DepthNear,DepthFar=settings.DepthFar,NativeRigs=settings.IncludeNativeRigs,PoseTolerance=settings.PoseOcclusionTolerance,StateId=settings.StateId,Hidden=hidden,MaskObjects=segObjects,Sound=mix==null?null:SoundInput(mix)});
             for(int frame=0;frame<settings.FrameCount;frame++)
             {
                 double sampleTime=settings.FrameTime(frame);
@@ -384,7 +388,7 @@ public partial class GoPrevisApp
                 if (mix != null) TemporaryFiles.Remove(mix);
                 if(IsInsideTree())
                 {
-                    SetTime(originalTime);RestoreInteractionSelection(selectedObject,selectedCamera);ShowInspectorSection(inspectorSection);SetPlaying(wasPlaying);
+                    _sceneView=null;SetTime(originalTime);RestoreInteractionSelection(selectedObject,selectedCamera);ShowInspectorSection(inspectorSection);SetPlaying(wasPlaying);
                     for(int i=0;i<2&&IsInsideTree();i++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
                 }
             }

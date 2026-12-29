@@ -58,7 +58,10 @@ public partial class GoPrevisApp
     void ChangeSceneLight(Action<SceneLightData> edit)
     {
         if(_refreshing||_refreshingLight||_selected is not {} entry||!IsSceneLightKind(entry.Data.Kind))return;
-        var data=(entry.Data.Light??new()).ValidatedCopy();edit(data);data=data.ValidatedCopy();PushUndo();entry.Data.Light=data;ApplySceneLight(entry);RefreshLightInspector();
+        PushUndo();
+        void Change(){var data=(entry.Data.Light??new()).ValidatedCopy();edit(data);entry.Data.Light=data.ValidatedCopy();}
+        if(EditInState(entry.Data.Id,"Light.",Change)){SetTime(_time);RefreshStateControls();}else{Change();ApplySceneLight(entry);}
+        RefreshLightInspector();
     }
     void BuildLightInspector()
     {
@@ -73,7 +76,7 @@ public partial class GoPrevisApp
     void RefreshLightInspector()
     {
         if(_lightPanel==null)return;bool visible=_inspectorSection=="Object"&&_selected!=null&&IsSceneLightKind(_selected.Data.Kind);_lightPanel.Visible=visible;
-        if(!visible)return;_refreshingLight=true;var data=_selected!.Data.Light??new();
+        if(!visible)return;using var shown=EvaluateEntryPropertyState(_selected!,_time);_refreshingLight=true;var data=_selected!.Data.Light??new();
         _lightEnabled.ButtonPressed=data.Enabled;_lightShadows.ButtonPressed=data.Shadows;_lightEnergy.Value=data.Energy;_lightRange.Value=data.Range;
         _lightRangeRow.Visible=_selected.Data.Kind=="point_light";_lightColor.Color=new Color(data.Color[0],data.Color[1],data.Color[2]);_refreshingLight=false;
     }

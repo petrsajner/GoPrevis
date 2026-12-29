@@ -77,7 +77,7 @@ public partial class GoPrevisApp
     void RefreshCameraChoices()
     {
         if(_restoringEntries||_cameraChoice==null)return;bool old=_refreshing;_refreshing=true;_cameraChoice.Clear();
-        for(int i=0;i<_cameras.Count;i++){_cameraChoice.AddItem(_cameras[i].Name);if(_cameras[i].Rig==_shot)_cameraChoice.Select(i);}
+        for(int i=0;i<_cameras.Count;i++){_cameraChoice.AddItem(_cameras[i].Name);if(_cameras[i].Rig==_shot)_cameraChoice.Select(i);}RefreshStateControls();
         _refreshing=old;RefreshCameraStoryboardStrip();RefreshTimelineSize();
     }
     void SetActiveCamera(string id)
@@ -95,7 +95,7 @@ public partial class GoPrevisApp
     string NextCameraName(){int n=_cameras.Count;string value;do{value=n<26?((char)('A'+n)).ToString():(n+1).ToString();n++;}while(_cameras.Any(c=>c.Name=="Camera "+value));return value;}
     void RemoveActiveCamera()
     {
-        if(_cameras.Count<=1){Status("A scene must keep at least one camera.");return;}PushUndo();var item=_cameras.First(c=>c.Rig==_shot);_cameras.Remove(item);_world.RemoveChild(item.Rig);item.Rig.QueueFree();RefreshObjects();SelectCamera(_cameras[0]);if(_category=="Cameras")ShowCategory("Cameras");Status(item.Name+" removed.");
+        if(_cameras.Count<=1){Status("A scene must keep at least one camera.");return;}PushUndo();var item=_cameras.First(c=>c.Rig==_shot);_cameras.Remove(item);_world.RemoveChild(item.Rig);item.Rig.QueueFree();PruneStates();RefreshObjects();SelectCamera(_cameras[0]);if(_category=="Cameras")ShowCategory("Cameras");Status(item.Name+" removed.");
     }
     void ClearCameras(){foreach(var c in _cameras){_world.RemoveChild(c.Rig);c.Rig.QueueFree();}_cameras.Clear();}
     CameraTrackData SnapshotCamera(CameraEntry item){EnsureCameraAnimation(item);return JsonSerializer.Deserialize<CameraTrackData>(JsonSerializer.Serialize(new CameraTrackData{PositionCorrection=Array3(item.PositionCorrection),RotationCorrection=Array3(item.RotationCorrection),PropertyAnimation=item.PropertyAnimation,Id=item.Id,Name=item.Name,ShowLabel=item.ShowLabel,Locked=item.Locked,Reference=item.Reference.ValidatedCopy(),Optics=item.Optics.ValidatedCopy(),Tracking=item.Tracking.ValidatedCopy(),Movement=item.Movement.ValidatedCopy(),Position=Array3(item.BasePosition),Rotation=Array3(item.BaseRotation),Scale=Array3(item.BaseScale),FocalLength=item.BaseLens,TransformAnimation=item.Animation,LensKeys=item.LensKeys,Keys=new()}))!;}

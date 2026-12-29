@@ -54,8 +54,15 @@ public partial class GoPrevisApp
     Entry AddModelStandIn(ObjectData data, string problem)
     {
         var root = new Node3D(); root.SetMeta("entry_id", data.Id); _world.AddChild(root);
-        var size = Vector3.One; var center = new Vector3(0, .5f, 0);
-        root.AddChild(new MeshInstance3D
+        var entry = new Entry { Data = data, Node = root, Animation = data.ModelAnimation ?? "", ModelProblem = problem, Model = ModelStandIn(root, data.ModelPath) };
+        _entries.Add(entry);
+        return entry;
+    }
+
+    static Node3D ModelStandIn(Node3D root, string? path)
+    {
+        var size = Vector3.One; var center = new Vector3(0, .5f, 0); var model = new Node3D { Name = "MissingFile" }; root.AddChild(model);
+        model.AddChild(new MeshInstance3D
         {
             Name = "MissingModel", Position = center, Mesh = new BoxMesh { Size = size }, Layers = StudioCameraRig.EditorLayer,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
@@ -65,17 +72,15 @@ public partial class GoPrevisApp
                 Transparency = BaseMaterial3D.TransparencyEnum.Alpha, CullMode = BaseMaterial3D.CullModeEnum.Disabled
             }
         });
-        root.AddChild(new Label3D
+        model.AddChild(new Label3D
         {
             Name = "MissingLabel", Position = center, Layers = StudioCameraRig.EditorLayer, FontSize = 32, OutlineSize = 6, PixelSize = .00045f,
             FixedSize = true, Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, NoDepthTest = true, Modulate = new Color("ffb4a8"),
-            Text = "Missing model\n" + Path.GetFileName(data.ModelPath)
+            Text = "Missing model\n" + Path.GetFileName(path)
         });
         var picker = new StaticBody3D { Name = "PickBody", CollisionLayer = 1, CollisionMask = 0 }; picker.SetMeta("scene_root", root);
-        picker.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = size }, Position = center }); root.AddChild(picker);
-        var entry = new Entry { Data = data, Node = root, Animation = data.ModelAnimation ?? "", ModelProblem = problem };
-        _entries.Add(entry);
-        return entry;
+        picker.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = size }, Position = center }); model.AddChild(picker);
+        return model;
     }
 
     void RebuildTrackOrStandStill(Entry entry)
@@ -129,6 +134,8 @@ public partial class GoPrevisApp
         }
         foreach (var sound in _sounds) Add(sound.Path, SoundFilters, sound.Name + " sound", FileOf(sound) is { Loading.IsCompleted: true, Problem: { } trouble } ? trouble : null, sound.Name + Path.GetExtension(sound.Path));
         foreach (var camera in _cameras) Add(camera.Reference.Path, MediaFilters, camera.Name + " background", null);
+        foreach (var change in _stateChanges)
+            Add(change.ModelPath, ModelFilters, ChangeTargetName(change) + " · " + ChangeScopeName(change), null, change.ModelSource == null ? "" : Path.GetFileName(change.ModelSource.Path));
         return found.Values.ToList();
     }
 
@@ -255,6 +262,7 @@ public partial class GoPrevisApp
         }
         foreach (var sound in document.Sounds) sound.Path = Map(sound.Path);
         foreach (var camera in document.Cameras) camera.Reference.Path = Map(camera.Reference.Path);
+        foreach (var change in document.StateChanges) if (change.ModelPath != null) change.ModelPath = Map(change.ModelPath);
         string? objectId = _selected?.Data.Id, cameraId = _selectedCamera?.Id; var multiIds = _multiSelectedIds.ToList(); double time = _time;
         StopHistoryPlayback(); StopPoseEditing(); _referenceLoadedPath = "";
         try { Restore(document, "", true); }

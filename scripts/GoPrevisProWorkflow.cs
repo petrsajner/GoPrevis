@@ -103,7 +103,7 @@ public partial class GoPrevisApp
         Span<Vector3> corners = stackalloc Vector3[8];
         foreach (var entry in _entries)
         {
-            if (!IsEffectivelyVisible(entry) || IsEffectivelyLocked(entry) || !entry.Node.IsVisibleInTree()) continue;
+            if (!entry.Shown || IsEffectivelyLocked(entry) || !entry.Node.IsVisibleInTree()) continue;
             var bounds = PreparedEntryBounds(entry);
             var xf = entry.Node.GlobalTransform;
             var worldCenter = xf * bounds.GetCenter();
@@ -393,7 +393,7 @@ public partial class GoPrevisApp
         Vector3 manual;
         if (AttachedNow(entry))
         {
-            bool animated = _autoKey || entry.Data.Attachments.Count > 0 || hasProp || list.Count > 0;
+            bool animated = _autoKey || StateTakes(entry.Data.Id, "Transform." + group + ".X") || entry.Data.Attachments.Count > 0 || hasProp || list.Count > 0;
             if (!animated && group is "Position" or "Rotation")
             {
                 if (TryUpdateParentedChildTransform(entry, group, finalLocal)) return;
@@ -414,6 +414,7 @@ public partial class GoPrevisApp
                 manual += delta;
             }
         }
+        if (WriteStateTransform(entry, group, manual)) return;
         if (_autoKey || hasProp)
         {
             var channels = AnimationBindings(entry.Data.Id)
@@ -569,10 +570,11 @@ public partial class GoPrevisApp
             _viewportContextMenu.AddSeparator();
             if (_selected != null)
             {
-                _viewportContextMenu.AddItem(_selected.Data.Visible ? "Hide" + suffix : "Show" + suffix, 7);
+                _viewportContextMenu.AddItem(OwnVisible(_selected) ? "Hide" + suffix : "Show" + suffix, 7);
                 _viewportContextMenu.AddItem(_selected.Data.Locked ? "Unlock" + suffix : "Lock" + suffix, 8);
                 if (AttachedNow(_selected))
                     _viewportContextMenu.AddItem("Detach to World", 9);
+                AddStateMenuItems(_viewportContextMenu);
             }
             else if (_selectedCamera != null)
             {
@@ -604,7 +606,7 @@ public partial class GoPrevisApp
         _viewportContextMenu = new PopupMenu();
         _viewportContextMenu.IdPressed += id =>
         {
-            if(OperationRunning())return;
+            if(OperationRunning()||HandleStateMenu(id))return;
             switch (id)
             {
                 case 1: FrameSelected(); break;
@@ -621,8 +623,8 @@ public partial class GoPrevisApp
                             var support = PlacementSupport(e, false);
                             var desired = e.Node.GlobalPosition + Vector3.Up * (SceneGroundHeight - support.Y);
                             var parent = e.Node.GetParentNode3D();
-                            e.Data.Position = Array3(parent == null ? desired : parent.GlobalTransform.AffineInverse() * desired);
-                            e.Node.Position = Vector(e.Data.Position);
+                            var local = parent == null ? desired : parent.GlobalTransform.AffineInverse() * desired;
+                            if (!WriteStateTransform(e, "Position", local)) { e.Data.Position = Array3(local); e.Node.Position = local; }
                         }
                         SetTime(_time);
                         Status($"Placed {groundTargets.Count} objects on ground.");
@@ -635,10 +637,10 @@ public partial class GoPrevisApp
                     if (hideTargets.Count <= 1) { if (_selected != null) ToggleObjectVisibility(_selected); }
                     else
                     {
-                        bool nextVis = !_selected!.Data.Visible;
+                        bool nextVis = !OwnVisible(_selected!);
                         PushUndo();
-                        foreach (var e in hideTargets) { e.Data.Visible = nextVis; e.Node.Visible = nextVis && e.Data.Appearance.Opacity > 1e-6f; }
-                        RefreshAllObjectLabels(); RefreshObjects(); RefreshProjectDirtyState();
+                        foreach (var e in hideTargets) SetOwnVisible(e, nextVis);
+                        ApplyEffectiveVisibilityToAllEntries(); RefreshAllObjectLabels(); RefreshObjects(); RefreshProjectDirtyState();
                         Status((nextVis ? "Shown " : "Hidden ") + hideTargets.Count + " objects.");
                     }
                     break;

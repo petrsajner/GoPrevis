@@ -133,6 +133,67 @@ The file states how its numbers are meant. Every field except `tracks` has a def
 
 A track has either `samples` or the columns `frames` or `times` with `positions`, `rotations` and `scales`. Rotations are quaternions. World samples of a held object are converted to the space of its holder. In Blender, `object.matrix_world.decompose()` for every frame gives the three values; cameras need no correction either.
 
+## Replace a model that is already in the scene
+
+When you made a better version of a model, use `replace_model`; do not remove the object and import it again. Position, keys, children, camera targets, materials, hidden parts, states and checks stay. Parts are recognised by their geometry first and by name second, so a renamed or reordered node keeps its settings and the node that took over its name does not get them.
+
+```json
+{
+  "expectedRevision": "<revision from get_scene>",
+  "dryRun": true,
+  "operations": [
+    {"op":"replace_model","id":"<curtain-id>","file":"curtain-v53.glb"}
+  ]
+}
+```
+
+- `dryRun: true` changes nothing and returns the plan: `objects` and `states` that use the model, `parts` (same, moved, changed, missing, added) and `uses`, the settings that depend on a part. Read it, then send the same batch without `dryRun`.
+- `scope: "all"` (default) replaces the model in every object and state that has it. `scope: "this"` gives a single object its own version.
+- When a part with settings has no counterpart, the batch stops and names the part and its settings. Say which part takes over with `partMap`, for example `{"Room/Curtain": "Room/Drape"}`, or give the settings up with `drop`.
+- Without `file`, the file the model came from is read again. A project keeps its own copy of every model, so an overwritten source file changes nothing until you do this, and an earlier saved project still opens as it was.
+
+## States of the scene
+
+Do not copy a project to show the same place in another scene. A state is the one shared scene with a few differences, and a camera can have an exception of its own.
+
+```json
+{
+  "expectedRevision": "<revision from get_scene>",
+  "operations": [
+    {"op":"set_state","id":"yard-15","name":"Scenes 15 and 16"},
+    {"op":"set_state_change","id":"<bell-id>","stateId":"yard-15","visible":false},
+    {"op":"set_state_change","id":"<sun-id>","stateId":"yard-15","values":{"Light.Energy":0.44}},
+    {"op":"set_state_change","id":"scene","stateId":"yard-15","values":{"Scene.Brightness":0.61}},
+    {"op":"set_state_change","id":"<gate-id>","cameraId":"<camera-id>","part":"Set/RoofHouse","visible":false}
+  ]
+}
+```
+
+- A change can hold `visible`, `position`, `rotation`, `scale`, any `values` from `get_properties`, or another model (`file`). A `part` takes `visible` only. Set `enabled: false` to switch a change off without losing it; keys are never deleted.
+- The shown value is decided in this order: the change of this state for this camera, the camera's exception in every state, the change of the state, then keys and the shared value.
+- `preview_frame`, `inspect_view`, `sample_scene`, `query_visibility` and the jobs of `render_batch` take `stateId` (`scene` = the shared scene) and `hide` (object IDs, or `actors` for the empty set). They do not change what the user has open. Use `set_working_state` only to show a state to the user.
+- `get_scene` says why an object is hidden (`hiddenBy`), and `get_properties` returns the shown value, the `shared` one and `overriddenBy`. An edit of a shared value that a state covers succeeds and carries a `note`.
+- `get_states` lists everything; with `compare` it returns the differences between two views. A shot can have a `stateId` in `set_shots`.
+- States do not hold a camera's own position or lens. Add another camera for that.
+
+## Check continuity
+
+Say once what must stay visible, and check it again after every change of the set.
+
+```json
+{
+  "expectedRevision": "<revision from get_scene>",
+  "operations": [
+    {"op":"set_check","id":"cup-k36","name":"Cup lands","cameraId":"<camera-id>","stateId":"scene","start":3.8,"end":6,
+     "points":[{"objectId":"<cup-id>"},{"objectId":"<divan-id>","part":"Set/Corner"},{"name":"entrance","position":[106,4,-122]}]}
+  ]
+}
+```
+
+- `check_continuity` goes through every frame and reports the first bad one: `covered` with the object and part in the way, `out_of_frame`, `behind_camera`, `hidden` or `missing`, with the place in the picture and the depth. `expect` is `visible`, `in_frame` (a cover is fine) or `hidden` (must not be seen).
+- When a cover is intended, add the object to `allowBlockers` instead of removing the check.
+- `find_outdated_renders` compares the pictures of a `render_batch` with the scene as it is now and names the ones to render again and the objects that changed. A change outside the picture does not count; the shadow of an object outside the picture is not compared.
+
 ## Move a camera
 
 For a continuous orbit, use the built-in orbit controller and a subject ID. A camera's travel path and its aim may also be authored independently through `camera_path` with timed `points` and optional `aimPoints`. With `aimPoints` the camera looks along that aim path for the whole move; a `targetId` is not needed. Use `camera_follow` for a live Follow / Look at relationship. The subject's route can then change while the camera still tracks it.

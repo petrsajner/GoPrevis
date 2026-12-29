@@ -17,6 +17,9 @@ public partial class GoPrevisApp
         else if (args.Contains("--film-camera-test")) _ = RunFilmCameraChecksAndQuit();
         else if (args.Contains("--simple-ui-test")) _ = RunSimpleUiChecksAndQuit();
         else if (args.Contains("--blender-test")) _ = RunBlenderChecksAndQuit();
+        else if (args.Contains("--replace-model-test")) _ = RunContinuitySuiteAndQuit("Replace model", RunReplaceModelChecks);
+        else if (args.Contains("--states-test")) _ = RunContinuitySuiteAndQuit("States", RunStatesChecks);
+        else if (args.Contains("--continuity-test")) _ = RunContinuitySuiteAndQuit("Continuity", RunContinuityChecks);
         else if (args.Contains("--hand-over-test")) _ = RunHandOverChecksAndQuit();
         else if (args.Contains("--sound-test")) _ = RunSoundChecksAndQuit();
         else if (args.Contains("--shots-test")) _ = RunShotsChecksAndQuit();

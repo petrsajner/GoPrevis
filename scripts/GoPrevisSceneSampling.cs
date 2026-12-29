@@ -123,7 +123,7 @@ public partial class GoPrevisApp
         foreach (var mesh in AgentMeshes(entry))
         {
             string rel = entry.Node.GetPathTo(mesh).ToString();
-            if (partFilter != null && !partFilter.Contains(rel) && !partFilter.Contains(mesh.Name.ToString())) continue;
+            if (partFilter != null && !partFilter.Contains(rel) && !partFilter.Contains(mesh.Name.ToString()) && !partFilter.Any(p => SamePart(entry.Data, p, rel))) continue;
             var world = mesh.GlobalTransform;
             var bounds = world * mesh.GetAabb();
             parts.Add(new
@@ -241,6 +241,8 @@ public partial class GoPrevisApp
             throw new ArgumentException("Inline responses support up to 2000 samples. Supply 'outputPath' to write a JSONL file for larger time series.");
         }
 
+        // One sample can only show one camera's own exceptions: those of the single camera asked for, or of the active one.
+        var view = ViewFor(McpStateId(args), args["cameraIds"] is JsonArray { Count: 1 } && selectedCameras.Count == 1 ? selectedCameras[0].Id : null, McpHidden(args));
         double originalTime = _time;
         bool wasPlaying = _playing;
         string revision = McpDocumentRevision();
@@ -252,6 +254,7 @@ public partial class GoPrevisApp
         try
         {
             if (wasPlaying) StopHistoryPlayback();
+            _sceneView = view;
             if (tempPath != null)
             {
                 writer = new StreamWriter(tempPath, false, System.Text.Encoding.UTF8);
@@ -293,7 +296,8 @@ public partial class GoPrevisApp
                         id = entry.Data.Id,
                         name = entry.Data.Name,
                         kind = entry.Data.Kind,
-                        visible = IsEffectivelyVisible(entry),
+                        visible = entry.Shown,
+                        hiddenBy = VisibilityReason(entry).HiddenBy,
                         position = new double[] { world.Origin.X, world.Origin.Y, world.Origin.Z },
                         rotationDegrees = new double[] { euler.X, euler.Y, euler.Z },
                         quaternion = new double[] { quat.X, quat.Y, quat.Z, quat.W },
@@ -388,6 +392,7 @@ public partial class GoPrevisApp
             {
                 try { File.Delete(tempPath); } catch { }
             }
+            _sceneView = null;
             SetTime(originalTime);
             if (wasPlaying) SetPlaying(true);
         }

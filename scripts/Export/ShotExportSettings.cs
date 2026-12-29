@@ -24,6 +24,10 @@ public sealed class ShotExportSettings
     public bool IncludeNativeRigs { get; set; }
     public string CameraId { get; set; } = "";
     public bool ExportAllCameras { get; set; }
+    /// <summary>The scene state to render, empty for the shared scene. Null: the one shown in the editor.</summary>
+    public string? StateId { get; set; }
+    /// <summary>Leaves out people and animals and what they hold: the empty set, with the same camera.</summary>
+    public bool WithoutCharacters { get; set; }
     public float DepthNear { get; set; } = .05f;
     public float DepthFar { get; set; } = 30;
     public float PoseOcclusionTolerance { get; set; } = .18f;

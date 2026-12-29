@@ -1,3 +1,21 @@
+# Unreleased — model replacement, scene states and continuity checks (GP-008, GP-009, GP-012)
+
+Verified on Windows x64 with Godot 4.7.2 .NET and .NET 10 from source. New suites: `--replace-model-test`, `--states-test` and `--continuity-test` (window and headless); 8 new unit checks.
+
+Production case, on a copy of the two `v52` city projects of the Anka film (632 objects, 98 cameras, 2 GB of models):
+
+- The second project became one state of the first: 29 changes of visibility, models, places, lights and scene brightness. In that state all 632 objects equal the second project in visibility, position, size and light at 0 s and 2 s. Shared scene, state, shared scene, save and open give the first project again without a difference.
+- K34: the bell hangs in scene 7 and only the stand remains in scenes 15 and 16. Gate 05 and the house on its roof are gone for 08/K6 and 08/K7 and present from the river. Passage 575 opens for one camera.
+- The four curtains were replaced by a file with other node names in another order. The color of one part and a camera moved by hand stayed, and the checks of K01, K02, K07, K36, K48 and K94 gave the same results as before, also after opening again. A file without the coloured part was refused with an explanation; one Undo restored the same project.
+- A curtain lowered during one second covers the cup in K36 from frame 23; the check names the frame, the object and the part. After Undo, K07, K36, K48 and K94 pass. The four checks take 10 s for 100 frames.
+- The empty set and the action from K36 have the same projection. After a figure moved, only the pictures that show it are reported as out of date; after Undo none.
+
+A ray now skips triangles it cannot meet: 2 ms instead of 83 ms in this scene, with the same hits for 150 random rays. This also speeds up `query_visibility`.
+
+Limits: a state does not hold a camera's own position or lens; fingerprints of pictures leave out shadows of objects outside the picture. Not verified: the comparison with approved paintings, which stays with the film's own tools.
+
+Passed `GOPREVIS_UNIT_TESTS passed=200 failed=0` and 65 runs of the integration suites (window and headless). Not run: paid AI suites, credential isolation, Vividia link, Python environment and release media.
+
 # Unreleased — hand-overs and calculated motion (GP-010)
 
 Verified on Windows x64 with Godot 4.7.2 .NET and .NET 10 from source. New suites: `--hand-over-test` (window and headless) and `--blender-test`; 16 new unit checks.

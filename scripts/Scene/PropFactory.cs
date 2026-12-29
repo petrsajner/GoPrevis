@@ -104,12 +104,15 @@ public static class PropFactory
     /// It works before the object is added to the scene tree. Transform the eight corners
     /// by root.GlobalTransform when a world-space selection box is needed.
     /// </summary>
-    public static Aabb CalculateBounds(Node3D root)
+    public static Aabb CalculateBounds(Node3D root) => CalculateBounds(root, Transform3D.Identity);
+
+    /// <summary>The bounds with the node placed by the given transform.</summary>
+    public static Aabb CalculateBounds(Node3D root, Transform3D start)
     {
         var minimum = Vector3.Zero;
         var maximum = Vector3.Zero;
         var found = false;
-        CollectBounds(root, Transform3D.Identity, ref minimum, ref maximum, ref found);
+        CollectBounds(root, start, ref minimum, ref maximum, ref found);
         return found ? new Aabb(minimum, maximum - minimum) : new Aabb(Vector3.Zero, Vector3.Zero);
     }
 

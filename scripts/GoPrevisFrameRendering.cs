@@ -30,6 +30,10 @@ public partial class GoPrevisApp
         public bool NativeRigs { get; init; }
         public float PoseTolerance { get; init; } = .18f;
         public string AspectFit { get; init; } = "keep_width";
+        /// <summary>The scene state to render; null is the one shown in the editor.</summary>
+        public string? StateId { get; init; }
+        /// <summary>Objects left out of the pictures.</summary>
+        public IReadOnlySet<string>? Hidden { get; init; }
         /// <summary>FFmpeg input with the sound of the colour video.</summary>
         public IReadOnlyList<string>? Sound { get; init; }
         public IReadOnlyList<(Node Root, Color Color)> MaskObjects { get; init; } = Array.Empty<(Node, Color)>();
@@ -107,7 +111,7 @@ public partial class GoPrevisApp
         public async Task<List<RenderedFile>> RenderAsync(double time, int number, CameraEntry shot, CancellationToken cancellation, Action? sample = null)
         {
             cancellation.ThrowIfCancellationRequested();
-            var app = _app; app.SetTime(time);
+            var app = _app; app._sceneView = new(_plan.StateId, shot.Id, _plan.Hidden); app.SetTime(time);
             Setup = CameraProjectionMath.ResolveCameraSetup(shot.Rig.ShotCamera, shot.Rig.FocalLengthMm, _plan.Width, _plan.Height, app.ProjectAspect, _plan.AspectFit, shot.Rig.SensorWidthMm, shot.Rig.Shift);
             bool surface = Has("color") || Has("normal"), data = Has("segmentation") || Has("depth") || Has("pose");
             if (surface && _surface == null) OpenSurface();
@@ -181,10 +185,10 @@ public partial class GoPrevisApp
         }
 
         /// <summary>Renders only the clean picture and returns its RGB pixels.</summary>
-        public async Task<byte[]> PictureAsync(double time, CameraEntry shot, CancellationToken cancellation)
+        public async Task<byte[]> PictureAsync(double time, CameraEntry shot, CancellationToken cancellation, string? stateId = null)
         {
             cancellation.ThrowIfCancellationRequested();
-            _app.SetTime(time);
+            _app._sceneView = new(stateId ?? _plan.StateId, shot.Id, _plan.Hidden); _app.SetTime(time);
             Setup = CameraProjectionMath.ResolveCameraSetup(shot.Rig.ShotCamera, shot.Rig.FocalLengthMm, _plan.Width, _plan.Height, _app.ProjectAspect, _plan.AspectFit, shot.Rig.SensorWidthMm, shot.Rig.Shift);
             if (_surface == null) OpenSurface();
             CameraProjectionMath.ApplyToCaptureCamera(_surfaceCamera!, Setup);
@@ -211,7 +215,7 @@ public partial class GoPrevisApp
         {
             if (_disposed) return; _disposed = true;
             _focus?.Dispose(); _surfacePasses?.Dispose(); _dataPasses?.Dispose(); _surface?.QueueFree(); _data?.QueueFree();
-            _app._renderingFrames = false;
+            _app._renderingFrames = false; _app._sceneView = null;
             if (IsInstanceValid(_app._sceneViewport)) { _app._sceneViewport.RenderTargetUpdateMode = _sceneMode; _app._previewViewport.RenderTargetUpdateMode = _previewMode; }
             DisplayServer.WindowSetVsyncMode(_vsync);
             try { await _files.FlushAsync(); } catch (Exception ex) { GD.PushWarning("Some exported frames were not written: " + ex.Message); }

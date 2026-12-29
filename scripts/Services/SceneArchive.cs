@@ -72,6 +72,8 @@ public static class SceneArchive
         foreach (var camera in doc.Cameras)
             if (!string.IsNullOrWhiteSpace(camera.Reference?.Path)) camera.Reference.Path=map(camera.Reference.Path,AssetRole.Reference);
         foreach (var sound in doc.Sounds) sound.Path=map(sound.Path,AssetRole.Sound);
+        foreach (var change in doc.StateChanges)
+            if (!string.IsNullOrWhiteSpace(change.ModelPath)) change.ModelPath=map(change.ModelPath,AssetRole.Model);
         if (!string.IsNullOrWhiteSpace(doc.Setup.ReferencePath)) doc.Setup.ReferencePath=map(doc.Setup.ReferencePath,AssetRole.Reference);
     }
 

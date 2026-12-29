@@ -21,7 +21,8 @@ public partial class GoPrevisApp
         var before=Snapshot();
         var staged=AiClone(before);
         var propertyOps=new List<(string Kind,string Id,JsonObject Args)>();
-        bool structural=false;
+        bool structural=false,dryRun=args["dryRun"]?.GetValue<bool>()??false;
+        var results=new JsonArray();
         foreach(var node in operations)
         {
             token.ThrowIfCancellationRequested();
@@ -34,13 +35,16 @@ public partial class GoPrevisApp
                 continue;
             }
             if(propertyOps.Count!=0)throw new ArgumentException("Put operations that add or change items before those that write keys (set_property, key_property, import_motion, attach_object, release_object and hand-overs).");
-            StageMcpOperation(staged,kind,id,op);
+            if(kind=="replace_model")results.Add(StageModelReplacement(staged,id,op));
+            else if(kind is "set_state" or "remove_state" or "set_working_state" or "set_state_change" or "remove_state_change")StageState(staged,kind,id,op,results);
+            else if(kind is "set_check" or "remove_check")StageCheck(staged,kind,id,op);
+            else StageMcpOperation(staged,kind,id,op);
             structural=true;
         }
         double oldTime=_time;
         bool playing=_playing;
         string? selectedObject=_selected?.Data.Id,selectedCamera=_selectedCamera?.Id;
-        bool touched=false;var results=new JsonArray();
+        bool touched=false;
         try
         {
             StopHistoryPlayback();
@@ -82,6 +86,7 @@ public partial class GoPrevisApp
                 }
                 else if(b.Apply!=null)b.Apply(value);
                 else throw new ArgumentException("This property does not support a base-value edit.");
+                if(DecidingChange(id,path) is {} held)results.Add(new JsonObject{["op"]=kind,["id"]=id,["path"]=path,["note"]="Written into the shared scene. Now "+ChangeScopeName(held)+" shows "+SceneStates.Text(path,held.Values[path])+" instead; change that with set_state_change.",["overriddenBy"]=held.Id});
             }
             _propertyEditBefore=null;
             SetTime(oldTime);
@@ -90,6 +95,11 @@ public partial class GoPrevisApp
             RefreshSequenceInspector();
             RefreshTimelineSize();
             RefreshProjectDirtyState();
+            if(dryRun)
+            {
+                Restore(before,"",true);RestoreInteractionSelection(selectedObject,selectedCamera);SetTime(oldTime);RefreshProjectDirtyState();SetPlaying(playing);
+                return McpResult(new {dryRun=true,changes=operations.Count,revision=McpDocumentRevision(),selectedId=McpSelection,results=results.Count>0?results:null});
+            }
         }
         catch
         {
@@ -148,6 +158,8 @@ public partial class GoPrevisApp
                     if(end<=start)throw new ArgumentException("A shot must end after it starts.");
                     var shot=new ShotData{Name=row["name"]?.GetValue<string>()??ShotSequence.NextName(shots),CameraId=cameraId,Start=start,End=end,Notes=row["notes"]?.GetValue<string>()??""};
                     if(row["id"]?.GetValue<string>() is {Length:>0} known)shot.Id=known;
+                    shot.StateId=row["stateId"]?.GetValue<string>()??doc.Shots.FirstOrDefault(s=>s.Id==shot.Id)?.StateId??"";if(shot.StateId=="scene")shot.StateId="";
+                    if(shot.StateId!=""&&doc.States.All(s=>s.Id!=shot.StateId))throw new ArgumentException("Unknown state in the shot list: "+shot.StateId);
                     shots.Add(shot);
                 }
                 doc.Shots=shots;
@@ -240,10 +252,10 @@ public partial class GoPrevisApp
                 string partPath = McpText(op, "part");
                 bool visible = op["visible"]?.GetValue<bool>() ?? throw new ArgumentException("set_part_visibility requires boolean 'visible'.");
                 var liveEntry = _entries.FirstOrDefault(e => e.Data.Id == id);
-                if (liveEntry != null) _ = AgentMeshPart(liveEntry, partPath);
+                if (liveEntry != null && liveEntry.Data.ModelPath == item.ModelPath) partPath = liveEntry.Node.GetPathTo(AgentMeshPart(liveEntry, partPath)).ToString();
                 item.Appearance ??= new ObjectAppearanceData();
                 item.Appearance.PartOverrides ??= new List<PartOverrideData>();
-                var existing = item.Appearance.PartOverrides.FirstOrDefault(o => o.PartPath == partPath && o.SurfaceIndex == null);
+                var existing = item.Appearance.PartOverrides.FirstOrDefault(o => SamePart(item, o.PartPath, partPath) && o.SurfaceIndex == null);
                 if (existing == null)
                 {
                     existing = new PartOverrideData { PartPath = partPath };
@@ -259,9 +271,9 @@ public partial class GoPrevisApp
                 int? surfIdx = op["surfaceIndex"] == null ? null : op["surfaceIndex"]!.GetValue<int>();
                 if (surfIdx.HasValue && surfIdx.Value < 0) throw new ArgumentException("surfaceIndex must be non-negative.");
                 var liveEntry = _entries.FirstOrDefault(e => e.Data.Id == id);
-                if (liveEntry != null)
+                if (liveEntry != null && liveEntry.Data.ModelPath == item.ModelPath)
                 {
-                    var meshInst = AgentMeshPart(liveEntry, partPath);
+                    var meshInst = AgentMeshPart(liveEntry, partPath); partPath = liveEntry.Node.GetPathTo(meshInst).ToString();
                     if (surfIdx.HasValue && surfIdx.Value >= meshInst.Mesh.GetSurfaceCount())
                         throw new ArgumentException($"surfaceIndex {surfIdx.Value} is out of range for part '{partPath}' ({meshInst.Mesh.GetSurfaceCount()} surfaces).");
                 }
@@ -270,10 +282,10 @@ public partial class GoPrevisApp
                 bool clear = op["clear"]?.GetValue<bool>() ?? false;
                 if (clear)
                 {
-                    item.Appearance.PartOverrides.RemoveAll(o => o.PartPath == partPath && o.SurfaceIndex == surfIdx);
+                    item.Appearance.PartOverrides.RemoveAll(o => SamePart(item, o.PartPath, partPath) && o.SurfaceIndex == surfIdx);
                     return;
                 }
-                var ov = item.Appearance.PartOverrides.FirstOrDefault(o => o.PartPath == partPath && o.SurfaceIndex == surfIdx);
+                var ov = item.Appearance.PartOverrides.FirstOrDefault(o => SamePart(item, o.PartPath, partPath) && o.SurfaceIndex == surfIdx);
                 if (ov == null)
                 {
                     ov = new PartOverrideData { PartPath = partPath, SurfaceIndex = surfIdx };
@@ -334,7 +346,7 @@ public partial class GoPrevisApp
                 string file=FindMcpModel(McpText(op,"file"));
                 var pos=VectorArg("position");var rotation=VectorArg("rotation");var scale=VectorArg("scale");
                 AiVector(pos,"Position");AiVector(rotation,"Rotation");AiVector(scale,"Scale",scale:true);
-                doc.Objects.Add(new ObjectData {Id=id,Name=label,Kind="imported",ModelPath=file,ModelAnimation="",
+                doc.Objects.Add(new ObjectData {Id=id,Name=label,Kind="imported",ModelPath=StoreModel(file),ModelSource=ModelSourceOf(file),ModelAnimation="",
                     Position=pos.Length==0?new float[3]:pos,Rotation=rotation.Length==0?new float[3]:rotation,
                     Scale=scale.Length==0?new[]{1f,1f,1f}:scale});
                 return;

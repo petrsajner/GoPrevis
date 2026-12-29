@@ -32,11 +32,11 @@ public partial class GoPrevisApp
     string ProjectContentHash()
     {
         // Godot vectors are fields rather than properties. Arrays match persisted XYZ values.
-        var serializable=new{fps=_fps,duration=_duration,setup=_projectSetup,workArea=_workArea,shots=_shots,sounds=_sounds,scene=_sceneSettings,sceneAnimation=_sceneAnimation,directional=StudioKeyBase,
-            objects=_entries.Select(e=>new{data=e.Data,animation=e.Animation}),
+        var serializable=new{fps=_fps,duration=_duration,setup=_projectSetup,workArea=_workArea,shots=_shots,states=_states,stateChanges=_stateChanges,checks=_checks.Select(c=>new{c.Id,c.Name,c.CameraId,c.StateId,c.Start,c.End,c.Expect,c.Points,c.AllowedBlockers}),sounds=_sounds,scene=_sceneSettings,sceneAnimation=_sceneAnimation,directional=StudioKeyBase,
+            objects=_entries.Select(e=>new{data=e.Data,animation=e.OwnAnimation}),
             cameras=_cameras.Select(c=>new{c.Id,c.Name,c.ShowLabel,c.Reference,c.Optics,c.Tracking,c.Movement,c.PropertyAnimation,position=Array3(c.BasePosition),rotation=Array3(c.BaseRotation),scale=Array3(c.BaseScale),positionCorrection=Array3(c.PositionCorrection),rotationCorrection=Array3(c.RotationCorrection),c.BaseLens,c.Animation,c.LensKeys})};
         // The camera in view is saved with the project, but looking through another one does not change the scene.
-        return ProjectDocumentStore.ComputeSha256Hex(JsonSerializer.SerializeToUtf8Bytes(serializable,ChangeJson))+"|"+ActiveCameraId;
+        return ProjectDocumentStore.ComputeSha256Hex(JsonSerializer.SerializeToUtf8Bytes(serializable,ChangeJson))+"|"+ActiveCameraId+"|"+_workingStateId;
     }
     void MarkProjectClean(string? fileText=null){_documentStore.MarkClean(_projectPath,ProjectContentHash(),fileText);ClearRecoverySnapshot();RememberRecentProject();}
     void SetProjectDirty(bool dirty)=>_documentStore.SetDirty(dirty);

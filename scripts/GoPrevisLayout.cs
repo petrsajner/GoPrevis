@@ -70,6 +70,8 @@ public partial class GoPrevisApp
         var toolsMenu=new MenuButton{Text="Tools",FocusMode=FocusModeEnum.None};
         var toolsPopup=toolsMenu.GetPopup();
         toolsPopup.AddItem("Command Palette… (Ctrl+K)",949);
+        toolsPopup.AddItem("Scene states…",953);
+        toolsPopup.AddItem("Continuity checks…",954);
         toolsPopup.AddItem("Preferences & navigation…",950);
         toolsPopup.AddSeparator();
         ConfigureMcpMenu(toolsPopup);
@@ -79,6 +81,8 @@ public partial class GoPrevisApp
             if(OperationRunning())return;
             if(id==949){OpenCommandPalette();return;}
             if(id==950){OpenPreferencesDialog();return;}
+            if(id==953){OpenStatesDialog();return;}
+            if(id==954){OpenChecksDialog();return;}
             if(id!=952)return;
             if(_pythonEnvironmentDialog==null)
             {
@@ -173,7 +177,7 @@ public partial class GoPrevisApp
 
         var right=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ExpandFill};right.AddThemeConstantOverride("separation",5);
         var previewToggle=Button("Preview",()=>{_previewAspect!.Visible=!_previewAspect.Visible;_previewViewport.RenderTargetUpdateMode=_previewAspect.Visible?SubViewport.UpdateMode.Always:SubViewport.UpdateMode.Disabled;});previewToggle.TooltipText="Show or hide the active camera preview";
-        _cameraChoice=new OptionButton{SizeFlagsHorizontal=SizeFlags.ExpandFill,FitToLongestItem=false,ClipText=true};_cameraChoice.ItemSelected+=i=>{if(!_refreshing&&i>=0&&i<_cameras.Count)SelectCamera(_cameras[(int)i]);};right.AddChild(Row(_cameraChoice,previewToggle));
+        _cameraChoice=new OptionButton{SizeFlagsHorizontal=SizeFlags.ExpandFill,FitToLongestItem=false,ClipText=true};_cameraChoice.ItemSelected+=i=>{if(!_refreshing&&i>=0&&i<_cameras.Count)SelectCamera(_cameras[(int)i]);};right.AddChild(Row(_cameraChoice,previewToggle));right.AddChild(BuildStateRow());
         _previewAspect=new AspectRatioContainer{Ratio=ProjectAspect,StretchMode=AspectRatioContainer.StretchModeEnum.Fit,CustomMinimumSize=new Vector2(0,144),MouseFilter=MouseFilterEnum.Ignore};
         _layoutCameraPreview=new SubViewportContainer{Stretch=true,MouseFilter=MouseFilterEnum.Ignore};
         _previewAspect.Resized+=FitCompactPreview;

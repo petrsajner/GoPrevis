@@ -162,6 +162,9 @@ public partial class GoPrevisApp
         }
         if (!string.IsNullOrEmpty(subset.ActiveCameraId))
             subset.ActiveCameraId = Map(subset.ActiveCameraId);
+        foreach (var change in subset.StateChanges) { change.TargetId = Map(change.TargetId); change.CameraId = Map(change.CameraId); }
+        foreach (var shot in subset.Shots) shot.CameraId = Map(shot.CameraId);
+        foreach (var check in subset.Checks) { check.CameraId = Map(check.CameraId); foreach (var point in check.Points) point.ObjectId = Map(point.ObjectId); check.AllowedBlockers = check.AllowedBlockers.Select(Map).ToList(); }
     }
 
     JsonObject McpExportSelectionProject(JsonObject args)
@@ -312,6 +315,14 @@ public partial class GoPrevisApp
             ? requestedActive
             : subset.Cameras.Any(c => c.Id == full.ActiveCameraId) ? full.ActiveCameraId : subset.Cameras[0].Id;
 
+        // States, exceptions and checks come along as far as they concern what is exported.
+        subset.StateChanges = subset.StateChanges.Where(c => (c.TargetId == "scene" || includedObjectIds.Contains(c.TargetId)) && (c.CameraId == "" || requestedCameraIds.Contains(c.CameraId))).ToList();
+        subset.Shots = subset.Shots.Where(s => requestedCameraIds.Contains(s.CameraId)).ToList();
+        foreach (var check in subset.Checks) { check.Points = check.Points.Where(p => p.ObjectId == "" || includedObjectIds.Contains(p.ObjectId)).ToList(); check.AllowedBlockers = check.AllowedBlockers.Where(includedObjectIds.Contains).ToList(); check.Result = null; }
+        subset.Checks = subset.Checks.Where(c => c.Points.Count > 0 && requestedCameraIds.Contains(c.CameraId)).ToList();
+        var usedStates = subset.StateChanges.Select(c => c.StateId).Concat(subset.Shots.Select(s => s.StateId)).Concat(subset.Checks.Select(c => c.StateId)).ToHashSet(StringComparer.Ordinal);
+        subset.States = subset.States.Where(s => usedStates.Contains(s.Id)).ToList(); if (!usedStates.Contains(subset.WorkingStateId)) subset.WorkingStateId = "";
+
         // Compute optional local origin offset.
         Vector3 originOffset = Vector3.Zero;
         if (explicitOrigin is { } eo)
@@ -338,6 +349,12 @@ public partial class GoPrevisApp
                     ShiftObjectRootByOffset(obj, originOffset);
             foreach (var cam in subset.Cameras)
                 ShiftCameraByOffset(cam, originOffset);
+            foreach (var change in subset.StateChanges)
+                if (change.TargetId != "scene" && subset.Objects.First(o => o.Id == change.TargetId) is { } moved && string.IsNullOrEmpty(moved.Parent?.TargetId))
+                    for (int axis = 0; axis < 3; axis++)
+                        if (change.Values.TryGetValue("Transform.Position." + "XYZ"[axis], out double place)) change.Values["Transform.Position." + "XYZ"[axis]] = place - originOffset[axis];
+            foreach (var point in subset.Checks.SelectMany(c => c.Points))
+                if (point.ObjectId == "" && point.Local is { Length: 3 } world) for (int axis = 0; axis < 3; axis++) world[axis] -= originOffset[axis];
         }
 
         // Record provenance and optionally remap copy IDs.

@@ -43,7 +43,8 @@ public partial class GoPrevisApp
     {
         if(_refreshing||_propertyEvaluating||!double.IsFinite(value))return;
         PushUndo();value=Math.Clamp(binding.Discrete?Math.Round(value):value,binding.Minimum,binding.Maximum);
-        if(_autoKey||binding.Curve()?.Keys.Count>0)PropertyCurveRuntime.Upsert(binding.EnsureCurve(),_time,value);
+        if(WriteState(binding.TargetId,binding.Path,value)){}
+        else if(_autoKey||binding.Curve()?.Keys.Count>0)PropertyCurveRuntime.Upsert(binding.EnsureCurve(),_time,value);
         else writeBase(value);
         SetTime(_time);RefreshAnimatedProperties();
     }
@@ -93,7 +94,7 @@ public partial class GoPrevisApp
     Vector3 AnimatedObjectManual(Entry entry,string group,double time)
     {
         var value=LegacyObjectManual(entry,group,time);var basis=group=="Position"?(entry.Data.Path.Enabled?Vector(entry.Data.PathOffset):Vector(entry.Data.Position)):group=="Rotation"?Vector(entry.Data.Rotation):Vector(entry.Data.Scale,Vector3.One);
-        return PropertyVector(entry.Data.PropertyAnimation,"Transform."+group,time,value,basis);
+        return WithStateTransform(entry,group,PropertyVector(entry.Data.PropertyAnimation,"Transform."+group,time,value,basis));
     }
     float[] PropertyBaseColor(Entry entry)
     {

@@ -9,6 +9,8 @@ public sealed class ShotData
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Name { get; set; } = "";
     public string CameraId { get; set; } = "";
+    /// <summary>The state of the scene the shot is seen in. Empty: the shared scene.</summary>
+    public string StateId { get; set; } = "";
     public double Start { get; set; }
     public double End { get; set; } = 8;
     public string Notes { get; set; } = "";

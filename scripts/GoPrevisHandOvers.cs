@@ -31,7 +31,7 @@ public partial class GoPrevisApp
 
     Transform3D AttachmentAnchor(Entry target, AttachmentKeyData key)
     {
-        if (key.PartPath != "" && target.Node.GetNodeOrNull<Node3D>(key.PartPath) is { } part)
+        if (key.PartPath != "" && PartNode(target, key.PartPath) is { } part)
             return new Transform3D(part.GlobalBasis.Orthonormalized(), part.GlobalPosition);
         return ParentAnchorTransform(target, key.BoneName);
     }

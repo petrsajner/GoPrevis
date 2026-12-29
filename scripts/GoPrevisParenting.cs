@@ -92,7 +92,7 @@ public partial class GoPrevisApp
 
     bool IsEffectivelyVisible(Entry entry)
     {
-        if (!entry.Data.Visible) return false;
+        if (!entry.Data.Visible || _sceneView?.Hidden?.Contains(entry.Data.Id) == true) return false;
         var seen = new HashSet<string>(StringComparer.Ordinal) { entry.Data.Id };
         string? pid = ParentIdAt(entry.Data, _time);
         bool includedInSolo = !IsSoloActive || _isolatedIds.Contains(entry.Data.Id);
@@ -100,7 +100,7 @@ public partial class GoPrevisApp
         {
             var parent = _entries.FirstOrDefault(e => e.Data.Id == pid);
             if (parent == null) break;
-            if (!parent.Data.Visible) return false;
+            if (!parent.Data.Visible || _sceneView?.Hidden?.Contains(parent.Data.Id) == true) return false;
             if (!includedInSolo && _isolatedIds.Contains(parent.Data.Id)) includedInSolo = true;
             pid = ParentIdAt(parent.Data, _time);
         }
@@ -124,8 +124,8 @@ public partial class GoPrevisApp
 
     void ApplyEffectiveVisibilityToAllEntries()
     {
-        foreach (var e in _entries)
-            e.Node.Visible = IsEffectivelyVisible(e) && e.Data.Appearance.Opacity > 1e-6f;
+        using var values = _propertyEvaluating ? null : EvaluatePropertyState(_time, false);
+        foreach (var e in _entries) ShowEntry(e);
     }
 
     internal void ToggleIsolateSelected()

@@ -171,6 +171,10 @@ Animated mocap playback rate is integrated over time. It does not multiply absol
 
 Entering Pose preserves the source clips. Existing IK edits update split joint channels when present; pose Reset edits restores the session's correction baseline. Applying a static pose clears the figure's body-correction animation as before.
 
+## States and keys
+
+A value that a scene state or a camera exception holds stays the same for the whole shot, above the keys. The keys are kept and show again when the change is switched off or another state is chosen. The tooltip of a property says what decides its value.
+
 ## Hand-overs of props
 
 An object can change what holds it during the shot. In **Attach / Parent**, turn on **Change from the playhead on** and choose a parent: from the current frame on, the object is held by it, without a jump. Choose **None (world)** at a later time to let it go. The section lists all hand-overs with their times.

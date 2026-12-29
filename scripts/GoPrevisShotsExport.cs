@@ -43,7 +43,7 @@ public partial class GoPrevisApp
                 cancellation.ThrowIfCancellationRequested();
                 _exportPart = ($"{item.Shot.Name} ({item.Index + 1} of {placed.Count}) · ", item.CutStart / total, item.Length / total);
                 var settings = JsonSerializer.Deserialize<ShotExportSettings>(JsonSerializer.Serialize(baseSettings))!;
-                settings.ExportAllCameras = false; settings.CameraId = ShotCamera(item.Shot).Id; settings.StartSeconds = item.Start; settings.EndSeconds = item.End;
+                settings.ExportAllCameras = false; settings.CameraId = ShotCamera(item.Shot).Id; settings.StateId = item.Shot.StateId; settings.StartSeconds = item.Start; settings.EndSeconds = item.End;
                 settings.OutputDirectory = Path.Combine(root, names[item.Index]);
                 results.Add(await ExportShotAsync(settings, cancellation));
                 string color = Path.Combine(settings.OutputDirectory, "color.mp4");
@@ -133,13 +133,13 @@ public partial class GoPrevisApp
                 var camera = ShotCamera(item.Shot);
                 async Task<(ImageTexture Picture, Transform3D View, float Lens)> Frame(double time)
                 {
-                    var pixels = await renderer!.PictureAsync(time, camera, cancellation);
+                    var pixels = await renderer!.PictureAsync(time, camera, cancellation, item.Shot.StateId);
                     using var image = Image.CreateFromData(width, height, false, Image.Format.Rgb8, pixels);
                     return (ImageTexture.CreateFromImage(image), camera.Rig.ShotCamera.GlobalTransform, camera.Rig.FocalLengthMm);
                 }
                 var first = await Frame(item.Start); var last = await Frame(item.End - 1.0 / _fps);
                 bool moves = !first.View.Origin.IsEqualApprox(last.View.Origin) || first.View.Basis.GetRotationQuaternion().AngleTo(last.View.Basis.GetRotationQuaternion()) > .002f || Math.Abs(first.Lens - last.Lens) > .01f;
-                string detail = $"{camera.Name} · {first.Lens:0.#} mm · {item.Length:0.##} s · {StoryboardTimecode(item.CutStart)}";
+                string detail = $"{camera.Name}{(item.Shot.StateId == "" ? "" : " · " + StateName(item.Shot.StateId))} · {first.Lens:0.#} mm · {item.Length:0.##} s · {StoryboardTimecode(item.CutStart)}";
                 panels.Add(new(item.Shot.Name + (moves ? "  start" : ""), detail, item.Shot.Notes, first.Picture));
                 if (moves) panels.Add(new(item.Shot.Name + "  end", $"{camera.Name} · {last.Lens:0.#} mm", "", last.Picture));
             }

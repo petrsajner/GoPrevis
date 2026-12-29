@@ -24,6 +24,12 @@ public sealed class ProjectData
     /// <summary>The shots in the order of the cut.</summary>
     public List<ShotData> Shots { get; set; } = new();
     public List<SoundData> Sounds { get; set; } = new();
+    /// <summary>Named variants of the scene and what differs in them or for single cameras.</summary>
+    public List<SceneStateData> States { get; set; } = new();
+    public List<StateChangeData> StateChanges { get; set; } = new();
+    /// <summary>The state the editor shows. Empty: the shared scene.</summary>
+    public string WorkingStateId { get; set; } = "";
+    public List<ContinuityCheckData> Checks { get; set; } = new();
     public ProjectProvenanceData? Provenance { get; set; }
 }
 
@@ -68,6 +74,9 @@ public sealed class ObjectData
     public string? LibraryModelId { get; set; }
     public float ModelUnitScale { get; set; } = 1;
     public bool ModelGrounded { get; set; }
+    /// <summary>Keeps the model at the height the replaced one had, so the pivot stays.</summary>
+    public float? ModelOffsetY { get; set; }
+    public ModelSourceData? ModelSource { get; set; }
     public float SourceScale { get; set; } = .01f;
     public bool Loop { get; set; } = true;
     public bool InPlace { get; set; }

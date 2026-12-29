@@ -53,6 +53,7 @@ public partial class GoPrevisApp
         if(!manual.IsFinite())return;
         if(group=="Scale")
             manual=new Vector3(Math.Clamp(manual.X,.05f,1000f),Math.Clamp(manual.Y,.05f,1000f),Math.Clamp(manual.Z,.05f,1000f));
+        if(WriteStateTransform(entry,group,manual,onlyAxis))return;
         bool hasProp=entry.Data.PropertyAnimation.Channels.Keys.Any(k=>k.StartsWith("Transform."+group+".",StringComparison.Ordinal));
         var list=TransformLayerRuntime.Channel(entry.Data.TransformAnimation,group);
         if(_autoKey||hasProp)

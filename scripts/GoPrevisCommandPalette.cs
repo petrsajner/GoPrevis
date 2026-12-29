@@ -156,6 +156,9 @@ public partial class GoPrevisApp
             new("Sound", "Import sound…", "WAV, MP3, FLAC, sound of a video", ImportSound),
 
             // Shots
+            new("Scene", "Scene states…", "One scene with differences for each scene or shot", OpenStatesDialog),
+            new("Scene", "Continuity checks…", "What must stay visible for a camera", OpenChecksDialog),
+            new("Scene", "Replace the model of the selected object…", "Keeps place, keys, children and part settings", () => ReplaceSelectedModel(false)),
             new("Shots", "Add shot", "Active camera · In/Out range or the rest of the scene", AddShot),
             new("Shots", "Cut the shot at the playhead", "The second part uses the active camera", SplitShotAtPlayhead),
             new("Shots", "Play the cut", "All shots, each through its camera", TogglePlayCut),
@@ -165,7 +168,7 @@ public partial class GoPrevisApp
 
             // Scene & Outliner
             new("Scene", "Open Scene Outliner", "Full-height hierarchy & locks", () => ShowCategory("Outliner")),
-            new("Scene", "Select all visible objects", "Ctrl+A", () => { var all = _entries.Where(e => IsEffectivelyVisible(e) && !IsEffectivelyLocked(e)).ToList(); SelectEntries(all); }),
+            new("Scene", "Select all visible objects", "Ctrl+A", () => { var all = _entries.Where(e => e.Shown && !IsEffectivelyLocked(e)).ToList(); SelectEntries(all); }),
             new("Scene", IsSoloActive ? "Exit Solo / Isolate mode" : "Solo / Isolate selected", "Shift+H", ToggleIsolateSelected),
             new("Scene", "Hide selected", "H", () => { if (_selected != null) ToggleObjectVisibility(_selected); }),
             new("Scene", "Lock environment / static props", "Protect background", LockEnvironmentObjects),

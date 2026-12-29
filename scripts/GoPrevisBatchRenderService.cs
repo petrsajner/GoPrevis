@@ -24,6 +24,8 @@ public partial class GoPrevisApp
         public required string Id { get; init; }
         public required string CameraId { get; init; }
         public required string CameraName { get; init; }
+        public required string StateId { get; init; }
+        public required HashSet<string>? Hidden { get; init; }
         public required string OutputDirectory { get; init; }
         public required int Width { get; init; }
         public required int Height { get; init; }
@@ -56,11 +58,17 @@ public partial class GoPrevisApp
         public string? Error { get; init; }
     }
 
+    sealed record BatchViewRecord(int FrameIndex, double TimeSeconds, string Fingerprint);
+
     sealed class BatchRenderItemResult
     {
         public required string Id { get; init; }
         public required string CameraId { get; init; }
         public required string CameraName { get; init; }
+        public string StateId { get; init; } = "";
+        public List<string> Hidden { get; init; } = new();
+        /// <summary>What the camera saw in every picture, so find_outdated_renders can tell later whether it changed.</summary>
+        public List<BatchViewRecord> Views { get; } = new();
         public required string OutputDirectory { get; init; }
         public string State { get; set; } = "pending";
         public string? Error { get; set; }
@@ -96,6 +104,8 @@ public partial class GoPrevisApp
         public int Progress { get; set; }
         public List<BatchRenderItemResult> Items { get; } = new();
         public List<object>? SegmentationLegend { get; set; }
+        /// <summary>Fingerprint to what it consists of, kept beside the manifest.</summary>
+        public Dictionary<string, Dictionary<string, string>> Contents { get; } = new(StringComparer.Ordinal);
 
         public object Describe(bool includeSamples = false) => new
         {
@@ -121,6 +131,8 @@ public partial class GoPrevisApp
                 id = i.Id,
                 cameraId = i.CameraId,
                 cameraName = i.CameraName,
+                stateId = i.StateId == "" ? "scene" : i.StateId,
+                hidden = i.Hidden.Count == 0 ? null : i.Hidden,
                 outputDirectory = i.OutputDirectory,
                 state = i.State,
                 error = i.Error,
@@ -136,6 +148,7 @@ public partial class GoPrevisApp
                 depthConversion = i.DepthConversion,
                 elapsedSeconds = Math.Round(i.ElapsedSeconds, 3),
                 files = i.Files,
+                views = includeSamples ? i.Views : null,
                 cameraSamples = includeSamples ? i.CameraSamples : null
             }).ToArray()
         };
@@ -334,6 +347,8 @@ public partial class GoPrevisApp
                                 Id = pid,
                                 CameraId = pj["cameraId"]?.GetValue<string>() ?? "",
                                 CameraName = pj["cameraName"]?.GetValue<string>() ?? "",
+                                StateId = pj["stateId"]?.GetValue<string>() is { } was && was != "scene" ? was : "",
+                                Hidden = pj["hidden"]?.Deserialize<List<string>>() ?? new(),
                                 OutputDirectory = pj["outputDirectory"]?.GetValue<string>() ?? "",
                                 State = "skipped_completed",
                                 RequestedFrames = pj["requestedFrames"]?.GetValue<int>() ?? files.Count,
@@ -347,7 +362,7 @@ public partial class GoPrevisApp
                                 DepthBitDepth = pj["depthBitDepth"]?.GetValue<int?>(),
                                 DepthConversion = pj["depthConversion"]?.GetValue<string>()
                             };
-                            restored.Files.AddRange(files);
+                            restored.Files.AddRange(files); restored.Views.AddRange(pj["views"]?.Deserialize<List<BatchViewRecord>>(BatchManifestJson) ?? new());
                             previouslyCompleted[pid] = restored;
                         }
                     }
@@ -382,6 +397,8 @@ public partial class GoPrevisApp
             string cameraId = McpText(job, "cameraId");
             var camEntry = _cameras.FirstOrDefault(c => c.Id == cameraId)
                 ?? throw new ArgumentException($"Batch job '{id}' references unknown cameraId '{cameraId}'.");
+
+            string jobState = McpStateId(job) ?? McpStateId(args) ?? _workingStateId; var hidden = McpHidden(job) ?? McpHidden(args);
 
             int width = job["width"]?.GetValue<int>() ?? defaultWidth;
             int height = job["height"]?.GetValue<int>() ?? defaultHeight;
@@ -439,7 +456,7 @@ public partial class GoPrevisApp
 
             var expectedFiles = new List<string>();
             bool canSkip = skipCompleted && previouslyCompleted.TryGetValue(id, out var prevItem) &&
-                           prevItem.CameraId == cameraId && prevItem.Width == width && prevItem.Height == height &&
+                           prevItem.CameraId == cameraId && prevItem.StateId == jobState && prevItem.Hidden.ToHashSet().SetEquals(hidden ?? new()) && prevItem.Width == width && prevItem.Height == height &&
                            prevItem.RequestedFrames == samples.Count;
 
             foreach (string pass in passes)
@@ -480,6 +497,8 @@ public partial class GoPrevisApp
                 Id = id,
                 CameraId = cameraId,
                 CameraName = camEntry.Name,
+                StateId = jobState,
+                Hidden = hidden,
                 OutputDirectory = jobOutputDir,
                 Width = width,
                 Height = height,
@@ -510,6 +529,8 @@ public partial class GoPrevisApp
                     Id = id,
                     CameraId = cameraId,
                     CameraName = camEntry.Name,
+                    StateId = jobState,
+                    Hidden = hidden?.OrderBy(h => h, StringComparer.Ordinal).ToList() ?? new(),
                     OutputDirectory = jobOutputDir,
                     State = "pending",
                     RequestedFrames = samples.Count,
@@ -535,6 +556,9 @@ public partial class GoPrevisApp
         string json = JsonSerializer.Serialize(state.Describe(includeSamples: true), BatchManifestJson);
         File.WriteAllText(tmp, json);
         File.Move(tmp, state.ManifestPath, true);
+        if (state.Contents.Count == 0) return;
+        string views = Path.Combine(state.OutputDirectory, BatchViewsFile);
+        File.WriteAllText(views + ".tmp", JsonSerializer.Serialize(state.Contents)); File.Move(views + ".tmp", views, true);
     }
 
     async Task ExecuteBatchRenderAsync(BatchRenderJobState state, List<BatchRenderItemSpec> specs, CancellationToken cancellation)
@@ -568,6 +592,11 @@ public partial class GoPrevisApp
                 state.SegmentationLegend = legend;
             }
 
+            // Jobs taken over from an earlier run keep the record of what they show.
+            string viewsPath = Path.Combine(state.OutputDirectory, BatchViewsFile);
+            if (state.Items.Any(i => i.State == "skipped_completed") && File.Exists(viewsPath))
+                try { foreach (var (key, content) in JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, string>>>(File.ReadAllText(viewsPath)) ?? new()) state.Contents[key] = content; }
+                catch (Exception error) when (error is IOException or JsonException) { GD.PushWarning("The record of earlier pictures cannot be read: " + error.Message); }
             WriteBatchManifest(state);
 
             int totalFrames = Math.Max(1, specs.Sum(s => s.Samples.Count));
@@ -626,7 +655,7 @@ public partial class GoPrevisApp
                     {
                         double minT = spec.Samples.Min(s => s.TimeSeconds);
                         double maxT = spec.Samples.Max(s => s.TimeSeconds);
-                        (depthNear, depthFar) = ComputeAutoFitDepthRange(spec.CameraId, minT, maxT);
+                        (depthNear, depthFar) = ComputeAutoFitDepthRange(spec.CameraId, minT, maxT, spec.StateId, spec.Hidden);
                     }
                     item.DepthNearMetres = depthNear;
                     item.DepthFarMetres = depthFar;
@@ -640,8 +669,10 @@ public partial class GoPrevisApp
                     }
 
                     var camEntry = _cameras.Single(c => c.Id == spec.CameraId);
+                    _sceneView = new(spec.StateId, spec.CameraId, spec.Hidden); SetTime(spec.Samples[0].TimeSeconds); var still = ShotStillBounds();
                     renderer = new FrameRenderer(this, new FrameRenderPlan
                     {
+                        StateId = spec.StateId, Hidden = spec.Hidden,
                         Directory = spec.OutputDirectory, Width = spec.Width, Height = spec.Height, Fps = spec.Fps, Passes = spec.Passes, Png = spec.ExportPng, Mp4 = spec.ExportMp4,
                         Depth16 = spec.Depth16Bit, DepthNear = depthNear, DepthFar = depthFar, NativeRigs = spec.IncludeNativeRigs, PoseTolerance = spec.PoseOcclusionTolerance,
                         AspectFit = spec.AspectFit, MaskObjects = segObjects
@@ -655,6 +686,8 @@ public partial class GoPrevisApp
                         foreach (var file in await renderer.RenderAsync(sampleTime, frameIndex, camEntry, linked.Token))
                             item.Files.Add(new BatchRenderFileRecord { Path = file.Path, Pass = file.Pass, Format = file.Format, Width = file.Width, Height = file.Height, FrameIndex = frameIndex, TimeSeconds = Math.Round(sampleTime, 6), CameraId = spec.CameraId });
 
+                        var content = ViewContent(camEntry, spec.Width, spec.Height, still); string fingerprint = Fingerprint(content); state.Contents[fingerprint] = content;
+                        item.Views.Add(new(frameIndex, Math.Round(sampleTime, 9), fingerprint));
                         if (spec.CameraSamples)
                             item.CameraSamples.Add(CameraProjectionMath.DescribeCameraSample(spec.CameraId, spec.CameraName, sampleTime, renderer.Setup));
 
@@ -685,6 +718,7 @@ public partial class GoPrevisApp
                 finally
                 {
                     if (renderer != null) await renderer.DisposeAsync();
+                    _sceneView = null;
                     WriteBatchManifest(state);
                 }
             }

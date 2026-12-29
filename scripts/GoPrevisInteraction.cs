@@ -119,7 +119,7 @@ public partial class GoPrevisApp
         var excluded=new Godot.Collections.Array<Rid>();
         foreach(var c in _cameras.Where(c=>!c.Rig.IsVisibleInTree()||c.Locked))
             foreach(var body in Descendants(c.Rig).OfType<CollisionObject3D>())excluded.Add(body.GetRid());
-        foreach(var e in _entries.Where(e=>!IsEffectivelyVisible(e)||!e.Node.IsVisibleInTree()||IsEffectivelyLocked(e)))
+        foreach(var e in _entries.Where(e=>!e.Shown||!e.Node.IsVisibleInTree()||IsEffectivelyLocked(e)))
             foreach(var body in Descendants(e.Node).OfType<CollisionObject3D>())excluded.Add(body.GetRid());
         query.Exclude=excluded;return query;
     }
