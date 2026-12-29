@@ -41,6 +41,16 @@ An **asterisk (*)** beside the project name in the header and native title means
 
 Closing the application, opening another project, creating a new scene or opening the demo protects unsaved work with **Save / Discard / Cancel**. Save completes before the requested action; an untitled project first opens Save As. Cancelling that picker or a failed save cancels the pending action. Discard continues without saving; Cancel keeps the current project open. Active AI/export work is cancelled and allowed to restore the working scene before deciding whether it needs saving; completed AI provider work remains in the existing resumable session.
 
+### Missing files
+
+A project opens even when some of its files cannot be found or read. A missing model is shown as a red box that never appears in exported frames; an actor plays its remaining clips; a missing texture or camera background is left out. Nothing is removed from the project, and it can be edited and saved as usual. **File > Missing files…** lists what is missing and offers:
+
+- **Choose file…** for the selected item. Other missing files in the same folder are found with it.
+- **Search folder…** including its subfolders. Files are matched by name, by the name of the object or by the name of the motion clip.
+- **Check again** after the files are back in their original place.
+
+After a project is saved, the original model, motion and image files can be moved or deleted: GoPrevis continues from the copies in the `.assets` folder or in the scene archive.
+
 ## Removing timeline animation
 
 Click the timeline element to select it, then press **Delete**. Motion clips (human and animal), transform/lens keys, path points, pose-correction keys and camera movement spans are removable. Right-click a clip for its **Delete** action; right-click a key removes the targeted key. Selected animation is visibly highlighted. After deletion the selection clears; another Delete without a selection does not remove another clip or a scene object.
@@ -333,6 +343,10 @@ MP4-only export removes its temporary PNG cache after encoding but retains pose 
 **→ Vividia (0.20.0).** When Vividia or Vividia Pro is on the same computer, the *Shot exported* window offers **→ Vividia** / **→ Vividia Pro**. Vividia writes `vividia-app.json` into its data folder (`%LOCALAPPDATA%\com.vividia.desktop` / `com.vividia.pro`) at every start; GoPrevis starts that program with `--goprevis <export folder>`. A running Vividia takes the folder from the second launch, one that is not running starts and takes it, and imports the colour, depth and pose passes with the manifest's camera and shot content. The button is absent when no Vividia is found; a launch failure is reported.
 
 The existing **Export frame** action remains available for a clean **PNG at the project resolution from the active camera** with JSON shot data.
+
+Mask, depth and normal passes contain exact values: every pixel of an object has exactly the colour of its legend entry. Masks and depth are rendered without antialiasing, because blended edge pixels would belong to no object and to no distance. The dialog and `render_batch` assign the same colours; lights and Nulls take none.
+
+**Save** during an export or while AI Director works is carried out as soon as the operation ends.
 
 ## Navigation and lighting
 

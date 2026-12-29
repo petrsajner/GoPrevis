@@ -1,3 +1,16 @@
+# Unreleased — reliability
+
+Verified on Windows x64 with Godot 4.7.2 .NET and .NET 10 from source (0 warnings, 0 errors). The new suite `--reliability-test` covers it with 45 checks in a window and 36 headless.
+
+- A project saves after its original files are moved or deleted, and opens without files that are missing or damaged (**File > Missing files…**).
+- Saving never replaces a bundled file with different content, so objects that share a file and the `.bak` project keep theirs.
+- A failed import leaves the scene and Redo as they were.
+- Masks match their legend exactly (42,051 of 42,051 covered pixels for 40 objects; before, colours were up to 7 levels off). Depth and normals use the same correction.
+- The camera list follows the opened project, Play at the end starts over, Ctrl+S during an export saves afterwards, and other commands say why they wait.
+- Speed and loop of an object without clips are Undo steps, and auto-save notices every edit.
+
+Passed `GOPREVIS_UNIT_TESTS passed=154 failed=0` and 43 integration suites. All 11 projects in `examples` and the project folder saved to a new place and reopened with identical content. Not run: paid AI suites, credential isolation, Vividia link, Python environment and release media.
+
 # GoPrevis 0.32.1 Alpha
 
 Verified on Windows x64 with Godot 4.7.2 .NET and .NET 10 (0 warnings, 0 errors). Adds a native loopback-only **Streamable HTTP MCP** server (`scripts/Mcp/GoPrevisMcpHttpServer.cs`) hosted directly inside the running GoPrevis editor at `http://127.0.0.1:43900/mcp` (fallback ports `43900–43909`, aligned outside Vividia's `43700–43799` and GIS Studio's `43800–43899` blocks):
