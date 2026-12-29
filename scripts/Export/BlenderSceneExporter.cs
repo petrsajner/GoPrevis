@@ -23,18 +23,11 @@ public static class BlenderSceneExporter
 
         if (OperatingSystem.IsWindows())
         {
-            foreach (string root in new[] {
-                Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.ProgramFiles), "Blender Foundation"),
-                Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "Programs", "Blender Foundation") })
-            {
-                if (!Directory.Exists(root)) continue;
-                try
-                {
-                    foreach (string directory in Directory.EnumerateDirectories(root, "Blender*").OrderByDescending(ParseDirectoryVersion))
-                        candidates.Add(Path.Combine(directory, filename));
-                }
-                catch (Exception error) when (error is UnauthorizedAccessException or IOException) { }
-            }
+            string programs = System.Environment.GetFolderPath(System.Environment.SpecialFolder.ProgramFiles);
+            string local = System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData);
+            // The last three hold a Blender unpacked from its .zip, such as blender-5.3.0-windows-x64.
+            candidates.AddRange(new[] { Path.Combine(programs, "Blender Foundation"), Path.Combine(local, "Programs", "Blender Foundation"), local, Path.Combine(local, "Programs"), programs }
+                .SelectMany(root => FindInstalled(root, filename)));
         }
         if (OperatingSystem.IsMacOS()) candidates.Add("/Applications/Blender.app/Contents/MacOS/Blender");
         foreach (string? candidate in candidates)
@@ -48,10 +41,22 @@ public static class BlenderSceneExporter
         return null;
     }
 
+    /// <summary>Blender folders directly inside a folder, the newest version first.</summary>
+    internal static string[] FindInstalled(string root, string filename)
+    {
+        try
+        {
+            return !Directory.Exists(root) ? Array.Empty<string>() : Directory.GetDirectories(root, "Blender*")
+                .Select(directory => (Path: Path.Combine(directory, filename), Version: ParseDirectoryVersion(directory)))
+                .Where(found => File.Exists(found.Path)).OrderByDescending(found => found.Version).Select(found => found.Path).ToArray();
+        }
+        catch (Exception error) when (error is UnauthorizedAccessException or IOException) { return Array.Empty<string>(); }
+    }
+
     static Version ParseDirectoryVersion(string directory)
     {
-        string name = Path.GetFileName(directory).Replace("Blender", "", StringComparison.OrdinalIgnoreCase).Trim();
-        return Version.TryParse(name, out var version) ? version : new Version(0, 0);
+        var number = System.Text.RegularExpressions.Regex.Match(Path.GetFileName(directory), @"\d+(\.\d+)+");
+        return Version.TryParse(number.Value, out var version) ? version : new Version(0, 0);
     }
 
     public static async Task ConvertAsync(string executable, string animatedGlb, string outputBlend, CancellationToken cancellationToken = default)

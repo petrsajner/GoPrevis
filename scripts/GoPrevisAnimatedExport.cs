@@ -24,6 +24,7 @@ public partial class GoPrevisApp
     string? ConfiguredBlender()
     {
         string? preferred=File.Exists(BlenderPathSetting)?File.ReadAllText(BlenderPathSetting).Trim():null;
+        // A Blender that was moved or updated leaves an old path here: any other installed one is used.
         return BlenderSceneExporter.FindExecutable(preferred);
     }
 
@@ -155,7 +156,7 @@ public partial class GoPrevisApp
             }
             if(ext==".blend")
             {
-                Progress("Blender is packing the scene and animation…",90);
+                Progress("Blender is packing the scene and animation…\n"+blender,90);
                 await BlenderSceneExporter.ConvertAsync(blender!,animated,result,cancel.Token);
             }
             cancel.Token.ThrowIfCancellationRequested();
