@@ -19,9 +19,7 @@ public partial class GoPrevisApp
     void SaveProjectAs()=>ChooseProjectSaveAs(SaveTo);
     void ChooseProjectSaveAs(Action<string> save,Action? cancel=null)
     {
-        ChooseFile("Save project as",FileDialog.FileModeEnum.SaveFile,new[]{"*.goprevis ; GoPrevis project"},save,cancel);
-        if(_projectPath!="")_fileDialog.CurrentDir=Path.GetDirectoryName(Path.GetFullPath(_projectPath))!;
-        _fileDialog.CurrentFile=ProjectDisplayName+".goprevis";_fileDialog.GetLineEdit().SelectAll();
+        ChooseFile("Save project as",FileDialog.FileModeEnum.SaveFile,new[]{"*.goprevis ; GoPrevis project"},save,cancel,ProjectDirectory,ProjectDisplayName+".goprevis","project");
     }
 
     void RebindSavedProjectHistory(string previous,string saved)=>_documentStore.RebindPaths(previous,saved);

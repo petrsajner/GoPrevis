@@ -17,10 +17,7 @@ public partial class GoPrevisApp
                 string path = SceneArchive.IsArchive(selected) ? selected : selected + SceneArchive.Extension;
                 SaveSceneArchive(path, string.Equals(Path.GetFullPath(path), _projectPath,
                     OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
-            });
-        if (!string.IsNullOrEmpty(_projectPath)) _fileDialog.CurrentDir = Path.GetDirectoryName(Path.GetFullPath(_projectPath))!;
-        _fileDialog.CurrentFile = ProjectDisplayName + SceneArchive.Extension;
-        _fileDialog.GetLineEdit().SelectAll();
+            }, directory: ProjectDirectory, file: ProjectDisplayName + SceneArchive.Extension, purpose: "project");
     }
 
     void SaveSceneArchive(string path, bool makeCurrent)

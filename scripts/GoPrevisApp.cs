@@ -337,7 +337,7 @@ public partial class GoPrevisApp : Control
     void ImportMotion() { if(OperationRunning())return; ChooseFile("Import BVH motion capture", FileDialog.FileModeEnum.OpenFile, new[] { "*.bvh ; BVH motion capture" }, path =>
     {
         Entry target = ImportMotionClip(path, (float)_sourceScale.Value); Select(target);ShowInspectorSection("Motion"); SetTime(SelectedClip?.Start??0); Status("Appended " + Path.GetFileName(path) + " · overlap clips to blend.");
-    }); }
+    },purpose:"motion"); }
     void ApplySample(string path)
     {
         path = path.StartsWith("res://") ? SamplePath(path[6..]) : path;
@@ -383,7 +383,7 @@ public partial class GoPrevisApp : Control
     }
 
     void ImportModel() { if(OperationRunning())return; ChooseFile("Import prepared 3D model", FileDialog.FileModeEnum.OpenFile, new[] { "*.glb,*.gltf,*.fbx ; Animated 3D models" }, path =>
-    { var before = Snapshot(); var data = new ObjectData { Kind = "imported", Name = Path.GetFileNameWithoutExtension(path), ModelPath = path }; var entry = RestoreObject(data, "");CapturePropertyEditBaseline();PushUndoSnapshot(before);InitializeNativeClip(entry);Select(entry);SetTime(_time); Status("Imported model."); }); }
+    { var before = Snapshot(); var data = new ObjectData { Kind = "imported", Name = Path.GetFileNameWithoutExtension(path), ModelPath = path }; var entry = RestoreObject(data, "");CapturePropertyEditBaseline();PushUndoSnapshot(before);InitializeNativeClip(entry);Select(entry);SetTime(_time); Status("Imported model."); },purpose:"model"); }
     Godot.Collections.Dictionary IntersectSceneRay(PhysicsRayQueryParameters3D query)
     {
         return AssetRuntimeCache.IntersectRay(_world.GetWorld3D(), query);
@@ -737,8 +737,6 @@ public partial class GoPrevisApp : Control
         _selectionBoxMesh.SurfaceEnd(); _selectionBox.GlobalTransform = Transform3D.Identity;
     }
 
-    void ChooseFile(string title, FileDialog.FileModeEnum mode, string[] filters, Action<string> action,Action? cancelled=null)
-    { SetPlaying(false); _fileAction = action;_fileCancelled=cancelled; _fileDialog.Title = title; _fileDialog.FileMode = mode; _fileDialog.Filters = filters; _fileDialog.PopupCentered(new Vector2I(900, 600)); }
     void Status(string text) { if (_status != null) _status.Text = text; }
     void Error(string message) { Status(message); _message.Title = "GoPrevis — action could not be completed"; _message.DialogText = message; _message.PopupCentered(new Vector2I(640, 230)); GD.PushWarning(message); }
     void NewScene()=>RequestProjectTransition(NewSceneCore,"creating a new scene");
@@ -913,7 +911,7 @@ public partial class GoPrevisApp : Control
         var writeError=gltf.WriteToFilesystem(state,target);
         if(writeError!=Godot.Error.Ok)throw new InvalidOperationException("Could not write packed GLB asset ("+writeError+").");
     }
-    void OpenProject() { if(OperationRunning())return; ChooseFile("Open GoPrevis project", FileDialog.FileModeEnum.OpenFile, new[] { "*.goprevis,*.goprevispack,*.genprevis,*.previs ; GoPrevis projects and scene archives" },path=>RequestProjectTransition(()=>LoadProjectFromPath(path),"opening another project")); }
+    void OpenProject() { if(OperationRunning())return; ChooseFile("Open GoPrevis project", FileDialog.FileModeEnum.OpenFile, new[] { "*.goprevis,*.goprevispack,*.genprevis,*.previs ; GoPrevis projects and scene archives" },path=>RequestProjectTransition(()=>LoadProjectFromPath(path),"opening another project"),purpose:"project"); }
     void LoadProjectFromPath(string path)
     {
         if (SceneArchive.IsArchive(path)) { OpenSceneArchive(path); return; }
@@ -922,7 +920,7 @@ public partial class GoPrevisApp : Control
         ReportMissingFiles();
     }
     void PushUndoSnapshot(ProjectData document) => _documentStore.PushUndo(document, _projectPath);
-    void ExportFrame() { if(OperationRunning())return; ChooseFile("Export "+ActiveCameraName+" frame ("+ProjectResolution.X+" × "+ProjectResolution.Y+")", FileDialog.FileModeEnum.SaveFile, new[] { "*.png ; PNG image" }, path => { _ = ExportFrameSafe(path); }); }
+    void ExportFrame() { if(OperationRunning())return; ChooseFile("Export "+ActiveCameraName+" frame ("+ProjectResolution.X+" × "+ProjectResolution.Y+")", FileDialog.FileModeEnum.SaveFile, new[] { "*.png ; PNG image" }, path => { _ = ExportFrameSafe(path); },file:ProjectDisplayName+" "+ActiveCameraName+".png",purpose:"export"); }
     async Task ExportFrameSafe(string path) { try { await RenderFrame(path); Status("Exported clean "+ProjectResolution.X+" × "+ProjectResolution.Y+" camera frame and shot metadata."); } catch(Exception ex) { Error(ex.Message); } }
     async Task RenderFrame(string path)
     {

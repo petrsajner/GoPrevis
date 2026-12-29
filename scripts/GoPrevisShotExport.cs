@@ -32,9 +32,9 @@ public partial class GoPrevisApp
     async Task OpenShotExportAsync(int? range=null)
     {
         if(OperationRunning())return;
-        if(_shotExportDialog==null)BuildShotExportDialog();
+        bool first=_shotExportDialog==null;if(first)BuildShotExportDialog();
         _shotExportName.Text=string.IsNullOrEmpty(_projectPath)?"Shot":Path.GetFileNameWithoutExtension(_projectPath);
-        _shotExportResolution.SetItemText(0,"Project · "+ProjectResolution.X+" × "+ProjectResolution.Y);_shotExportResolution.Select(0);
+        _shotExportResolution.SetItemText(0,"Project · "+ProjectResolution.X+" × "+ProjectResolution.Y);_shotExportResolution.Select(0);if(first&&ExportPresets.Last is {} last)ApplyExportPreset(last);
         EnsureOptionId(_shotExportFps,_fps,_fps+" fps");
         _shotExportFps.Select(Enumerable.Range(0,_shotExportFps.ItemCount).FirstOrDefault(i=>_shotExportFps.GetItemId(i)==_fps));
         _shotExportPoseLayout.Select(_entries.Any(e=>e.NativeTrack!=null)?1:0);
@@ -112,12 +112,12 @@ public partial class GoPrevisApp
         var presetQuick=Button("Quick Preview (MP4)",()=>ApplyShotExportPreset("QuickPreview"));presetQuick.TooltipText="Half-res Color MP4 for fast editorial review";presetQuick.SizeFlagsHorizontal=SizeFlags.ExpandFill;presetQuick.AddThemeFontSizeOverride("font_size",11);
         var presetAi=Button("AI Control Pack",()=>ApplyShotExportPreset("AiControlPack"));presetAi.TooltipText="Color + 16-bit Depth + Pose (MP4 + PNG sequences) for AI video generation";presetAi.SizeFlagsHorizontal=SizeFlags.ExpandFill;presetAi.AddThemeFontSizeOverride("font_size",11);
         var presetPro=Button("Full 5-Pass Pro",()=>ApplyShotExportPreset("FullFivePass"));presetPro.TooltipText="All 5 passes: Color, 16-bit Depth, Normal, Mask, and Pose (MP4 + PNG)";presetPro.SizeFlagsHorizontal=SizeFlags.ExpandFill;presetPro.AddThemeFontSizeOverride("font_size",11);
-        var presetRow=Row(Text("Presets",11,true),presetQuick,presetAi,presetPro);presetRow.AddThemeConstantOverride("separation",4);
+        var presetRow=Row(Text("Presets",11,true),presetQuick,presetAi,presetPro,BuildExportPresetMenu());presetRow.AddThemeConstantOverride("separation",4);
         box.AddChild(presetRow);
         _shotExportSummary=Text("",12,true);_shotExportSummary.AutowrapMode=TextServer.AutowrapMode.WordSmart;box.AddChild(_shotExportSummary);
         _shotExportName=new LineEdit{PlaceholderText="Shot name"};box.AddChild(_shotExportName);
-        _shotExportFolder=new LineEdit{Text=Path.Combine(OS.GetSystemDir(OS.SystemDir.Documents),"GoPrevis Exports"),SizeFlagsHorizontal=SizeFlags.ExpandFill};box.AddChild(Row(_shotExportFolder,Button("Browse…",()=>_shotExportFolderDialog!.PopupCentered(new Vector2I(900,600)))));
-        _shotExportFolderDialog=new FileDialog{Access=FileDialog.AccessEnum.Filesystem,FileMode=FileDialog.FileModeEnum.OpenDir,UseNativeDialog=false,Title="Choose export folder"};_shotExportFolderDialog.DirSelected+=path=>_shotExportFolder.Text=path;_shotExportDialog.AddChild(_shotExportFolderDialog);
+        _shotExportFolder=new LineEdit{Text=Path.Combine(OS.GetSystemDir(OS.SystemDir.Documents),"GoPrevis Exports"),SizeFlagsHorizontal=SizeFlags.ExpandFill};box.AddChild(Row(_shotExportFolder,Button("Browse…",()=>{for(string? folder=_shotExportFolder.Text;!string.IsNullOrEmpty(folder);folder=Path.GetDirectoryName(folder))if(Directory.Exists(folder)){_shotExportFolderDialog!.CurrentDir=folder;break;}_shotExportFolderDialog!.PopupCentered(new Vector2I(900,600));})));
+        _shotExportFolderDialog=new FileDialog{Access=FileDialog.AccessEnum.Filesystem,FileMode=FileDialog.FileModeEnum.OpenDir,UseNativeDialog=SystemFileWindows,Title="Choose export folder"};_shotExportFolderDialog.DirSelected+=path=>_shotExportFolder.Text=path;_shotExportDialog.AddChild(_shotExportFolderDialog);
         _shotExportCamera=new OptionButton{SizeFlagsHorizontal=SizeFlags.ExpandFill,FitToLongestItem=false,ClipText=true};
         _shotExportRange=new OptionButton{SizeFlagsHorizontal=SizeFlags.ExpandFill,FitToLongestItem=false,ClipText=true};_shotExportRange.AddItem("Full shot");_shotExportRange.AddItem("Work area");
         box.AddChild(Row(_shotExportCamera,_shotExportRange));
@@ -248,7 +248,7 @@ public partial class GoPrevisApp
         var settings=new ShotExportSettings{OutputDirectory=Path.Combine(_shotExportFolder.Text,name+"-"+Guid.NewGuid().ToString("N")[..6]),Width=dimensions.X,Height=dimensions.Y,Fps=_shotExportFps.GetSelectedId(),StartSeconds=start,EndSeconds=end,ExportMp4=_shotExportFormat.Selected!=2,ExportPngSequence=_shotExportFormat.Selected!=1,IncludeColor=_shotExportColor.ButtonPressed,IncludeDepth=_shotExportDepth.ButtonPressed,IncludePose=_shotExportPose.ButtonPressed,IncludeNormal=_shotExportNormal.ButtonPressed,IncludeSegmentation=_shotExportSegmentation.ButtonPressed,Depth16Bit=_shotExportDepth16.ButtonPressed,IncludeNativeRigs=_shotExportPoseLayout.Selected==1,CameraId=allCameras?"":SelectedShotExportCameraId(),ExportAllCameras=allCameras,DepthNear=(float)_shotExportDepthNear.Value,DepthFar=(float)_shotExportDepthFar.Value};
         try
         {
-            settings.Validate(_duration);_exportCancellation=new();_shotExportCurtain!.Show();_shotExportCurtain.GrabFocus();_shotExportProgressDialog!.GetOkButton().Disabled=false;_shotExportProgress.Value=0;_shotExportProgressDialog.PopupCentered(new Vector2I(490,150));
+            settings.Validate(_duration);RememberExportSettings();_exportCancellation=new();_shotExportCurtain!.Show();_shotExportCurtain.GrabFocus();_shotExportProgressDialog!.GetOkButton().Disabled=false;_shotExportProgress.Value=0;_shotExportProgressDialog.PopupCentered(new Vector2I(490,150));
             if(SelectedAllShots())
             {
                 var cut=await ExportAllShotsAsync(settings,_exportCancellation.Token);

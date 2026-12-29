@@ -38,7 +38,7 @@ public partial class GoPrevisApp
         // The camera in view is saved with the project, but looking through another one does not change the scene.
         return ProjectDocumentStore.ComputeSha256Hex(JsonSerializer.SerializeToUtf8Bytes(serializable,ChangeJson))+"|"+ActiveCameraId;
     }
-    void MarkProjectClean(string? fileText=null){_documentStore.MarkClean(_projectPath,ProjectContentHash(),fileText);ClearRecoverySnapshot();}
+    void MarkProjectClean(string? fileText=null){_documentStore.MarkClean(_projectPath,ProjectContentHash(),fileText);ClearRecoverySnapshot();RememberRecentProject();}
     void SetProjectDirty(bool dirty)=>_documentStore.SetDirty(dirty);
     void RefreshProjectDirtyState()=>_documentStore.RefreshDirty(_projectPath,ProjectContentHash);
     void PollProjectDirtyState(double delta)

@@ -60,7 +60,7 @@ public partial class GoPrevisApp
                 Directory.CreateDirectory(Path.GetDirectoryName(BlenderPathSetting)!);
                 File.WriteAllText(BlenderPathSetting,path);
                 next(path);
-            });
+            },purpose:"blender");
     }
     void ChooseAnimatedExportPath(string ext,string? blender)
     {
@@ -69,10 +69,7 @@ public partial class GoPrevisApp
         {
             if(!file.EndsWith(ext,StringComparison.OrdinalIgnoreCase))file+=ext;
             RunSafeAsync(()=>WriteAnimatedSceneAsync(file,blender,overwrite:true),"Animated scene export");
-        });
-        if(!string.IsNullOrWhiteSpace(_projectPath))_fileDialog.CurrentDir=Path.GetDirectoryName(_projectPath)!;
-        _fileDialog.CurrentFile=ProjectDisplayName+ext;
-        _fileDialog.GetLineEdit().SelectAll();
+        },directory:ProjectDirectory,file:ProjectDisplayName+ext,purpose:"export");
     }
 
     // Conventional export uses the full timeline even when preview playback loops a work area.

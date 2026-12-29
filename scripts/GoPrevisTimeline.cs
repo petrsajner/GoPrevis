@@ -12,7 +12,12 @@ public partial class GoPrevisApp
     partial class TimelineView : Control
     {
         public GoPrevisApp App = null!;
-        private const float Left = 180, Top = 24, RowHeight = 24;
+        private const float RowHeight = 24;
+        /// <summary>Above the dope sheet the view shows only the motion clips, in the same columns as the keys below.</summary>
+        internal bool MotionOnly;
+        private Rect2 KeyColumn => App._animationDope is { Size.X: > 1 } keys ? keys.TimeColumn : new Rect2(180, 0, Math.Max(1, Size.X - 198), 0);
+        private float Left => MotionOnly ? KeyColumn.Position.X : 180;
+        private float Top => MotionOnly ? 1 : 24;
         private const double KeyTolerance = .00001;
         private readonly HashSet<string> _expanded = new();
         private Entry? _dragEntry, _dragPathEntry, _dragKeyEntry;
@@ -29,7 +34,7 @@ public partial class GoPrevisApp
         private string _dragKeyChannel = "All";
         private string _selectedKeyTarget = "", _selectedKeyChannel = "";
         private double _selectedKeyTime = double.NaN;
-        private float TrackWidth => Math.Max(1, Size.X - Left - 18);
+        private float TrackWidth => MotionOnly ? KeyColumn.Size.X : Math.Max(1, Size.X - Left - 18);
         private float X(double seconds) => Left + TrackWidth * (float)((seconds-ViewStart) / ViewDuration);
         private double Seconds(float x) => Math.Clamp(ViewStart+(x - Left) / TrackWidth * ViewDuration, 0, App._duration);
         private double Snap(double seconds) => Math.Clamp(Math.Round(seconds * App._fps) / App._fps, 0, App._duration);
@@ -45,6 +50,13 @@ public partial class GoPrevisApp
             get
             {
                 var rows = new List<TrackRow>();
+                if (MotionOnly)
+                {
+                    foreach (Entry entry in App._entries)
+                        if ((entry.Data.MotionClips.Count > 0 || entry.NativeTrack == null && entry.Player != null && entry.Animation != "") && (App._animationSelectedOnly?.ButtonPressed != true || App._selected == entry))
+                            rows.Add(new TrackRow("Motion", entry.Data.Name, Object: entry));
+                    return rows;
+                }
                 foreach (CameraEntry camera in App._cameras)
                 {
                     rows.Add(new TrackRow("Transform", camera.Name, Camera: camera));
@@ -84,7 +96,9 @@ public partial class GoPrevisApp
         public void UpdateMinimumHeight()
         {
             if (App == null) return;
-            CustomMinimumSize = new Vector2(0, Top + Rows.Count * RowHeight + 14);
+            int count = Rows.Count;
+            CustomMinimumSize = new Vector2(0, Top + count * RowHeight + (MotionOnly ? 0 : 14));
+            App.FitMotionLane(count);
             QueueRedraw();
         }
         public void ExpandObject(string id)
@@ -312,6 +326,7 @@ public partial class GoPrevisApp
             {
                 float x = Left + TrackWidth * i / ticks;
                 DrawLine(new Vector2(x, Top - 6), new Vector2(x, end), App._line);
+                if (MotionOnly) continue;
                 string label=TimelineTimeText.Label(ViewStart+ViewDuration*i/ticks,ViewDuration);
                 DrawString(font, new Vector2(Math.Min(x, Size.X - 34), 15), label, fontSize: 11, modulate: App._muted);
             }

@@ -72,6 +72,7 @@ public partial class GoPrevisApp
         _animationAnimatedOnly.TooltipText="Show only genuinely animated channels (2+ changing keyframes). Press U anywhere to toggle.";
         _animationSelectedOnly.TooltipText="Show the selected scene object's properties. Pinned channels remain available.";
         _animationPinnedOnly.TooltipText="Show only starred channels. Click a property's star to pin or unpin it.";
+        _animationSelectedOnly.Toggled+=_=>_timeline.UpdateMinimumHeight();
         foreach(var filter in new[]{_animationAnimatedOnly,_animationSelectedOnly,_animationPinnedOnly}){filter.AddThemeFontSizeOverride("font_size",11);filter.Toggled+=_=>RefreshAnimationWorkspace();toolbar.AddChild(filter);}
         var expand=Button("Expand",ShowAnimationExpandMenu);_animationExpandButton=expand;expand.TooltipText="Expand all properties, expand animated properties (U), or collapse the hierarchy.";toolbar.AddChild(expand);
         var key=Button("◇ Key",()=>KeyAnimationChannels(ActiveAnimationChannels));_animationKeyButton=key;key.TooltipText="Key selected properties at the playhead (K). Each XYZ axis is an independent channel.";toolbar.AddChild(key);
@@ -107,7 +108,7 @@ public partial class GoPrevisApp
         _animationGraph.SelectionChanged+=RefreshAnimationKeyFields;
         _animationKeyControls=BuildAnimationKeyControls();workspace.AddChild(_animationKeyControls);workspace.MoveChild(_animationKeyControls,1);
         _animationGraphPanel=CompactPanel(graphSplit,2,2);_animationGraphPanel.SizeFlagsVertical=SizeFlags.ExpandFill;workspace.AddChild(_animationGraphPanel);
-        workspace.Resized+=()=>ApplyAnimationToolbarLayout();
+        workspace.Resized+=()=>{ApplyAnimationToolbarLayout();_timeline.UpdateMinimumHeight();};
         timelinePane.AddChild(workspace);SetAnimationWorkspaceMode("Dope sheet");
     }
 
@@ -206,7 +207,7 @@ public partial class GoPrevisApp
             _animationSelectionFromGroup=false;
         }
         foreach(var pair in _animationModes)pair.Value.ButtonPressed=pair.Key==mode;
-        if(_animationLegacyPanel!=null)_animationLegacyPanel.Visible=mode=="Clips";
+        _timeline.MotionOnly=mode!="Clips";_timeline.UpdateMinimumHeight();
         if(_animationDopePanel!=null)_animationDopePanel.Visible=mode=="Dope sheet";
         if(_animationGraphPanel!=null)_animationGraphPanel.Visible=mode=="Graph";
         if(_animationKeyControls!=null)_animationKeyControls.Visible=mode!="Clips"&&((mode=="Graph"?_animationGraph?.SelectedKeyCount:_animationDope?.SelectedKeyCount)??0)>0;
@@ -218,6 +219,15 @@ public partial class GoPrevisApp
         if(_animationFitValues!=null)_animationFitValues.Visible=mode=="Graph";
         ApplyAnimationToolbarLayout(true);
         RefreshAnimationWorkspace();
+    }
+
+    /// <summary>In the dope sheet the motion clips stay above the keys, up to two fifths of the panel; the Clips tab shows every track.</summary>
+    void FitMotionLane(int rows)
+    {
+        if(_animationLegacyPanel==null||_animationWorkspace==null)return;bool full=_animationWorkspaceMode=="Clips";
+        _animationLegacyPanel.Visible=full||_animationWorkspaceMode=="Dope sheet"&&rows>0;
+        _animationLegacyPanel.SizeFlagsVertical=full?SizeFlags.ExpandFill:SizeFlags.Fill;
+        _animationLegacyPanel.CustomMinimumSize=full?Vector2.Zero:new Vector2(0,Math.Min(rows*24+6,Math.Max(30,_animationWorkspace.Size.Y*.4f)));
     }
 
     PopupMenu? _animationExpandMenu;
@@ -416,6 +426,7 @@ public partial class GoPrevisApp
     {
         if(_animationWorkspaceMode=="Clips"||_animationWorkspace==null||!_animationWorkspace.IsVisibleInTree())return false;
         var focus=GetViewport().GuiGetFocusOwner();bool inside=focus!=null&&(_animationWorkspace==focus||_animationWorkspace.IsAncestorOf(focus));
+        if(focus==_timeline)return false;
         if(!inside||focus is LineEdit or TextEdit)return false;
         if(!key.CtrlPressed&&!key.AltPressed&&!key.MetaPressed&&key.Keycode==Key.K){KeyAnimationChannels(ActiveAnimationChannels);return true;}
         if(key.Keycode==Key.F9)
@@ -475,6 +486,7 @@ public partial class GoPrevisApp
         const float Top=24,RowHeight=24;
         float Left=>HierarchyOnly?Size.X:Math.Clamp(Size.X*.23f,220,320);
         float TrackWidth=>Math.Max(1,Size.X-Left-12);
+        internal Rect2 TimeColumn=>new(Left,0,TrackWidth,Size.Y);
         double _viewStart=>App._animationTimeRange.Start;
         float HeaderOffset=>GetParent() is ScrollContainer scroll?scroll.ScrollVertical:0;
         readonly HashSet<(string Channel,string Key)> _keys=new();

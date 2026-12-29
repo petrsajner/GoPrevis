@@ -132,7 +132,8 @@ public partial class GoPrevisApp
 
     List<PaletteCommand> BuildCommandPaletteEntries()
     {
-        var list = new List<PaletteCommand>
+        var list = RecentProjects.Select(path => new PaletteCommand("Open recent", System.IO.Path.GetFileNameWithoutExtension(path), System.IO.Path.GetDirectoryName(path) ?? "", () => OpenRecentProject(path))).ToList();
+        list.AddRange(new List<PaletteCommand>
         {
             // Transform & Tools
             new("Tool", "Arrange (floor drag)", "Q", () => SetTransformTool(TransformToolMode.Arrange)),
@@ -210,7 +211,7 @@ public partial class GoPrevisApp
             new("Tools", "Project setup…", "Aspect ratio & FPS", OpenProjectSetup),
             new("Tools", "Preferences & navigation…", NavigationPreset, OpenPreferencesDialog),
             new("Help", "Open English PDF User Guide", "Manual", OpenBundledPdfManual)
-        };
+        });
 
         // Live scene cameras
         foreach (var cam in _cameras)

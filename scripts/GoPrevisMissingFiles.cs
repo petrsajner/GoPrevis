@@ -196,14 +196,14 @@ public partial class GoPrevisApp
             found[path] = Path.GetFullPath(chosen);
             RelinkFiles(found);
             if (MissingFiles().Count > 0) ShowMissingFiles();
-        }, ShowMissingFiles);
+        }, ShowMissingFiles, purpose: "missing");
     }
 
     void ChooseMissingFolder()
     {
         _missingDialog!.Hide();
         ChooseFile("Search a folder for the missing files", FileDialog.FileModeEnum.OpenDir, Array.Empty<string>(),
-            folder => RunSafeAsync(() => SearchMissingFilesAsync(folder), "Missing files"), ShowMissingFiles);
+            folder => RunSafeAsync(() => SearchMissingFilesAsync(folder), "Missing files"), ShowMissingFiles, purpose: "missing");
     }
 
     async Task SearchMissingFilesAsync(string folder)

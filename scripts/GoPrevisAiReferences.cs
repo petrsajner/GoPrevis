@@ -40,7 +40,7 @@ public partial class GoPrevisApp
     }
     void ImportAiReference()
     {
-        if(_aiReferencesDialog==null)return;var picker=new FileDialog{Title="Import scene reference",Access=FileDialog.AccessEnum.Filesystem,FileMode=FileDialog.FileModeEnum.OpenFile,Filters=new[]{"*.png,*.jpg,*.jpeg,*.webp ; Reference images"},UseNativeDialog=false};_aiReferencesDialog.AddChild(picker);
+        if(_aiReferencesDialog==null)return;var picker=new FileDialog{Title="Import scene reference",Access=FileDialog.AccessEnum.Filesystem,FileMode=FileDialog.FileModeEnum.OpenFile,Filters=new[]{"*.png,*.jpg,*.jpeg,*.webp ; Reference images"},UseNativeDialog=SystemFileWindows};_aiReferencesDialog.AddChild(picker);
         picker.CurrentDir=FileLocations.DirectoryFor("ai_reference",OS.GetSystemDir(OS.SystemDir.Documents));
         picker.FileSelected+=path=>
         {

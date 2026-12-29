@@ -158,7 +158,7 @@ public partial class GoPrevisApp
     }
 
     bool HandleMotionClipboardShortcut(InputEventKey key)
-        =>_animationWorkspaceMode=="Clips"&&_timeline.HasFocus()&&_timeline.HandleMotionClipboardShortcut(key);
+        =>_animationWorkspaceMode!="Graph"&&_timeline.HasFocus()&&_timeline.HandleMotionClipboardShortcut(key);
 
     partial class TimelineView
     {

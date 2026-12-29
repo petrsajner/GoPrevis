@@ -84,7 +84,7 @@ public partial class GoPrevisApp
         {
             if (!path.EndsWith(".edl", StringComparison.OrdinalIgnoreCase)) path += ".edl";
             WriteEdl(path, _fps); Status("Edit list saved to " + path);
-        });
+        }, file: ProjectDisplayName + ".edl", purpose: "export");
     }
 
     void WriteEdl(string path, double fps)
@@ -103,7 +103,7 @@ public partial class GoPrevisApp
         {
             if (!path.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)) path += ".pdf";
             RunSafeAsync(async () => { int pages = await ExportStoryboardAsync(path); Status($"Storyboard with {_shots.Count} shots on {pages} page(s) saved to {path}"); OS.ShellOpen(path); }, "Storyboard");
-        });
+        }, file: ProjectDisplayName + " storyboard.pdf", purpose: "export");
     }
 
     sealed record StoryboardPanel(string Title, string Detail, string Notes, ImageTexture Picture);
