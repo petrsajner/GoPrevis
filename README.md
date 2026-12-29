@@ -37,7 +37,9 @@ Its main purpose is to create **3D guide videos for AI video generation tools**.
 
 Work with multiple cameras, framing presets and illustrated camera moves. Create smooth orbits, give a flying camera its own position and aim paths, or use live **Follow / Look at** to keep tracking a subject after its route changes.
 
-Each camera can have an image or video reference for viewport framing. Choose your aspect ratio, resolution and frame rate, including 12, 15, 24, 25 and 30 fps. Set the scene background, ground, object colors and lighting; add lights and shadows when needed.
+Each camera can have an image or video reference for viewport framing. Choose your aspect ratio, resolution and frame rate, including 23.976, 24, 25, 29.97 and 30 fps. Set the scene background, ground, object colors and lighting; add lights and shadows when needed.
+
+Build the edit in the shot strip: each shot is a camera and a part of the scene. Play the whole cut, export all shots at once, and hand over a storyboard PDF or an edit list (EDL). Choose the sensor, set depth of field and lens shift, and lay sounds on the time axis.
 
 Export any camera (or batch-export **All cameras**) over the full shot or active **Work Area** as **MP4, PNG sequences, or both**, with synchronized **color, 8/16-bit depth (with Auto-fit), normal, instance mask and pose passes** for your external AI video workflow. Camera reference media and editing overlays stay out of the exported frames.
 

@@ -91,23 +91,23 @@ public static class ShotVideoEncoder
                 throw new InvalidDataException("The encoded MP4 does not match the rendered size, timing or frame count.");
             cancellationToken.ThrowIfCancellationRequested();File.Move(temporary,outputPath,false);Report(1);
         }
-        finally{if(File.Exists(temporary))File.Delete(temporary);}
+        finally{TemporaryFiles.Remove(temporary);}
     }
 
-    /// <summary>Joins videos exported with the same settings into one, without encoding them again.</summary>
-    public static async Task JoinAsync(IReadOnlyList<string> parts,string output,int frames,CancellationToken cancellation=default)
+    /// <summary>Joins videos exported with the same settings into one, without encoding them again. The sound comes from its own input, so it has no gaps at the cuts.</summary>
+    public static async Task JoinAsync(IReadOnlyList<string> parts,string output,int frames,IReadOnlyList<string>? audioInput=null,CancellationToken cancellation=default)
     {
         output=Path.GetFullPath(output);string id=Guid.NewGuid().ToString("N"),list=output+"."+id+".txt",temporary=Path.Combine(Path.GetDirectoryName(output)!,Path.GetFileNameWithoutExtension(output)+".partial-"+id+".mp4");
         try
         {
             await File.WriteAllLinesAsync(list,parts.Select(part=>"file '"+Path.GetFullPath(part).Replace('\\','/').Replace("'","'\\''")+"'"),new UTF8Encoding(false),cancellation);
-            var result=await RunProcessAsync(FindBinary("ffmpeg"),new[]{"-hide_banner","-loglevel","error","-nostdin","-n","-f","concat","-safe","0","-i",list,"-c","copy","-movflags","+faststart",temporary},null,cancellation);
+            var result=await RunProcessAsync(FindBinary("ffmpeg"),new[]{"-hide_banner","-loglevel","error","-nostdin","-n","-f","concat","-safe","0","-i",list}.Concat(audioInput==null?new[]{"-map","0:v","-c","copy"}:audioInput.Concat(new[]{"-map","0:v","-map","1:a","-c:v","copy","-c:a","aac","-b:a","256k"})).Concat(new[]{"-movflags","+faststart",temporary}),null,cancellation);
             if(result.ExitCode!=0)throw new IOException("The shots could not be joined into one video (FFmpeg exit "+result.ExitCode+"). "+result.Error.Trim());
             var probe=await ProbeAsync(temporary,cancellation);
             if(probe.FrameCount!=frames)throw new InvalidDataException($"The joined video has {probe.FrameCount} of {frames} frames.");
             File.Move(temporary,output,false);
         }
-        finally{File.Delete(list);if(File.Exists(temporary))File.Delete(temporary);}
+        finally{TemporaryFiles.Remove(list);TemporaryFiles.Remove(temporary);}
     }
 
     /// <summary>The H.264 settings every exported video shares.</summary>
@@ -139,8 +139,8 @@ public static class ShotVideoEncoder
         int w=System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(header[16..20]),h=System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(header[20..24]);
         if(!header[..8].SequenceEqual(signature)||w!=width||h!=height)throw new InvalidDataException("Rendered PNG dimensions do not match the requested MP4 size.");
     }
-    sealed record ProcessResult(int ExitCode,string Output,string Error);
-    static async Task<ProcessResult> RunProcessAsync(string executable,IEnumerable<string> arguments,Action<string>? outputLine,CancellationToken token)
+    internal sealed record ProcessResult(int ExitCode,string Output,string Error);
+    internal static async Task<ProcessResult> RunProcessAsync(string executable,IEnumerable<string> arguments,Action<string>? outputLine,CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         var start=new ProcessStartInfo(executable){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};foreach(string argument in arguments)start.ArgumentList.Add(argument);

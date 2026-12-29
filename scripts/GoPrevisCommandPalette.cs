@@ -152,6 +152,8 @@ public partial class GoPrevisApp
             new("Tool", "Duplicate selected", "Ctrl+D", DuplicateSelected),
             new("Tool", "Delete selected", "Del", DeleteSelected),
 
+            new("Sound", "Import sound…", "WAV, MP3, FLAC, sound of a video", ImportSound),
+
             // Shots
             new("Shots", "Add shot", "Active camera · In/Out range or the rest of the scene", AddShot),
             new("Shots", "Cut the shot at the playhead", "The second part uses the active camera", SplitShotAtPlayhead),

@@ -52,13 +52,19 @@ public partial class GoPrevisApp
         }
         finally { _exportPart = null; }
         var cuts = new List<string>();
-        if (baseSettings.ExportMp4)
-            foreach (string pass in results[0].Videos.Keys)
-            {
-                string cut = Path.Combine(root, pass == "color" ? "cut.mp4" : "cut-" + pass + ".mp4");
-                await ShotVideoEncoder.JoinAsync(results.Select(r => Path.Combine(r.Directory, pass + ".mp4")).ToArray(), cut, results.Sum(r => r.FrameCount), cancellation);
-                cuts.Add(cut);
-            }
+        var problems = new List<string>(); string? mix = await WriteSoundMixAsync(placed.Select((item, i) => (item.Start, results[i].FrameCount / fps)).ToList(), problems, cancellation);
+        try
+        {
+            if (mix != null) await WriteWavAsync(mix, Path.Combine(root, "cut.wav"), cancellation);
+            if (baseSettings.ExportMp4)
+                foreach (string pass in results[0].Videos.Keys)
+                {
+                    string cut = Path.Combine(root, pass == "color" ? "cut.mp4" : "cut-" + pass + ".mp4");
+                    await ShotVideoEncoder.JoinAsync(results.Select(r => Path.Combine(r.Directory, pass + ".mp4")).ToArray(), cut, results.Sum(r => r.FrameCount), pass == "color" && mix != null ? SoundInput(mix) : null, cancellation);
+                    cuts.Add(cut);
+                }
+        }
+        finally { if (mix != null) TemporaryFiles.Remove(mix); }
         string edl = Path.Combine(root, "cut.edl"); WriteEdl(edl, fps);
         return new(root, results, cuts, edl);
     }

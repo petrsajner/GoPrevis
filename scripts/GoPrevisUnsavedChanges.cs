@@ -32,7 +32,7 @@ public partial class GoPrevisApp
     string ProjectContentHash()
     {
         // Godot vectors are fields rather than properties. Arrays match persisted XYZ values.
-        var serializable=new{fps=_fps,duration=_duration,setup=_projectSetup,workArea=_workArea,shots=_shots,scene=_sceneSettings,sceneAnimation=_sceneAnimation,directional=StudioKeyBase,
+        var serializable=new{fps=_fps,duration=_duration,setup=_projectSetup,workArea=_workArea,shots=_shots,sounds=_sounds,scene=_sceneSettings,sceneAnimation=_sceneAnimation,directional=StudioKeyBase,
             objects=_entries.Select(e=>new{data=e.Data,animation=e.Animation}),
             cameras=_cameras.Select(c=>new{c.Id,c.Name,c.ShowLabel,c.Reference,c.Optics,c.Tracking,c.Movement,c.PropertyAnimation,position=Array3(c.BasePosition),rotation=Array3(c.BaseRotation),scale=Array3(c.BaseScale),positionCorrection=Array3(c.PositionCorrection),rotationCorrection=Array3(c.RotationCorrection),c.BaseLens,c.Animation,c.LensKeys})};
         // The camera in view is saved with the project, but looking through another one does not change the scene.

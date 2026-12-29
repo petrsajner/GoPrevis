@@ -28,13 +28,14 @@ public static class SceneArchive
     public sealed record Opened(ProjectData Document, string BaseDirectory, string DocumentText);
 
     public static bool IsArchive(string path) => string.Equals(Path.GetExtension(path), Extension,StringComparison.OrdinalIgnoreCase);
-    enum AssetRole { Model, Motion, Reference }
+    enum AssetRole { Model, Motion, Reference, Sound }
     static string RoleName(AssetRole role) => role.ToString().ToLowerInvariant();
     static bool Allowed(AssetRole role, string extension) => role switch
     {
         AssetRole.Model => extension == ".glb",
         AssetRole.Motion => extension == ".bvh",
         AssetRole.Reference => Media.Contains(extension),
+        AssetRole.Sound => true,
         _ => false
     };
     static void VisitAssets(ProjectData doc, Func<string,AssetRole,string> map, bool writing)
@@ -70,6 +71,7 @@ public static class SceneArchive
         }
         foreach (var camera in doc.Cameras)
             if (!string.IsNullOrWhiteSpace(camera.Reference?.Path)) camera.Reference.Path=map(camera.Reference.Path,AssetRole.Reference);
+        foreach (var sound in doc.Sounds) sound.Path=map(sound.Path,AssetRole.Sound);
         if (!string.IsNullOrWhiteSpace(doc.Setup.ReferencePath)) doc.Setup.ReferencePath=map(doc.Setup.ReferencePath,AssetRole.Reference);
     }
 
@@ -147,6 +149,8 @@ public static class SceneArchive
                         };
                         ext=".glb";
                     }
+                    // Members are named by content and extension; FFmpeg looks inside the file anyway.
+                    if(role==AssetRole.Sound&&!AssetName.IsMatch("assets/"+new string((char)48,64)+ext))ext=".sound";
                     if(!Allowed(role,ext))throw new InvalidDataException($"Unsupported {RoleName(role)} asset: {Path.GetFileName(full)}");
                     string hash=FileHash(file),location="assets/"+hash+ext;
                     if(entries.Add(location))AddFile(location,file,RoleName(role),hash);
@@ -166,8 +170,7 @@ public static class SceneArchive
         }
         finally
         {
-            if(File.Exists(temp))File.Delete(temp);
-            Directory.Delete(stage,true);
+            TemporaryFiles.Remove(temp);TemporaryFiles.Remove(stage);
         }
     }
 
@@ -181,7 +184,7 @@ public static class SceneArchive
         if(zip.GetEntry(member) is not {} entry)return null;
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         string temp=target+"."+Guid.NewGuid().ToString("N")+".tmp";
-        try{entry.ExtractToFile(temp);File.Move(temp,target,true);}finally{File.Delete(temp);}
+        try{entry.ExtractToFile(temp);File.Move(temp,target,true);}finally{TemporaryFiles.Remove(temp);}
         return target;
     }
 
@@ -255,6 +258,6 @@ public static class SceneArchive
             }
             return new(document,cacheDirectory,projectText!);
         }
-        finally { Directory.Delete(stage,true); }
+        finally { TemporaryFiles.Remove(stage); }
     }
 }

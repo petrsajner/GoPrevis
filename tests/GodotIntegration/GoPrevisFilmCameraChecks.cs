@@ -3,6 +3,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -120,8 +121,11 @@ public partial class GoPrevisApp
         }
         string shiftFile = Path.Combine(root, "shift.goprevis"); SaveTo(shiftFile); LoadProjectFromPath(shiftFile); Check(_cameras[0].Rig.Shift.DistanceTo(new Vector2(-.08f, .146f)) < 1e-6, "the shift is saved with the project");
 
+        string gltf = Path.Combine(root, "lens.gltf"); await WriteAnimatedSceneAsync(gltf); var states = JsonNode.Parse(File.ReadAllText(gltf))!["extras"]!["goprevis"]!["optics"]!.AsObject().First().Value![0]!["state"]!.AsArray().Select(v => v!.GetValue<double>()).ToArray();
+        Check(states.Length == 6 && Math.Abs(states[4] + .08) < 1e-5 && Math.Abs(states[5] - .146) < 1e-5, "an animated scene carries the lens for Blender");
+
         // ---- For agents ----
-        var edit = System.Text.Json.Nodes.JsonNode.Parse("""{"operations":[{"op":"add_camera","id":"gate-000","name":"Gate","position":[0,2,8],"focalLength":26.94},{"op":"set_camera_optics","id":"gate-000","sensorWidth":24.89,"shiftY":0.146,"depthOfField":true,"aperture":2,"focusDistance":6}]}""")!.AsObject();
+        var edit = JsonNode.Parse("""{"operations":[{"op":"add_camera","id":"gate-000","name":"Gate","position":[0,2,8],"focalLength":26.94},{"op":"set_camera_optics","id":"gate-000","sensorWidth":24.89,"shiftY":0.146,"depthOfField":true,"aperture":2,"focusDistance":6}]}""")!.AsObject();
         edit["expectedRevision"] = McpDocumentRevision(); McpEdit(edit, CancellationToken.None); var gate = _cameras.First(c => c.Id == "gate-000");
         Check(gate.Rig.Shift.Y == .146f && Math.Abs(gate.Rig.SensorWidthMm - 24.89) < 1e-4 && gate.Rig.DepthOfField && gate.Rig.FocusDistance == 6, "an agent creates a camera with its sensor, shift and focus in one batch");
 

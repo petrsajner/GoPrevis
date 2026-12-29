@@ -51,6 +51,7 @@ internal static class EditorToolCatalog
             Edit("remove_item",""),
             Edit("set_shot","",("duration",Number()),("fps",Number()),("width",Type("integer")),("height",Type("integer"))),
             Edit("set_shots","shots",("shots",Items(Fields("cameraId start end",("id",Text("Keep the id of an existing shot. Omit it for a new one.")),("name",Text()),("cameraId",Text()),("start",Number()),("end",Number()),("notes",Text("Storyboard notes: action, dialogue.")))))),
+            Edit("set_sounds","sounds",("sounds",Items(Fields("start",("id",Text("Keep the id of an existing sound. Omit it for a new one.")),("name",Text()),("path",Text("Absolute path of a sound or video file. An existing sound keeps its file without it.")),("start",Number()),("offset",Number()),("duration",Number()),("volumeDb",Number()),("muted",Type("boolean")))))),
             Edit("add_camera","",("name",Text()),("position",XYZ()),("rotation",XYZ()),("focalLength",Number())),
             Edit("set_path","points",("points",Points()),("orientToPath",Type("boolean")),("timing",Text())),
             Edit("add_motion","motionId start duration",("motionId",Text()),("start",Number()),("duration",Number()),("speed",Number()),("sourceIn",Number()),("blendIn",Number()),("loop",Type("boolean")),("inPlace",Type("boolean"))),

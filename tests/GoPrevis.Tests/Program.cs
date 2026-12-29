@@ -38,6 +38,7 @@ internal static class Program
         Run("ParentingAndRecovery", TestParentingAndRecovery);
         Run("RecoveryWithSeveralEditors", TestRecoveryWithSeveralEditors);
         Run("AI model settings", TestDirectorModelSettings);
+        ShotAndFilmChecks.Run(Run, Check);
         await RunAsync("AiDirectorClient", TestAiDirectorClientAsync);
         await RunAsync("DirectorModelCatalog", () => DirectorModelCatalogChecks.Run(Check));
 

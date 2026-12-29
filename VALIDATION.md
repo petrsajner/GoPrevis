@@ -1,3 +1,15 @@
+# Unreleased — shots, simpler timeline, film camera and sound
+
+Verified on Windows x64 with Godot 4.7.2 .NET and .NET 10 from source. New suites: `--shots-test`, `--simple-ui-test`, `--film-camera-test` and `--sound-test`; 22 new unit checks.
+
+- Points of a camera with lens shift (26.94 mm, shift 0.146, 2816 × 1584) are rendered within 0.2 pixels of their calculated place.
+- The blur of depth of field has the calculated radius (8.7 pixels measured and predicted).
+- Sounds in an exported video and in the joined cut begin within 12 ms of their scene time. Heard sound stayed within 0.08 s of the picture during playback, in a loop and over the cuts.
+- A finished save or export no longer fails when a virus scanner still reads one of its temporary files.
+- Not verified: opening the new lens settings in Blender, because no Blender was installed. The camera part of the conversion script ran against a stand-in.
+
+Passed `GOPREVIS_UNIT_TESTS passed=176 failed=0` and 57 runs of the integration suites (window and headless). Not run: paid AI suites, credential isolation, Vividia link, Python environment and release media.
+
 # Unreleased — reliability
 
 Verified on Windows x64 with Godot 4.7.2 .NET and .NET 10 from source (0 warnings, 0 errors). The new suite `--reliability-test` covers it with 45 checks in a window and 36 headless.

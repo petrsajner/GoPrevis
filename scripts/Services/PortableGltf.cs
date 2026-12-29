@@ -176,6 +176,6 @@ internal static class PortableGltf
             }
             return output;
         }
-        finally { if (File.Exists(bin)) File.Delete(bin); }
+        finally { TemporaryFiles.Remove(bin); }
     }
 }

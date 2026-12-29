@@ -46,6 +46,6 @@ public static class PdfWriter
             }
             File.Move(temporary, path, true);
         }
-        finally { if (File.Exists(temporary)) File.Delete(temporary); }
+        finally { TemporaryFiles.Remove(temporary); }
     }
 }

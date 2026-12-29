@@ -30,6 +30,8 @@ public partial class GoPrevisApp
         public bool NativeRigs { get; init; }
         public float PoseTolerance { get; init; } = .18f;
         public string AspectFit { get; init; } = "keep_width";
+        /// <summary>FFmpeg input with the sound of the colour video.</summary>
+        public IReadOnlyList<string>? Sound { get; init; }
         public IReadOnlyList<(Node Root, Color Color)> MaskObjects { get; init; } = Array.Empty<(Node, Color)>();
     }
 
@@ -142,7 +144,7 @@ public partial class GoPrevisApp
                 }
                 if (_plan.Mp4)
                 {
-                    if (!_videos.TryGetValue(pass, out var video)) _videos[pass] = video = ShotVideoStream.Open(Path.Combine(_plan.Directory, pass + ".mp4"), _plan.Fps, _plan.Width, _plan.Height);
+                    if (!_videos.TryGetValue(pass, out var video)) _videos[pass] = video = ShotVideoStream.Open(Path.Combine(_plan.Directory, pass + ".mp4"), _plan.Fps, _plan.Width, _plan.Height, pass == "color" ? _plan.Sound : null);
                     await video.AddAsync(framed, cancellation);
                 }
             }

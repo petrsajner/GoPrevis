@@ -210,13 +210,19 @@ public partial class GoPrevisApp
         if(SelectedAllShots())
         {
             var shots=PlacedShots();
-            _shotExportSummary.Text=$"{shots.Count} shots · {ShotSequence.Length(shots):0.##} s · {shots.Sum(s=>ShotSequence.Frames(s.Start,s.End,fps))} frames. Each shot gets its own folder and video; the cut and an edit list (EDL) come with them.";
+            _shotExportSummary.Text=$"{shots.Count} shots · {ShotSequence.Length(shots):0.##} s · {shots.Sum(s=>ShotSequence.Frames(s.Start,s.End,fps))} frames. Each shot gets its own folder and video; the cut and an edit list (EDL) come with them."+ShotExportSoundNote();
             return;
         }
         double span=Math.Max(0.001,end-start);
         int frames=(int)Math.Ceiling(span*fps-1e-8);
         string camLabel=SelectedShotExportAllCameras()?$"All {_cameras.Count} cameras":_cameras.FirstOrDefault(c=>c.Id==SelectedShotExportCameraId())?.Name??ActiveCameraName;
-        _shotExportSummary.Text=$"{camLabel} · {start:0.##}–{end:0.##} s ({span:0.###} s) · {frames} frames";
+        _shotExportSummary.Text=$"{camLabel} · {start:0.##}–{end:0.##} s ({span:0.###} s) · {frames} frames"+ShotExportSoundNote();
+    }
+    string ShotExportSoundNote()
+    {
+        int heard=_sounds.Count(s=>!s.Muted);if(heard==0)return "";
+        var broken=_sounds.Where(s=>!s.Muted&&FileOf(s).Problem!=null).Select(s=>s.Name).Distinct().ToList();
+        return broken.Count==0?" · with sound":" · without "+string.Join(", ",broken)+" (missing or unreadable file)";
     }
     Vector2I ShotExportDimensions(int choice)
     {
@@ -248,19 +254,19 @@ public partial class GoPrevisApp
             {
                 var cut=await ExportAllShotsAsync(settings,_exportCancellation.Token);
                 _shotExportProgressDialog.Hide();
-                Status($"Exported {cut.Shots.Count} shots and the cut to {cut.Directory}");
+                Status($"Exported {cut.Shots.Count} shots and the cut to {cut.Directory}"+ShotExportSoundNote());
                 ShowCutExported(cut);
             }
             else if(allCameras)
             {
                 var results=await ExportAllCamerasAsync(settings,_exportCancellation.Token);
                 _shotExportProgressDialog.Hide();
-                Status($"Exported {results.Count} camera(s) to {settings.OutputDirectory}");
+                Status($"Exported {results.Count} camera(s) to {settings.OutputDirectory}"+ShotExportSoundNote());
                 if(results.Count>0)ShowShotExported(results[0]);
             }
             else
             {
-                var result=await ExportShotAsync(settings,_exportCancellation.Token);_shotExportProgressDialog.Hide();Status("Exported "+result.FrameCount+" frames and selected passes to "+result.Directory);
+                var result=await ExportShotAsync(settings,_exportCancellation.Token);_shotExportProgressDialog.Hide();Status("Exported "+result.FrameCount+" frames and selected passes to "+result.Directory+ShotExportSoundNote());
                 ShowShotExported(result);
             }
         }
@@ -344,16 +350,18 @@ public partial class GoPrevisApp
         if(settings.IncludeNormal)passes.Add("normal");
         if(settings.IncludeSegmentation)passes.Add("segmentation");
         var (segObjects,segLegend)=SegmentationColors();
-        var frames=new List<object>();var videos=new Dictionary<string,VideoProbeInfo>();string status="rendering";string? failure=null;FrameRenderer? renderer=null;
+        var frames=new List<object>();var videos=new Dictionary<string,VideoProbeInfo>();string status="rendering";string? failure=null;FrameRenderer? renderer=null;string? mix=null;var soundProblems=new List<string>();
         // The shot's content for the manifest (GoPrevisShotContent.cs): the document as exported, and when the camera sees each object.
         var shotDocument=Snapshot();var visibility=new ShotFrameTracker();var stillBounds=new Dictionary<string,Aabb>(StringComparer.Ordinal);
-        void WriteManifest()=>File.WriteAllText(manifestPath,JsonSerializer.Serialize(new{application="GoPrevis",version=AppVersion,status,failure,createdUtc=DateTime.UtcNow,camera=new{id=cameraId,name=cameraName},settings,frameCount=settings.FrameCount,completedFrames=frames.Count,mediaDurationSeconds=settings.MediaDuration,timeSampling="start + frameIndex / fps; end exclusive",depthBitDepth=settings.Depth16Bit&&settings.ExportPngSequence?16:8,depthEncoding=settings.Depth16Bit&&settings.ExportPngSequence?"linear camera-Z: 16-bit grayscale PNG (65535=near, 0=far/background); 8-bit MP4":"linear camera-Z: white near, black far/background; RGB8",normalEncoding=settings.IncludeNormal?"camera view-space unit normals; rgb=normalize(normal)*0.5+0.5; black=background":null,segmentationLegend=settings.IncludeSegmentation?segLegend:null,poseFormat=settings.IncludeNativeRigs?"human COCO-18 + native animal rigs":"human COCO-18 body",editorHelpersExcluded=true,shot=ShotContent(shotDocument,cameraId,visibility,settings.FrameTime(0)+frames.Count/(double)settings.Fps),frames,videos},_json));
+        void WriteManifest()=>File.WriteAllText(manifestPath,JsonSerializer.Serialize(new{application="GoPrevis",version=AppVersion,status,failure,soundProblems,createdUtc=DateTime.UtcNow,camera=new{id=cameraId,name=cameraName},settings,frameCount=settings.FrameCount,completedFrames=frames.Count,mediaDurationSeconds=settings.MediaDuration,timeSampling="start + frameIndex / fps; end exclusive",depthBitDepth=settings.Depth16Bit&&settings.ExportPngSequence?16:8,depthEncoding=settings.Depth16Bit&&settings.ExportPngSequence?"linear camera-Z: 16-bit grayscale PNG (65535=near, 0=far/background); 8-bit MP4":"linear camera-Z: white near, black far/background; RGB8",normalEncoding=settings.IncludeNormal?"camera view-space unit normals; rgb=normalize(normal)*0.5+0.5; black=background":null,segmentationLegend=settings.IncludeSegmentation?segLegend:null,poseFormat=settings.IncludeNativeRigs?"human COCO-18 + native animal rigs":"human COCO-18 body",editorHelpersExcluded=true,shot=ShotContent(shotDocument,cameraId,visibility,settings.FrameTime(0)+frames.Count/(double)settings.Fps),frames,videos},_json));
         async Task StopRendering(){if(renderer!=null)await renderer.DisposeAsync();}
         _exportBusy=true;SetPlaying(false);RefreshHistoryControls();
         try
         {
             await FinishShotPicturesAsync();WriteManifest();stillBounds=ShotStillBounds();var frameSize=new Vector2(settings.Width,settings.Height);
-            renderer=new FrameRenderer(this,new FrameRenderPlan{Directory=directory,Width=settings.Width,Height=settings.Height,Fps=settings.Fps,Passes=passes,Png=settings.ExportPngSequence,Mp4=settings.ExportMp4,Depth16=settings.Depth16Bit,DepthNear=settings.DepthNear,DepthFar=settings.DepthFar,NativeRigs=settings.IncludeNativeRigs,PoseTolerance=settings.PoseOcclusionTolerance,MaskObjects=segObjects});
+            mix=await WriteSoundMixAsync(new[]{(settings.StartSeconds,settings.MediaDuration)},soundProblems,cancellation);
+            if(mix!=null&&!(settings.ExportMp4&&settings.IncludeColor))await WriteWavAsync(mix,Path.Combine(directory,"sound.wav"),cancellation);
+            renderer=new FrameRenderer(this,new FrameRenderPlan{Directory=directory,Width=settings.Width,Height=settings.Height,Fps=settings.Fps,Passes=passes,Png=settings.ExportPngSequence,Mp4=settings.ExportMp4,Depth16=settings.Depth16Bit,DepthNear=settings.DepthNear,DepthFar=settings.DepthFar,NativeRigs=settings.IncludeNativeRigs,PoseTolerance=settings.PoseOcclusionTolerance,MaskObjects=segObjects,Sound=mix==null?null:SoundInput(mix)});
             for(int frame=0;frame<settings.FrameCount;frame++)
             {
                 double sampleTime=settings.FrameTime(frame);
@@ -373,6 +381,7 @@ public partial class GoPrevisApp
             try
             {
                 await StopRendering();
+                if (mix != null) TemporaryFiles.Remove(mix);
                 if(IsInsideTree())
                 {
                     SetTime(originalTime);RestoreInteractionSelection(selectedObject,selectedCamera);ShowInspectorSection(inspectorSection);SetPlaying(wasPlaying);

@@ -99,7 +99,7 @@ public partial class GoPrevisApp
                 bundle.Remember(target);
             }
         }
-        finally { Directory.Delete(stage,true); }
+        finally { TemporaryFiles.Remove(stage); }
         RebindSavedProjectHistory(_projectPath,target);
         _projectPath=target;
         MarkProjectClean(text);

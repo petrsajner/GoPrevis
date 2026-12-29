@@ -13,7 +13,7 @@ For version-specific behavior, check **current/connection**, **current/installat
 1. Call `get_scene`. Read the project identity, selection, duration, FPS, playhead in seconds, active camera and revision. Page through matching objects if necessary. Read object bounds to determine floor height, door width, clearance, sight lines and spacing.
 2. Call `get_properties` on a specific ID to obtain the exact channel path, unit, limits, current value and number of keys. Query `Transform.Rotation.Y` to inspect the hinge of a selected door leaf. The special ID `selected` resolves to the editor selection at call time. Prefer a stable object ID for an edit.
 3. Call `search_library` for a model or motion. Use the returned ID and actor family. The ability to look up a pose in the library is independent of whether an operation is available to apply it.
-4. Refresh `get_scene` after selecting an item, moving the playhead or a manual edit. Supply its revision to `apply_edits`. Put additions, path or motion operations and camera controls first, then property edits and keys. Use the revision again only if it still matches. A batch forms one Undo step. The number of operations is not capped; one request carries up to 1 MiB of JSON.
+4. Refresh `get_scene` after selecting an item, moving the playhead or a manual edit. Supply its revision to `apply_edits`. Put additions, path or motion operations and camera controls first, then property edits and keys. Use the revision again only if it still matches. A batch forms one Undo step. The number of operations is not capped; the size of a request is not limited.
 5. Inspect `preview_frame` from the intended camera at several times. The image shows the shot without editor handles. Check feet, facing direction, timing at a turn, the silhouette, screen direction and subject visibility. Describe the results and make a smaller corrective batch if needed. Save the shot explicitly with the project tools after the result has been accepted.
 
 ## Extend a set behind the camera
@@ -98,6 +98,38 @@ For a continuous orbit, use the built-in orbit controller and a subject ID. A ca
 ```
 
 Preview the new camera by passing `cameraId: "orbit-01"` and different times to `preview_frame`. This does not require changing the active camera. For the camera to become active in the editor, use `select_item`.
+
+## Set the lens
+
+`set_camera_optics` changes only the values it receives: `sensorWidth` in millimetres (36 is full frame), `shiftX` and `shiftY`, `depthOfField`, `aperture`, `focusDistance` in metres and `focusTargetId` (an object that stays in focus; an empty text uses the distance). The shift is a part of the picture width as in Blender, so the numbers of a Blender camera can be passed on unchanged: positive `shiftY` shows more above while verticals stay vertical.
+
+```json
+{
+  "expectedRevision": "<revision from get_scene>",
+  "operations": [
+    {"op":"set_camera_optics","id":"gate-000","sensorWidth":36,"shiftY":0.146,"depthOfField":true,"aperture":2.8,"focusDistance":6}
+  ]
+}
+```
+
+A cut-out of a picture equals a longer lens with a shift. For a cut-out of width `w` (as a part of the original width) whose centre lies `x`, `y` original widths right of and above the original centre, use `focalLength / w`, `shiftX = (originalShiftX + x) / w` and `shiftY = (originalShiftY + y) / w`. `sample_scene`, `query_visibility` and the matrices in `batch-manifest.json` include sensor and shift. The values also have property paths such as `Optics.ShiftY` for keys.
+
+## Cut the scene into shots
+
+`set_shots` with `id: "scene"` replaces the list of shots in the order of the cut. Each has `cameraId`, `start`, `end` and optionally `name`, `notes` and the `id` of an existing shot to keep. `get_scene` returns them with their place in the cut (`cutStart`).
+
+## Add sound
+
+`set_sounds` with `id: "scene"` replaces the list of sounds. Each has `start` in scene seconds and either the `id` of an existing sound or the absolute `path` of a sound or video file. `offset` leaves out the beginning of the file, `duration` limits its length (without it the whole file plays), `volumeDb` changes its loudness and `muted` silences it. Read the list from `get_scene` first and send back the entries that should stay.
+
+```json
+{
+  "expectedRevision": "<revision from get_scene>",
+  "operations": [
+    {"op":"set_sounds","id":"scene","sounds":[{"id":"<existing sound>","start":0},{"path":"C:\\Film\\steps.wav","start":2.5,"volumeDb":-6}]}
+  ]
+}
+```
 
 ## Save and exchange the result
 

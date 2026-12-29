@@ -101,7 +101,7 @@ public static class BlenderSceneExporter
             cancellationToken.ThrowIfCancellationRequested();
             File.Move(scratch, destination, overwrite: true);
         }
-        finally { if (File.Exists(scratch)) File.Delete(scratch); }
+        finally { TemporaryFiles.Remove(scratch); }
     }
 
     static string FindHelper()

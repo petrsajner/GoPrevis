@@ -79,7 +79,7 @@ internal sealed partial class AnimatedGltfWriter
             cancellation.ThrowIfCancellationRequested();
             File.Move(temporary,path,true);
         }
-        finally{if(File.Exists(temporary))File.Delete(temporary);}
+        finally{TemporaryFiles.Remove(temporary);}
     }
 
     static void CopyRange(Stream source,Stream target,long size,CancellationToken token)

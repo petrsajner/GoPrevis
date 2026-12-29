@@ -23,6 +23,7 @@ public sealed class ProjectData
     public WorkAreaData WorkArea { get; set; } = new();
     /// <summary>The shots in the order of the cut.</summary>
     public List<ShotData> Shots { get; set; } = new();
+    public List<SoundData> Sounds { get; set; } = new();
     public ProjectProvenanceData? Provenance { get; set; }
 }
 

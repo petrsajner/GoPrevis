@@ -127,6 +127,7 @@ public partial class GoPrevisApp
             foreach (var part in data.Appearance?.PartOverrides ?? new())
                 Add(part.AlbedoTexturePath, MediaFilters, data.Name, part.AlbedoTexturePath is { } image && _unreadableImages.Contains(image) ? "The image could not be decoded." : null);
         }
+        foreach (var sound in _sounds) Add(sound.Path, SoundFilters, sound.Name + " sound", FileOf(sound) is { Loading.IsCompleted: true, Problem: { } trouble } ? trouble : null, sound.Name + Path.GetExtension(sound.Path));
         foreach (var camera in _cameras) Add(camera.Reference.Path, MediaFilters, camera.Name + " background", null);
         return found.Values.ToList();
     }
@@ -252,6 +253,7 @@ public partial class GoPrevisApp
             foreach (var clip in item.MotionClips) clip.MotionPath = Map(clip.MotionPath);
             foreach (var part in item.Appearance?.PartOverrides ?? new()) if (part.AlbedoTexturePath != null) part.AlbedoTexturePath = Map(part.AlbedoTexturePath);
         }
+        foreach (var sound in document.Sounds) sound.Path = Map(sound.Path);
         foreach (var camera in document.Cameras) camera.Reference.Path = Map(camera.Reference.Path);
         string? objectId = _selected?.Data.Id, cameraId = _selectedCamera?.Id; var multiIds = _multiSelectedIds.ToList(); double time = _time;
         StopHistoryPlayback(); StopPoseEditing(); _referenceLoadedPath = "";

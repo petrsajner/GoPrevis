@@ -96,7 +96,7 @@ public partial class GoPrevisApp
         _animationToolbarSpacer=new Control{SizeFlagsHorizontal=SizeFlags.ExpandFill};_animationToolbarSecondary.AddChild(_animationToolbarSpacer);
         workspace.AddChild(CompactPanel(toolbarRows,5,1));
         BuildTimelineNavigationControls(workspace);
-        _animationLegacyPanel=existingTracksPanel;workspace.AddChild(existingTracksPanel);
+        _animationLegacyPanel=existingTracksPanel;workspace.AddChild(existingTracksPanel);workspace.AddChild(BuildSoundLane());
         _animationDope=new AnimationTrackCanvas{App=this,SizeFlagsHorizontal=SizeFlags.ExpandFill};
         var dopeScroll=new ScrollContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ExpandFill,HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled};dopeScroll.AddChild(_animationDope);
         _animationDopePanel=CompactPanel(dopeScroll,2,2);_animationDopePanel.SizeFlagsVertical=SizeFlags.ExpandFill;workspace.AddChild(_animationDopePanel);
@@ -108,7 +108,7 @@ public partial class GoPrevisApp
         _animationGraph.SelectionChanged+=RefreshAnimationKeyFields;
         _animationKeyControls=BuildAnimationKeyControls();workspace.AddChild(_animationKeyControls);workspace.MoveChild(_animationKeyControls,1);
         _animationGraphPanel=CompactPanel(graphSplit,2,2);_animationGraphPanel.SizeFlagsVertical=SizeFlags.ExpandFill;workspace.AddChild(_animationGraphPanel);
-        workspace.Resized+=()=>{ApplyAnimationToolbarLayout();_timeline.UpdateMinimumHeight();};
+        workspace.Resized+=()=>{ApplyAnimationToolbarLayout();_timeline.UpdateMinimumHeight();FitSoundLane();};
         timelinePane.AddChild(workspace);SetAnimationWorkspaceMode("Dope sheet");
     }
 
@@ -207,7 +207,7 @@ public partial class GoPrevisApp
             _animationSelectionFromGroup=false;
         }
         foreach(var pair in _animationModes)pair.Value.ButtonPressed=pair.Key==mode;
-        _timeline.MotionOnly=mode!="Clips";_timeline.UpdateMinimumHeight();
+        _timeline.MotionOnly=mode!="Clips";_timeline.UpdateMinimumHeight();FitSoundLane();
         if(_animationDopePanel!=null)_animationDopePanel.Visible=mode=="Dope sheet";
         if(_animationGraphPanel!=null)_animationGraphPanel.Visible=mode=="Graph";
         if(_animationKeyControls!=null)_animationKeyControls.Visible=mode!="Clips"&&((mode=="Graph"?_animationGraph?.SelectedKeyCount:_animationDope?.SelectedKeyCount)??0)>0;

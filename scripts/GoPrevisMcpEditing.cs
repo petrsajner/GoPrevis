@@ -145,6 +145,29 @@ public partial class GoPrevisApp
                 }
                 doc.Shots=shots;
                 return;
+            case "set_sounds":
+                if(id!="scene")throw new ArgumentException("Use id='scene' for the sounds.");
+                var sounds=new List<SoundData>();
+                foreach(var node in op["sounds"]!.AsArray())
+                {
+                    var row=(JsonObject)node!;string soundId=row["id"]?.GetValue<string>()??"";
+                    var sound=doc.Sounds.FirstOrDefault(s=>s.Id==soundId)?.Copy()??new SoundData{Path=McpText(row,"path"),Name=""};
+                    if(soundId!="")sound.Id=soundId;
+                    if(row["path"]?.GetValue<string>() is {Length:>0} soundPath)
+                    {
+                        if(!Path.IsPathRooted(soundPath)||!AssetLocator.Exists(soundPath))throw new ArgumentException("Use the absolute path of an existing sound file: "+soundPath);
+                        if(soundPath!=sound.Path)sound.Duration=0;sound.Path=Path.GetFullPath(soundPath);
+                    }
+                    sound.Name=row["name"]?.GetValue<string>()??(sound.Name!=""?sound.Name:Path.GetFileNameWithoutExtension(sound.Path));
+                    sound.Start=McpNumber(row,"start");
+                    if(row.ContainsKey("offset"))sound.Offset=McpNumber(row,"offset");
+                    if(row.ContainsKey("duration"))sound.Duration=McpNumber(row,"duration");
+                    if(row.ContainsKey("volumeDb"))sound.Volume=McpNumber(row,"volumeDb");
+                    if(sound.Offset<0||sound.Duration<0)throw new ArgumentException("A sound's offset and duration must not be negative.");
+                    sound.Muted=row["muted"]?.GetValue<bool>()??sound.Muted;sounds.Add(sound);
+                }
+                doc.Sounds=sounds;
+                return;
             case "set_camera_optics":
                 if(camera==null)throw new ArgumentException("Use the id of a camera for its optics.");
                 var optics=camera.Optics;

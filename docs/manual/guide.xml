@@ -260,6 +260,8 @@
 <note title="Applying a framing replaces movement">A framing card establishes a static base and replaces that camera's existing movement keys. Undo restores them. The subject's animation remains. The Side follow framing is a side composition; it does not itself enable live Follow.</note>
 <h2>Focal length</h2>
 <p>Focal length changes the field of view. A larger millimetre value gives a narrower view. A smaller value is wider. A lens zoom changes framing without moving the camera; a dolly changes camera position and perspective. Camera Focal length has its own timeline keys.</p>
+<h2>Sensor, lens shift and depth of field</h2>
+<p>Expand <b>Lens &amp; focus</b> in the camera's properties. <b>Sensor</b> sets the width of the recorded picture; with the focal length it gives the angle of view. <b>Shift</b> moves the picture sideways or up and down without turning the camera, so walls stay vertical. Its numbers are the same as in Blender. Turn on <b>Depth of field</b>, choose the aperture and a focus distance, or pick an object the focus should stay on. The blur appears in the preview, the camera view and colour exports. All these values can have keys.</p>
 </chapter>
 
 <chapter id="camera-motion" title="Move, orbit and aim the camera">
@@ -296,10 +298,10 @@
 
 <chapter id="format-reference" title="Project format and per-camera reference media">
 <h2>Choose the final image shape</h2>
-<steps><li>Click <b>Project</b> in the header to open Project setup.</li><li>Choose an aspect preset: 16:9 landscape, 9:16 portrait, 1:1 square, 4:3, 3:2 or 2.39:1 cinema.</li><li>Check pixel Width and Height, or enter custom even dimensions between 64 and 8192.</li><li>Choose a frame rate and confirm the setup.</li><li>Inspect framing in the camera view after changing the format.</li></steps>
+<steps><li>Click <b>Project</b> in the header to open Project setup.</li><li>Choose an aspect preset: 16:9 landscape, 9:16 portrait, 1:1 square, 4:3, 3:2 or 2.39:1 cinema.</li><li>Check pixel Width and Height, or enter any even dimensions.</li><li>Choose a frame rate and confirm the setup.</li><li>Inspect framing in the camera view after changing the format.</li></steps>
 <p>The camera preview, main camera gate, camera-frustum helpers and framing presets use the project aspect ratio. The exact image area inside the gate is what matters for composition. A tall frame can require a different camera distance or lens from a wide frame.</p>
 <h2>Frame rate</h2>
-<p>Presets include <b>12, 15, 24, 25, 30, 48, 50 and 60 fps</b>. Custom whole rates range from 1 to 120. The timeline fps control edits the same setting. A 15-second shot at 24 fps contains 360 exported frames; at 12 fps it contains 180. Lower fps changes sampling, not scene duration. Existing key times stay in seconds.</p>
+<p>Presets include film and broadcast rates such as <b>23.976, 24, 25, 29.97 and 30 fps</b>. You can type any other rate. The timeline fps control edits the same setting. A 15-second shot at 24 fps contains 360 exported frames; at 12 fps it contains 180. Lower fps changes sampling, not scene duration. Existing key times stay in seconds.</p>
 <page/>
 <h2>Load a background for one camera</h2>
 <steps><li>Activate the intended camera.</li><li>Click <b>Camera background...</b> below its preview. Alternatively select the camera in SCENE and expand <b>Camera background</b> in Properties.</li><li>Choose <b>Load image / video...</b> and select a source.</li><li>Enable it and adjust Opacity and <b>Fit / Fill</b>.</li><li>For video, set the time offset and play or scrub the shot.</li></steps>
@@ -309,6 +311,17 @@
 <p>Fit preserves the whole source and may leave unused space. Fill covers the frame and crops excess edges. Lower opacity to compare 3D subjects with the reference. Video is muted, follows scene time and holds its last frame beyond the source end.</p>
 <p>The application uses a persistent FFmpeg decoding stream and an asynchronous frame cache rather than decoding a new PNG for every frame. Preview is limited to a 960-pixel long edge; the original media is unchanged. First loads and uncached jumps can still take time. Shorter or lower-resolution reference copies can improve responsiveness on a busy computer.</p>
 <p>These per-camera references are separate from images/sketches attached to AI Director. A camera reference helps you frame manually; an AI attachment is sent to a provider when you run a request.</p>
+</chapter>
+
+<chapter id="shots" title="Cut the scene into shots and add sound">
+<h2>Make shots</h2>
+<steps><li>Click <b>Shots</b> in the transport bar to open the shot strip.</li><li>Activate the camera of the shot and click <b>+ Shot</b>.</li><li>Move the playhead to the place of a cut, activate the next camera and click <b>Split here</b>.</li><li>Drag shots in the strip to change their order and drag their edges to trim them.</li><li>Click <b>Play all</b> to watch the cut, each shot through its own camera.</li></steps>
+<p>The order in the strip is the order of the cut. Shots may use any part of the scene, also the same part twice. Right-click a shot for its camera, name and notes.</p>
+<h2>Export the cut</h2>
+<p>Choose <b>All shots and the cut…</b> in the <b>Export</b> menu of the strip. Every shot gets its own folder and video. <b>cut.mp4</b> joins them, and <b>cut.edl</b> opens in DaVinci Resolve, Premiere Pro or Avid as a timeline. <b>Storyboard PDF…</b> makes a document with pictures, lens, length and notes of each shot.</p>
+<h2>Sound on the time axis</h2>
+<steps><li>Move the playhead to the place where the sound should begin.</li><li>Choose <b>File &gt; Import sound…</b> and pick a sound or a video with sound.</li><li>Drag the sound to move it and drag its edges to trim it.</li><li>Double-click it to set the volume. Right-click it to mute, cut, repeat or remove it.</li></steps>
+<p>Sounds play with the scene, in an In/Out loop and in the cut. Exported colour videos contain them. Picture sequences come with <b>sound.wav</b>. If a sound file is missing, the export goes on and says which sound it left out.</p>
 </chapter>
 
 <chapter id="export" title="Export a shot for AI video workflows">
@@ -505,7 +518,7 @@ claude mcp add --transport http goprevis http://127.0.0.1:43900/mcp</example>
 <h2>AI failed after using credit</h2>
 <p>Providers can charge for successful model responses even if a longer task later fails or is cancelled. Read the stored status, usage and provider error; use Resume to continue saved work where possible. To cap spend proactively on long tasks, configure optional <b>Soft budget ($ · 0=off)</b> or <b>Max req</b> soft limits in <b>Connection...</b>. Further requests can incur additional charges. No model or reasoning level guarantees a successful shot.</p>
 <h2>What this edition does not do</h2>
-<p>There is no automatic camera-cut editing, audio track, direct final AI video generation, universal rig retargeting, finger capture, motion-cleanup system, collision avoidance, automatic prop contact or full foot locking. Imported rig compatibility varies. Windows x64 is verified; macOS/Linux builds have not been verified. These limits do not prevent the core manual previs workflow.</p>
+<p>There is no direct final AI video generation, universal rig retargeting, finger capture, motion-cleanup system, collision avoidance, automatic prop contact or full foot locking. Imported rig compatibility varies. Windows x64 is verified; macOS/Linux builds have not been verified. These limits do not prevent the core manual previs workflow.</p>
 </chapter>
 
 <chapter id="glossary" title="Glossary and handoff checklist">

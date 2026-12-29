@@ -50,7 +50,7 @@ public sealed class AssetBundle
                     _packGltf(file, packed);
                     reference = Reference(Place(packed, Path.ChangeExtension(preferredName, ".glb")));
                 }
-                finally { File.Delete(packed); }
+                finally { TemporaryFiles.Remove(packed); }
             }
             else reference = Reference(Place(file, Path.ChangeExtension(preferredName, Path.GetExtension(file))));
         }

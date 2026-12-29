@@ -127,6 +127,7 @@ public partial class GoPrevisApp
                     inFrame=tracker.For(o.Id,end),
                 };
             }).ToArray(),
+            sounds=document.Sounds.Select(s=>new{id=s.Id,name=s.Name,file=System.IO.Path.GetFileName(s.Path),start=R(s.Start),end=R(s.End),sourceIn=R(s.Offset),volumeDb=s.Volume,muted=s.Muted}).ToArray(),
             cameras=document.Cameras.Select(c=>new
             {
                 id=c.Id,name=c.Name,exported=c.Id==cameraId,focalLengthMm=c.FocalLength,optics=c.Optics,propertyAnimation=c.PropertyAnimation,

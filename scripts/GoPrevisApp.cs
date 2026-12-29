@@ -108,6 +108,8 @@ public partial class GoPrevisApp : Control
         window.Title="GoPrevis "+AppVersion+" — 3D control clips for AI video";
         _documentStore.HistoryChanged+=RefreshHistoryControls;
         _documentStore.DirtyChanged+=_=>RefreshProjectIdentity();
+        try{SoundLibrary.UseCache(ProjectSettings.GlobalizePath("user://cache/audio"));}
+        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){SoundLibrary.UseCache(Path.Combine(Path.GetTempPath(),"goprevis-audio"));}
         BuildTheme(); BuildUi(); BuildWorld(); StarterScene();InitializeProjectProtection();InitializeRecovery();RefreshNavigationStatusTooltip();
         if (!TryRunTestArguments())
         {
@@ -121,7 +123,7 @@ public partial class GoPrevisApp : Control
     bool TryRunTestArguments() => false;
 #endif
 
-    public override void _ExitTree(){_previewFocus?.Dispose();_pilotFocus?.Dispose();CloseMcpWithEditor();if(!_projectDirty)ClearRecoverySnapshot();ReleaseRecovery();_aiShuttingDown=true;_aiCancellation?.Cancel();_aiService?.Dispose();DisposeCameraReference();AssetRuntimeCache.ClearAll();}
+    public override void _ExitTree(){_soundPlayback?.Dispose();_soundPlayback=null;_previewFocus?.Dispose();_pilotFocus?.Dispose();CloseMcpWithEditor();if(!_projectDirty)ClearRecoverySnapshot();ReleaseRecovery();_aiShuttingDown=true;_aiCancellation?.Cancel();_aiService?.Dispose();DisposeCameraReference();AssetRuntimeCache.ClearAll();}
 
     void BuildTheme()
     {
@@ -481,7 +483,7 @@ public partial class GoPrevisApp : Control
             double next = _time + delta;
             if (_workArea.Enabled)
             {
-                if (next >= _workArea.End || next < _workArea.Start) next = _workArea.Start;
+                if (next >= _workArea.End || next < _workArea.Start) next = _workArea.Start + Math.Max(0, next - _workArea.End) % Math.Max(1e-6, _workArea.End - _workArea.Start);
             }
             else if (next >= _duration)
             {
@@ -489,6 +491,7 @@ public partial class GoPrevisApp : Control
             }
             SetTime(next);
         }
+        UpdateSoundPlayback(delta);
         if (_rightDown)
         {
             Vector3 direction = Vector3.Zero;
@@ -521,7 +524,7 @@ public partial class GoPrevisApp : Control
         UpdateObjectParents();UpdateObjectLinks();foreach(var camera in _cameras)EvaluateCamera(camera,_time); if(_pilot)_editorCamera.GlobalTransform = _shot.GlobalTransform;
         if(_renderingFrames)return;
         bool previous = _refreshing; _refreshing = true; _scrub.Value = _time; _lens.Value = _shot.FocalLengthMm; _refreshing = previous;
-        if(_shotStrip?.IsVisibleInTree()==true)_shotStrip.QueueRedraw();
+        if(_shotStrip?.IsVisibleInTree()==true)_shotStrip.QueueRedraw();if(_soundLane?.IsVisibleInTree()==true)_soundLane.QueueRedraw();
         int frame = (int)Math.Floor(_time * _fps + .00001);
         int totalFrames = Math.Max(1, (int)Math.Round(_duration * _fps));
         int timebase = FrameRates.Timebase(_fps);
@@ -693,6 +696,7 @@ public partial class GoPrevisApp : Control
         }
         if(key.Keycode==Key.F2){OpenRenameSelectedDialog();return;}
         if(!key.CtrlPressed&&!key.AltPressed&&!key.MetaPressed&&key.Keycode==Key.K){if(_poseEditing)CapturePoseCorrectionKey("All");else CaptureSelectedTransformKey("All");return;}
+        if(key.Keycode==Key.Delete&&DeleteSelectedSound()){GetViewport().SetInputAsHandled();return;}
         if(key.Keycode==Key.Delete&&(_timeline.DeleteSelectedItems()||_timeline.HasFocus())){GetViewport().SetInputAsHandled();return;}
         if (key.CtrlPressed && key.Keycode == Key.S) { if(key.ShiftPressed)SaveProjectAs();else SaveProject(); } else if (key.CtrlPressed && key.Keycode == Key.O) OpenProject(); else if (key.CtrlPressed && key.Keycode == Key.Z) {if(key.ShiftPressed)Redo();else Undo();} else if (key.CtrlPressed && key.Keycode == Key.Y) Redo(); else if (key.CtrlPressed && key.Keycode == Key.D) DuplicateSelected(); else if (key.CtrlPressed && !key.ShiftPressed && !key.AltPressed && key.Keycode == Key.G && _selected != null) GroupSelectedUnderNull(); else if (key.Keycode == Key.Delete) DeleteSelected(); else if (key.Keycode == Key.F) FrameSelected(); else if (key.Keycode == Key.Space) SetPlaying(!_playing);
     }
@@ -743,7 +747,7 @@ public partial class GoPrevisApp : Control
     void Status(string text) { if (_status != null) _status.Text = text; }
     void Error(string message) { Status(message); _message.Title = "GoPrevis — action could not be completed"; _message.DialogText = message; _message.PopupCentered(new Vector2I(640, 230)); GD.PushWarning(message); }
     void NewScene()=>RequestProjectTransition(NewSceneCore,"creating a new scene");
-    void NewSceneCore() { CancelViewportMarquee();if(_drawingPath)CancelDrawingPath();if(_outlinerSearch!=null)_outlinerSearch.Text="";PushUndo();_sceneAnimation=new(); ClearObjects(); ClearCameras();CreateCamera("Camera A",null,true);_shot.ClearKeys();_lighting.DirectionalEnabled=false;ApplySceneSettings(new());ApplyProjectSetup(new());ApplyWorkArea(new WorkAreaData{Enabled=false,Start=0,End=_duration});ApplyShots(null); _projectPath = ""; SetTime(0);MarkProjectClean(); Status("New neutral scene. Add an actor or prop from the library."); }
+    void NewSceneCore() { CancelViewportMarquee();if(_drawingPath)CancelDrawingPath();if(_outlinerSearch!=null)_outlinerSearch.Text="";PushUndo();_sceneAnimation=new(); ClearObjects(); ClearCameras();CreateCamera("Camera A",null,true);_shot.ClearKeys();_lighting.DirectionalEnabled=false;ApplySceneSettings(new());ApplyProjectSetup(new());ApplyWorkArea(new WorkAreaData{Enabled=false,Start=0,End=_duration});ApplyShots(null);ApplySounds(null,""); _projectPath = ""; SetTime(0);MarkProjectClean(); Status("New neutral scene. Add an actor or prop from the library."); }
     bool _restoringEntries;
 
     void ClearObjects(HashSet<Entry>? retained = null)
@@ -798,7 +802,7 @@ public partial class GoPrevisApp : Control
     static float[] Array3(Vector3 v) => new[] { v.X, v.Y, v.Z };
     static Vector3 Vector(float[] v, Vector3 fallback = default) => v.Length == 3 && v.All(float.IsFinite) ? new Vector3(v[0], v[1], v[2]) : fallback;
     ObjectData SnapshotObject(Entry e) {var d=JsonSerializer.Deserialize<ObjectData>(JsonSerializer.Serialize(e.Data))!;if(e.ModelProblem==null)d.ModelAnimation=e.Animation;return d;}
-    ProjectData Snapshot() => new() { Fps = _fps, Duration = _duration, Objects = _entries.Select(SnapshotObject).ToList(), CameraKeys = _shot.Keys.Select(k => new CameraData { Time = k.TimeSeconds, Position = Array3(k.Position), Quaternion = new[] { k.Rotation.X, k.Rotation.Y, k.Rotation.Z, k.Rotation.W }, FocalLength = k.FocalLengthMm }).ToList(), ShotPosition = Array3(_shot.GlobalPosition), ShotRotation = Array3(_shot.GlobalRotationDegrees), FocalLength = _shot.FocalLengthMm,Cameras=_cameras.Select(SnapshotCamera).ToList(),ActiveCameraId=ActiveCameraId,DirectionalLightEnabled=StudioKeyBase,SceneSettings=SnapshotSceneSettings(),Setup=SnapshotProjectSetup(),WorkArea=SnapshotWorkArea(),Shots=_shots.Select(s=>s.Copy()).ToList(),PropertyAnimation=CloneAnimationState(_sceneAnimation),Provenance=_projectProvenance==null?null:JsonSerializer.Deserialize<ProjectProvenanceData>(JsonSerializer.Serialize(_projectProvenance)) };
+    ProjectData Snapshot() => new() { Sounds=_sounds.Select(s=>s.Copy()).ToList(), Fps = _fps, Duration = _duration, Objects = _entries.Select(SnapshotObject).ToList(), CameraKeys = _shot.Keys.Select(k => new CameraData { Time = k.TimeSeconds, Position = Array3(k.Position), Quaternion = new[] { k.Rotation.X, k.Rotation.Y, k.Rotation.Z, k.Rotation.W }, FocalLength = k.FocalLengthMm }).ToList(), ShotPosition = Array3(_shot.GlobalPosition), ShotRotation = Array3(_shot.GlobalRotationDegrees), FocalLength = _shot.FocalLengthMm,Cameras=_cameras.Select(SnapshotCamera).ToList(),ActiveCameraId=ActiveCameraId,DirectionalLightEnabled=StudioKeyBase,SceneSettings=SnapshotSceneSettings(),Setup=SnapshotProjectSetup(),WorkArea=SnapshotWorkArea(),Shots=_shots.Select(s=>s.Copy()).ToList(),PropertyAnimation=CloneAnimationState(_sceneAnimation),Provenance=_projectProvenance==null?null:JsonSerializer.Deserialize<ProjectProvenanceData>(JsonSerializer.Serialize(_projectProvenance)) };
     // standIn keeps an object whose files cannot be loaded; a fresh import reports the error instead.
     Entry RestoreObject(ObjectData data, string baseDirectory, Entry? retained = null, bool standIn = false)
     {
@@ -846,7 +850,7 @@ public partial class GoPrevisApp : Control
             _sceneAnimation=data.PropertyAnimation??new();_projectProvenance=data.Provenance==null?null:JsonSerializer.Deserialize<ProjectProvenanceData>(JsonSerializer.Serialize(data.Provenance));_studioKeyBase=data.DirectionalLightEnabled;_lighting.DirectionalEnabled=data.DirectionalLightEnabled;ApplySceneSettings(data.SceneSettings??new());
             var setup=JsonSerializer.Deserialize<ProjectSetupData>(JsonSerializer.Serialize(data.Setup??new()))!;
             RestoreCameraReferences(data,baseDirectory);
-            ApplyProjectSetup(setup);ApplyWorkArea(data.WorkArea);ApplyShots(data.Shots);
+            ApplyProjectSetup(setup);ApplyWorkArea(data.WorkArea);ApplyShots(data.Shots);ApplySounds(data.Sounds,baseDirectory);
         }
         finally
         {
@@ -884,6 +888,11 @@ public partial class GoPrevisApp : Control
             string safeId=ProjectDocumentStore.ComputeSha256Hex(camera.Id)[..16].ToLowerInvariant();
             camera.Reference.Path=assets.Add(camera.Reference.Path,"camera-"+safeId+"-reference"+Path.GetExtension(camera.Reference.Path));
         }
+        foreach(var sound in document.Sounds)
+        {
+            string soundName=ProjectDocumentStore.ComputeSha256Hex(sound.Id)[..16].ToLowerInvariant();
+            sound.Path=assets.Add(sound.Path,"sound-"+soundName+Path.GetExtension(sound.Path));
+        }
         foreach (var item in document.Objects)
         {
             if(!string.IsNullOrEmpty(item.ModelPath))item.ModelPath=assets.Add(item.ModelPath,item.Id+"_model"+Path.GetExtension(item.ModelPath));
@@ -903,7 +912,7 @@ public partial class GoPrevisApp : Control
         {
             File.WriteAllText(temporary,text);if(File.Exists(path))File.Copy(path,path+".bak",true); File.Move(temporary, path, true);
         }
-        finally{if(File.Exists(temporary))File.Delete(temporary);}
+        finally{TemporaryFiles.Remove(temporary);}
         return text;
     }
     static void PackGltf(string source,string target)
