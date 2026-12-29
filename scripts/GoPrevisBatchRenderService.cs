@@ -567,22 +567,7 @@ public partial class GoPrevisApp
             var segObjects = new List<(Node Root, Color Color)>();
             if (specs.Any(s => s.Passes.Contains("segmentation")))
             {
-                var legend = new List<object>();
-                int segIdx = 0;
-                foreach (var entry in _entries)
-                {
-                    if (entry.Data.Light != null || IsNullHelperKind(entry.Data.Kind)) continue;
-                    var col = ControlPassRenderer.InstanceColor(segIdx++);
-                    segObjects.Add((entry.Node, col));
-                    legend.Add(new
-                    {
-                        id = entry.Data.Id,
-                        name = entry.Data.Name,
-                        kind = entry.Data.Kind,
-                        hex = "#" + col.ToHtml(false).ToUpperInvariant(),
-                        rgb = new[] { (int)Math.Round(col.R * 255), (int)Math.Round(col.G * 255), (int)Math.Round(col.B * 255) }
-                    });
-                }
+                (segObjects, var legend) = SegmentationColors();
                 state.SegmentationLegend = legend;
             }
 

@@ -101,7 +101,9 @@ public sealed class ControlPassRenderer : IDisposable
         float hue = ((index * 0.61803398875f) % 1f + 1f) % 1f;
         float sat = 0.78f + ((index % 3) * 0.08f);
         float val = 0.88f - (((index / 3) % 3) * 0.14f);
-        return Color.FromHsv(hue, Math.Clamp(sat, 0.6f, 0.96f), Math.Clamp(val, 0.5f, 0.96f));
+        var color = Color.FromHsv(hue, Math.Clamp(sat, 0.6f, 0.96f), Math.Clamp(val, 0.5f, 0.96f));
+        // Whole 8-bit levels, so the legend, the shader and the saved pixel agree exactly.
+        return Color.Color8((byte)color.R8, (byte)color.G8, (byte)color.B8);
     }
 
     public ControlPassRenderer(Node sceneRoot,Camera3D captureCamera,float depthNear=.05f,float depthFar=30)
@@ -321,66 +323,68 @@ public sealed class ControlPassRenderer : IDisposable
     }
     static IEnumerable<Node> Descendants(Node node){yield return node;foreach(Node child in node.GetChildren())foreach(var nested in Descendants(child))yield return nested;}
 
-    // VERTEX is the final view-space fragment position, including skeletal skinning.
-    // Compatibility produces sRGB output directly; Forward+/Mobile need an inverse
-    // display transfer so the saved byte represents the requested linear gray value.
-    const string DepthShader="""
+    // The saved byte has to equal the requested value: masks are matched by colour, depth and normals are measured.
+    // Compatibility converts sRGB to linear for tone mapping and back, but with a cubic approximation one way and a
+    // power curve the other, which shifts values by up to 7 of 255. The shader undoes exactly that pair of curves.
+    // Forward+ and Mobile store linear values and only need the standard inverse transfer.
+    const string DataPassHeader="""
         shader_type spatial;
         render_mode unshaded, fog_disabled, shadows_disabled, ambient_light_disabled, cull_disabled;
+        vec3 exact_output(vec3 c, bool srgb_output) {
+            if (!srgb_output)
+                return mix(c / 12.92, pow((c + vec3(0.055)) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
+            vec3 linear = pow((c + vec3(0.055)) / 1.055, vec3(2.4));
+            vec3 x = c;
+            for (int i = 0; i < 5; i++) {
+                vec3 value = x * (x * (x * 0.305306011 + 0.682171111) + 0.012522878) - linear;
+                x -= value / (x * (x * 0.915918033 + 1.364342222) + 0.012522878);
+            }
+            return mix(x, vec3(0.0), lessThan(c, vec3(0.001)));
+        }
+        """;
+
+    // VERTEX is the final view-space fragment position, including skeletal skinning.
+    const string DepthShader=DataPassHeader+"""
+
         uniform float depth_near = 0.05;
         uniform float depth_far = 30.0;
-        vec3 gray_to_linear(vec3 c) {
-            return mix(c / 12.92, pow((c + vec3(0.055)) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
-        }
         void fragment() {
             float gray = clamp((depth_far + VERTEX.z) / max(0.00001, depth_far - depth_near), 0.0, 1.0);
-            ALBEDO = OUTPUT_IS_SRGB ? vec3(gray) : gray_to_linear(vec3(gray));
+            ALBEDO = exact_output(vec3(gray), OUTPUT_IS_SRGB);
         }
         """;
 
     // Packs 16-bit normalized depth across R (high byte) and G (low byte) so even 8-bit
     // Compatibility render targets export lossless 65,535-level 16-bit depth PNGs.
-    const string Depth16Shader="""
-        shader_type spatial;
-        render_mode unshaded, fog_disabled, shadows_disabled, ambient_light_disabled, cull_disabled;
+    const string Depth16Shader=DataPassHeader+"""
+
         uniform float depth_near = 0.05;
         uniform float depth_far = 30.0;
-        vec3 srgb_to_linear(vec3 c) {
-            return mix(c / 12.92, pow((c + vec3(0.055)) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
-        }
         void fragment() {
             float d = clamp((depth_far + VERTEX.z) / max(0.00001, depth_far - depth_near), 0.0, 1.0);
             float q = floor(d * 65535.0 + 0.5);
             float hi = floor(q / 256.0) / 255.0;
             float lo = mod(q, 256.0) / 255.0;
             vec3 encoded = vec3(hi, lo, 0.0);
-            ALBEDO = OUTPUT_IS_SRGB ? encoded : srgb_to_linear(encoded);
+            ALBEDO = exact_output(encoded, OUTPUT_IS_SRGB);
         }
         """;
 
     // Camera view-space normals mapped to RGB [0,1] (standard ControlNet / video normal convention).
-    const string NormalShader="""
-        shader_type spatial;
-        render_mode unshaded, fog_disabled, shadows_disabled, ambient_light_disabled, cull_disabled;
-        vec3 srgb_to_linear(vec3 c) {
-            return mix(c / 12.92, pow((c + vec3(0.055)) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
-        }
+    const string NormalShader=DataPassHeader+"""
+
         void fragment() {
             vec3 n = normalize(NORMAL) * 0.5 + 0.5;
-            ALBEDO = OUTPUT_IS_SRGB ? n : srgb_to_linear(n);
+            ALBEDO = exact_output(n, OUTPUT_IS_SRGB);
         }
         """;
 
     // Flat per-instance RGB segmentation mask.
-    const string SegmentationShader="""
-        shader_type spatial;
-        render_mode unshaded, fog_disabled, shadows_disabled, ambient_light_disabled, cull_disabled;
+    const string SegmentationShader=DataPassHeader+"""
+
         uniform vec3 mask_color = vec3(0.0, 0.0, 0.0);
-        vec3 srgb_to_linear(vec3 c) {
-            return mix(c / 12.92, pow((c + vec3(0.055)) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
-        }
         void fragment() {
-            ALBEDO = OUTPUT_IS_SRGB ? mask_color : srgb_to_linear(mask_color);
+            ALBEDO = exact_output(mask_color, OUTPUT_IS_SRGB);
         }
         """;
 }

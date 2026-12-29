@@ -29,7 +29,7 @@ public partial class GoPrevisApp
     void OpenShotExport()=>RunSafeAsync(OpenShotExportAsync,"Export shot");
     async Task OpenShotExportAsync()
     {
-        if(IsBusy)return;
+        if(OperationRunning())return;
         if(_shotExportDialog==null)BuildShotExportDialog();
         _shotExportName.Text=string.IsNullOrEmpty(_projectPath)?"Shot":Path.GetFileNameWithoutExtension(_projectPath);
         _shotExportResolution.SetItemText(0,"Project · "+ProjectResolution.X+" × "+ProjectResolution.Y);_shotExportResolution.Select(0);
@@ -184,7 +184,7 @@ public partial class GoPrevisApp
     }
     void AutoFitShotExportDepth()
     {
-        if(IsBusy)return;
+        if(OperationRunning())return;
         var range=SelectedShotExportRange();
         var (near,far)=ComputeAutoFitDepthRange(SelectedShotExportCameraId(),range.Start,range.End);
         _shotExportDepthNear.Value=near;_shotExportDepthFar.Value=far;
@@ -221,7 +221,7 @@ public partial class GoPrevisApp
     void StartShotExportFromDialog()=>RunSafeAsync(StartShotExportFromDialogAsync,"Shot export");
     async Task StartShotExportFromDialogAsync()
     {
-        if(IsBusy)return;
+        if(OperationRunning())return;
         var dimensions=ShotExportDimensions(_shotExportResolution.Selected);
         string name=SafeExportSlug(_shotExportName.Text,"Shot");
         var (start,end)=SelectedShotExportRange();
@@ -292,6 +292,18 @@ public partial class GoPrevisApp
         finally{RenderingServer.FramePostDraw-=drawn;GetTree().ProcessFrame-=stepped;}
     }
     static void SaveShotPng(Image image,string path){var error=image.SavePng(path);if(error!=Godot.Error.Ok)throw new IOException("Could not save frame: "+path+" ("+error+").");}
+    /// <summary>One colour per visible object for every mask GoPrevis renders. Helpers without a surface take no colour.</summary>
+    (List<(Node Root,Color Color)> Objects,List<object> Legend) SegmentationColors()
+    {
+        var objects=new List<(Node Root,Color Color)>();var legend=new List<object>();
+        foreach(var entry in _entries)
+        {
+            if(entry.Data.Light!=null||IsNullHelperKind(entry.Data.Kind)||entry.ModelProblem!=null)continue;
+            var color=ControlPassRenderer.InstanceColor(objects.Count);objects.Add((entry.Node,color));
+            legend.Add(new{id=entry.Data.Id,name=entry.Data.Name,kind=entry.Data.Kind,hex="#"+color.ToHtml(false).ToUpperInvariant(),rgb=new[]{(int)color.R8,(int)color.G8,(int)color.B8}});
+        }
+        return(objects,legend);
+    }
     static void RemoveShotScratch(string scratch,string exportDirectory)
     {
         string root=Path.GetFullPath(exportDirectory).TrimEnd(Path.DirectorySeparatorChar)+Path.DirectorySeparatorChar,full=Path.GetFullPath(scratch);
@@ -321,19 +333,7 @@ public partial class GoPrevisApp
         string depthVideoDirectory=settings.IncludeDepth&&settings.Depth16Bit&&settings.ExportPngSequence&&settings.ExportMp4?Path.Combine(scratch,"depth8"):frameDirectories.GetValueOrDefault("depth","");
         if(settings.IncludeDepth&&settings.Depth16Bit&&settings.ExportPngSequence&&settings.ExportMp4)Directory.CreateDirectory(depthVideoDirectory);
         string poseAnnotations=Path.Combine(directory,"pose");if(settings.IncludePose)Directory.CreateDirectory(poseAnnotations);
-        var segObjects=new List<(Node Root,Color Color)>();
-        var segLegend=new List<object>();
-        if(settings.IncludeSegmentation)
-        {
-            int idx=0;
-            foreach(var entry in _entries)
-            {
-                if(entry.Data.Light!=null)continue;
-                var col=ControlPassRenderer.InstanceColor(idx++);
-                segObjects.Add((entry.Node,col));
-                segLegend.Add(new{id=entry.Data.Id,name=entry.Data.Name,kind=entry.Data.Kind,hex="#"+col.ToHtml(false).ToUpperInvariant(),rgb=new[]{(int)Math.Round(col.R*255),(int)Math.Round(col.G*255),(int)Math.Round(col.B*255)}});
-            }
-        }
+        var (segObjects,segLegend)=SegmentationColors();
         var frames=new List<object>();var videos=new Dictionary<string,VideoProbeInfo>();string status="rendering";string? failure=null;SubViewport? view=null;ControlPassRenderer? controls=null;
         // The shot's content for the manifest (GoPrevisShotContent.cs): the document as exported, and when the camera sees each object.
         var shotDocument=Snapshot();var visibility=new ShotFrameTracker();var stillBounds=new Dictionary<string,Aabb>(StringComparer.Ordinal);
@@ -350,8 +350,10 @@ public partial class GoPrevisApp
                 cancellation.ThrowIfCancellationRequested();double sampleTime=settings.FrameTime(frame);SetTime(sampleTime);var shot=_cameras.Single(c=>c.Id==cameraId).Rig.ShotCamera;
                 camera.GlobalTransform=new Transform3D(shot.GlobalBasis.Orthonormalized(),shot.GlobalPosition);camera.Fov=shot.Fov;camera.Near=shot.Near;camera.Far=shot.Far;string filename=frame.ToString("D6")+".png";
                 TrackShotVisibility(visibility,camera,frameSize,sampleTime,stillBounds);
+                view.Msaa3D=Viewport.Msaa.Msaa4X;
                 if(settings.IncludeColor){using var image=await CaptureShotImage(view,cancellation);SaveShotPng(image,Path.Combine(frameDirectories["color"],filename));}
                 if(settings.IncludeNormal){controls.BeginNormalPass();try{using var normalImage=await CaptureShotImage(view,cancellation);SaveShotPng(normalImage,Path.Combine(frameDirectories["normal"],filename));}finally{controls.EndNormalPass();}}
+                view.Msaa3D=Viewport.Msaa.Disabled;
                 if(settings.IncludeSegmentation){controls.BeginSegmentationPass(segObjects);try{using var maskImage=await CaptureShotImage(view,cancellation);SaveShotPng(maskImage,Path.Combine(frameDirectories["segmentation"],filename));}finally{controls.EndSegmentationPass();}}
                 Image? depth=null;
                 try
@@ -392,8 +394,8 @@ public partial class GoPrevisApp
             }
             if(!settings.ExportPngSequence||Directory.Exists(scratch))RemoveShotScratch(scratch,directory);status="complete";WriteManifest();ReportShotExport(1,"Export complete");return new ShotExportResult(directory,settings.FrameCount,videos,manifestPath);
         }
-        catch(OperationCanceledException){status="cancelled";WriteManifest();if(!settings.ExportPngSequence)RemoveShotScratch(scratch,directory);throw;}
-        catch(Exception ex){status="failed";failure=ex.Message;WriteManifest();throw;}
+        catch(OperationCanceledException){status="cancelled";WriteManifest();RemoveShotScratch(scratch,directory);throw;}
+        catch(Exception ex){status="failed";failure=ex.Message;WriteManifest();RemoveShotScratch(scratch,directory);throw;}
         finally
         {
             try
