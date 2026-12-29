@@ -684,10 +684,10 @@ public partial class GoPrevisApp
                         RequireUnchangedProject(s == 0);
                         var (frameIndex, sampleTime) = spec.Samples[s];
                         foreach (var file in await renderer.RenderAsync(sampleTime, frameIndex, camEntry, linked.Token))
-                            item.Files.Add(new BatchRenderFileRecord { Path = file.Path, Pass = file.Pass, Format = file.Format, Width = file.Width, Height = file.Height, FrameIndex = frameIndex, TimeSeconds = Math.Round(sampleTime, 6), CameraId = spec.CameraId });
+                            item.Files.Add(new BatchRenderFileRecord { Path = file.Path, Pass = file.Pass, Format = file.Format, Width = file.Width, Height = file.Height, FrameIndex = frameIndex, TimeSeconds = sampleTime, CameraId = spec.CameraId });
 
                         var content = ViewContent(camEntry, spec.Width, spec.Height, still); string fingerprint = Fingerprint(content); state.Contents[fingerprint] = content;
-                        item.Views.Add(new(frameIndex, Math.Round(sampleTime, 9), fingerprint));
+                        item.Views.Add(new(frameIndex, sampleTime, fingerprint));
                         if (spec.CameraSamples)
                             item.CameraSamples.Add(CameraProjectionMath.DescribeCameraSample(spec.CameraId, spec.CameraName, sampleTime, renderer.Setup));
 

@@ -65,7 +65,7 @@ public static class TransformLayerRuntime
         foreach (TransformKeyData? key in keys)
         {
             if (!Valid(key)) continue;
-            if (key!.Time <= time)
+            if (PropertyCurveRuntime.Reached(key!.Time, time))
             {
                 if (before == null || key.Time >= before.Time) before = key;
             }

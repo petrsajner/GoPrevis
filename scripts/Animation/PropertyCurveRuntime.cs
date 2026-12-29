@@ -184,13 +184,19 @@ public static class PropertyCurveRuntime
         return unique.Values.ToArray();
     }
 
+    /// <summary>
+    /// A key counts from its own frame. One frame can come as 49/12, as 4 + 1/12 or written out as 4.083333,
+    /// so a held value may not depend on the last digits of the time.
+    /// </summary>
+    public static bool Reached(double keyTime, double time) => keyTime <= time + TimeTolerance;
+
     static void Locate(IReadOnlyList<ScalarKeyData> keys, double time, out ScalarKeyData? before, out ScalarKeyData? after)
     {
         before = after = null;
         foreach (var key in keys)
         {
             if (!Valid(key)) continue;
-            if (key.Time <= time)
+            if (Reached(key.Time, time))
             {
                 if (before == null || key.Time >= before.Time) before = key;
             }

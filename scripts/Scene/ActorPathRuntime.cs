@@ -82,14 +82,14 @@ public static class ActorPathRuntime
     private static double TimedFraction(List<double> times, double[] fractions, List<KeyInterpolationData>? interpolation,double seconds)
     {
         if (seconds < times[0]) return fractions[0];
-        if (seconds >= times[^1]) return fractions[^1];
+        if (PropertyCurveRuntime.Reached(times[^1], seconds)) return fractions[^1];
         // Find the first key strictly after this time. Equal timestamps choose the
         // last coincident key, allowing an intentional instantaneous move.
         int low = 0, high = times.Count;
         while (low < high)
         {
             int middle = low + (high - low) / 2;
-            if (times[middle] <= seconds) low = middle + 1;
+            if (PropertyCurveRuntime.Reached(times[middle], seconds)) low = middle + 1;
             else high = middle;
         }
         int before = low - 1;

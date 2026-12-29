@@ -10,6 +10,21 @@ internal static class ContinuityDataChecks
 {
     public static void Run(Action<string, Action> run, Action<bool, string> check)
     {
+        run("HeldFrames", () =>
+        {
+            foreach (double fps in new[] { 12, 24, 24000 / 1001.0 })
+            {
+                var curve = new ScalarAnimationCurve(); var place = new List<TransformKeyData>(); var holders = new List<AttachmentKeyData>();
+                for (int i = 0; i < 400; i++)
+                {
+                    double time = i / fps; PropertyCurveRuntime.Upsert(curve, time, i).Interpolation = "Hold"; TransformLayerRuntime.Upsert(place, time, new Godot.Vector3(i, 0, 0)).Interpolation = new() { Mode = "Hold" };
+                    holders.Add(new() { Time = time, TargetId = i.ToString() });
+                }
+                bool Is(double time, int frame) => PropertyCurveRuntime.Evaluate(curve, time, 0) == frame && TransformLayerRuntime.EvaluateVector(place, time, default).X == frame && AttachmentKeyData.At(holders, time)!.TargetId == frame.ToString();
+                check(Enumerable.Range(1, 398).All(i => Is(i / fps, i) && Is(Math.Round(i / fps, 9), i) && Is(Math.Round(i / fps, 6), i) && Is(4 / fps + (i - 4) / fps, i)), $"{fps:0.###} fps: one frame is one key however its time is written");
+                check(Enumerable.Range(1, 398).All(i => Is((i - .01) / fps, i - 1)), $"{fps:0.###} fps: a key does not count before its frame");
+            }
+        });
         run("ModelPartMatcher", () =>
         {
             static ModelPart Part(string path, ulong shape, double x = 0) => new(path, shape, 1, new[] { x, 0, 0 });

@@ -84,7 +84,7 @@ public partial class GoPrevisApp
                     var key=PropertyCurveRuntime.Upsert(curve,time,value);
                     if(kind=="key_property")PropertyCurveRuntime.ApplyPreset(curve,key.Id,b.Discrete?"Hold":easing);
                 }
-                else if(b.Apply!=null)b.Apply(value);
+                else if(b.Apply!=null){b.Apply(value);if(id=="scene")ApplySceneSettings(_sceneSettings);}
                 else throw new ArgumentException("This property does not support a base-value edit.");
                 if(DecidingChange(id,path) is {} held)results.Add(new JsonObject{["op"]=kind,["id"]=id,["path"]=path,["note"]="Written into the shared scene. Now "+ChangeScopeName(held)+" shows "+SceneStates.Text(path,held.Values[path])+" instead; change that with set_state_change.",["overriddenBy"]=held.Id});
             }

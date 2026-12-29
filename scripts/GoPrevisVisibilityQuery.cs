@@ -884,7 +884,7 @@ public partial class GoPrevisApp
 
                 frameResults.Add(new
                 {
-                    timeSeconds = Math.Round(t, 6),
+                    timeSeconds = t,
                     rays = raysOut,
                     cameras = cameraResults
                 });

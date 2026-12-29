@@ -27,10 +27,10 @@ public sealed class AttachmentKeyData
         AttachmentKeyData? before = null, first = null;
         foreach (var key in keys)
         {
-            if (key.Time <= time && (before == null || key.Time >= before.Time)) before = key;
+            if (PropertyCurveRuntime.Reached(key.Time, time) && (before == null || key.Time >= before.Time)) before = key;
             if (first == null || key.Time < first.Time) first = key;
         }
         return before ?? first;
     }
-    public static double NextTime(List<AttachmentKeyData> keys, double time) => keys.Where(k => k.Time > time).Select(k => k.Time).DefaultIfEmpty(double.PositiveInfinity).Min();
+    public static double NextTime(List<AttachmentKeyData> keys, double time) => keys.Where(k => !PropertyCurveRuntime.Reached(k.Time, time)).Select(k => k.Time).DefaultIfEmpty(double.PositiveInfinity).Min();
 }

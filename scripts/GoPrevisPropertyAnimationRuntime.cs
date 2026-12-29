@@ -223,7 +223,7 @@ public partial class GoPrevisApp
         if(studio&&!_studioHeld){_studioKeyBase=StudioKeyBase;_studioHeld=true;}
         bool studioBase=_studioKeyBase;scope.Add(()=>_studioKeyBase=studioBase);
         if(states.Count==0&&_stateTouched.Count==0&&!_sceneAnimation.Channels.Any()&&!_entries.Any(e=>e.Data.PropertyAnimation.Channels.Keys.Any(GeneralProperty))&&!_cameras.Any(c=>c.PropertyAnimation.Channels.Keys.Any(GeneralProperty)))
-        {if(visuals)_shownSceneSettings=null;if(visuals)foreach(var e in _entries){ShowEntry(e);if(ObjectAppearanceNeedsUpdate(e))ApplyObjectAppearance(e);}return scope;}
+        {if(visuals)_shownSceneSettings=null;if(visuals)foreach(var e in _entries){ShowEntry(e);ApplySceneLight(e);if(ObjectAppearanceNeedsUpdate(e))ApplyObjectAppearance(e);}return scope;}
         foreach(var e in _entries)
         {
             if(states.ContainsKey(e.Data.Id)||e.Data.PropertyAnimation.Channels.Keys.Any(GeneralProperty))
@@ -249,7 +249,7 @@ public partial class GoPrevisApp
             if(_studioHeld&&!studio){_studioHeld=false;if(!_sceneAnimation.Channels.ContainsKey("Scene.StudioKeyEnabled"))_lighting.DirectionalEnabled=studioBase;}
             if(_sceneAnimation.Channels.Count>0||states.ContainsKey("scene")||_stateTouched.Contains("scene"))ApplySceneSettings(_sceneSettings);
             foreach(var e in _entries)if(e.Variants!=null||states.ContainsKey(e.Data.Id))ShowModel(e,DecidingChange(e.Data.Id,"Model")?.ModelPath);
-            foreach(var e in _entries){ShowEntry(e);if(e.Data.PropertyAnimation.Channels.Count>0||states.ContainsKey(e.Data.Id)||_stateTouched.Contains(e.Data.Id)||ObjectAppearanceNeedsUpdate(e)){ApplySceneLight(e);ApplyObjectAppearance(e);}}
+            foreach(var e in _entries){ShowEntry(e);ApplySceneLight(e);if(e.Data.PropertyAnimation.Channels.Count>0||states.ContainsKey(e.Data.Id)||_stateTouched.Contains(e.Data.Id)||ObjectAppearanceNeedsUpdate(e))ApplyObjectAppearance(e);}
             _stateTouched.Clear();_stateTouched.UnionWith(states.Keys);
         }
         return scope;

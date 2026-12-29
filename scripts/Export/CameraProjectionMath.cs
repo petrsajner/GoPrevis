@@ -283,7 +283,7 @@ public static class CameraProjectionMath
         {
             cameraId,
             cameraName,
-            timeSeconds = Math.Round(timeSeconds, 6),
+            timeSeconds,
             position = new double[] { setup.CameraWorld.Origin.X, setup.CameraWorld.Origin.Y, setup.CameraWorld.Origin.Z },
             rotationDegrees = new double[] { euler.X, euler.Y, euler.Z },
             forward = new double[] { forward.X, forward.Y, forward.Z },
