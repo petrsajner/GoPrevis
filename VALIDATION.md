@@ -1,4 +1,4 @@
-# Unreleased — model replacement, scene states and continuity checks (GP-008, GP-009, GP-012)
+# GoPrevis 0.33.0 Alpha — model replacement, scene states and continuity checks (GP-008, GP-009, GP-012)
 
 Verified on Windows x64 with Godot 4.7.2 .NET and .NET 10 from source. New suites: `--replace-model-test`, `--states-test` and `--continuity-test` (window and headless); 8 new unit checks.
 
@@ -14,9 +14,9 @@ A ray now skips triangles it cannot meet: 2 ms instead of 83 ms in this scene, w
 
 Limits: a state does not hold a camera's own position or lens; fingerprints of pictures leave out shadows of objects outside the picture. Not verified: the comparison with approved paintings, which stays with the film's own tools.
 
-Passed `GOPREVIS_UNIT_TESTS passed=200 failed=0` and 65 runs of the integration suites (window and headless). Not run: paid AI suites, credential isolation, Vividia link, Python environment and release media.
+Passed `GOPREVIS_UNIT_TESTS passed=200 failed=0` and 66 runs of the integration suites (window and headless). Not run: paid AI suites, credential isolation, Vividia link, Python environment and release media.
 
-# Unreleased — hand-overs and calculated motion (GP-010)
+# GoPrevis 0.33.0 Alpha — hand-overs and calculated motion (GP-010)
 
 Verified on Windows x64 with Godot 4.7.2 .NET and .NET 10 from source. New suites: `--hand-over-test` (window and headless) and `--blender-test`; 16 new unit checks.
 
@@ -32,7 +32,7 @@ Verified on Windows x64 with Godot 4.7.2 .NET and .NET 10 from source. New suite
 
 Passed `GOPREVIS_UNIT_TESTS passed=192 failed=0` and 60 runs of the integration suites (window and headless). Not run: paid AI suites, credential isolation, Vividia link, Python environment and release media.
 
-# Unreleased — shots, simpler timeline, film camera and sound
+# GoPrevis 0.33.0 Alpha — shots, simpler timeline, film camera and sound
 
 Verified on Windows x64 with Godot 4.7.2 .NET and .NET 10 from source. New suites: `--shots-test`, `--simple-ui-test`, `--film-camera-test` and `--sound-test`; 22 new unit checks.
 
@@ -44,7 +44,7 @@ Verified on Windows x64 with Godot 4.7.2 .NET and .NET 10 from source. New suite
 
 Passed `GOPREVIS_UNIT_TESTS passed=176 failed=0` and 57 runs of the integration suites (window and headless). Not run: paid AI suites, credential isolation, Vividia link, Python environment and release media.
 
-# Unreleased — reliability
+# GoPrevis 0.33.0 Alpha — reliability
 
 Verified on Windows x64 with Godot 4.7.2 .NET and .NET 10 from source (0 warnings, 0 errors). The new suite `--reliability-test` covers it with 45 checks in a window and 36 headless.
 
