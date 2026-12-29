@@ -28,19 +28,19 @@ public partial class GoPrevisApp
             var op=node as JsonObject ?? throw new ArgumentException("Each operation must be an object.");
             string kind=McpText(op,"op"),id=McpId(op);
             GoPrevis.Mcp.EditorToolCatalog.ValidateEdit(op,kind);
-            if(kind is "key_property" or "set_property")
+            if(kind is "key_property" or "set_property" or "import_motion" or "attach_object" or "release_object" or "move_hand_over" or "remove_hand_over")
             {
                 propertyOps.Add((kind,id,op));
                 continue;
             }
-            if(propertyOps.Count!=0)throw new ArgumentException("Put structural operations before property writes in the batch.");
+            if(propertyOps.Count!=0)throw new ArgumentException("Put operations that add or change items before those that write keys (set_property, key_property, import_motion, attach_object, release_object and hand-overs).");
             StageMcpOperation(staged,kind,id,op);
             structural=true;
         }
         double oldTime=_time;
         bool playing=_playing;
         string? selectedObject=_selected?.Data.Id,selectedCamera=_selectedCamera?.Id;
-        bool touched=false;
+        bool touched=false;var results=new JsonArray();
         try
         {
             StopHistoryPlayback();
@@ -55,6 +55,13 @@ public partial class GoPrevisApp
             foreach(var (kind,id,op) in propertyOps)
             {
                 token.ThrowIfCancellationRequested();
+                if(kind is not ("key_property" or "set_property"))
+                {
+                    touched=true;
+                    if(kind=="import_motion")foreach(var item in McpImportMotion(id,op).ToArray())results.Add(item!.DeepClone());
+                    else results.Add(McpHandOver(kind,id,op));
+                    continue;
+                }
                 string path=McpText(op,"path");
                 var b=AnimationBindings(id).FirstOrDefault(p=>p.Path==path)
                     ?? throw new ArgumentException("Unknown property on "+id+": "+path+". Use get_properties.");
@@ -100,7 +107,7 @@ public partial class GoPrevisApp
         PushUndoSnapshot(before);
         _lastMcpUndoRevision=McpContentRevision();
         Status($"MCP applied {operations.Count} operations. Ctrl+Z restores the previous scene.");
-        return McpResult(new {changes=operations.Count,revision=McpDocumentRevision(),selectedId=McpSelection});
+        return McpResult(new {changes=operations.Count,revision=McpDocumentRevision(),selectedId=McpSelection,results=results.Count>0?results:null});
     }
 
     void StageMcpOperation(ProjectData doc,string kind,string id,JsonObject op)

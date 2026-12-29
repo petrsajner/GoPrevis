@@ -152,6 +152,7 @@ public partial class GoPrevisApp
             new("Tool", "Duplicate selected", "Ctrl+D", DuplicateSelected),
             new("Tool", "Delete selected", "Del", DeleteSelected),
 
+            new("Tool", "Import object motion…", "Calculated keys from a .json file", ImportObjectMotion),
             new("Sound", "Import sound…", "WAV, MP3, FLAC, sound of a video", ImportSound),
 
             // Shots

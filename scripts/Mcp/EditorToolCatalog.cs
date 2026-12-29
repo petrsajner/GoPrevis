@@ -59,6 +59,11 @@ internal static class EditorToolCatalog
             Edit("camera_follow","targetId",("targetId",Text()),("offset",XYZ()),("lookAtOffset",XYZ()),("smoothness",Number())),
             Edit("set_property","path value",("path",Text()),("value",Number())),
             Edit("key_property","path value time",("path",Text()),("value",Number()),("time",Number()),("easing",Text())),
+            Edit("import_motion","file",("file",Text("Motion file (.json): absolute path, or relative to the saved project. Its format is in the recipes resource goprevis://help/agent/recipes.")),("track",Text("Track of the file. Without it the track with this item's ID or name, or the only one.")),("start",Number()),("end",Number()),("channels",Items(Text("position, rotation or scale"))),("timeOffset",Number()),("tolerance",Number()),("toleranceDegrees",Number())),
+            Edit("attach_object","time targetId",("time",Number()),("targetId",Text("Object that takes hold of this one from the time on.")),("bone",Text("Bone of a character, from sample_scene with includeBones.")),("part",Text("Moving part of the target model: a path returned by inspect_object.")),("until",Number()),("position",XYZ()),("rotation",XYZ()),("inheritRotation",Type("boolean")),("keepMotion",Type("boolean"))),
+            Edit("release_object","time",("time",Number())),
+            Edit("move_hand_over","time to",("time",Number()),("to",Number())),
+            Edit("remove_hand_over","time",("time",Number())),
             Edit("camera_orbit","targetId radius duration",("targetId",Text()),("radius",Number()),("duration",Number()),("start",Number()),("degrees",Number()),("height",Number())),
             Edit("camera_path","points",("points",Points()),("targetId",Text()),("aimPoints",Points()),("timing",Text())));
         return Items(new JsonObject {["oneOf"]=forms});

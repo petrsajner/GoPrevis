@@ -55,6 +55,9 @@ public partial class GoPrevisApp
                     foreach (Entry entry in App._entries)
                         if ((entry.Data.MotionClips.Count > 0 || entry.NativeTrack == null && entry.Player != null && entry.Animation != "") && (App._animationSelectedOnly?.ButtonPressed != true || App._selected == entry))
                             rows.Add(new TrackRow("Motion", entry.Data.Name, Object: entry));
+                    foreach (Entry entry in App._entries)
+                        if (entry.Data.Attachments.Count > 0 && (App._animationSelectedOnly?.ButtonPressed != true || App._selected == entry))
+                            rows.Add(new TrackRow("HandOver", entry.Data.Name + " · held by", Object: entry));
                     return rows;
                 }
                 foreach (CameraEntry camera in App._cameras)
@@ -69,6 +72,7 @@ public partial class GoPrevisApp
                 {
                     bool motion = entry.Node is RiggedActor || entry.NativeTrack!=null || entry.Data.MotionClips.Count > 0 || entry.Player != null && entry.Animation!="";
                     if (motion) rows.Add(new TrackRow("Motion", entry.Data.Name + " · Motion", Object: entry));
+                    if (entry.Data.Attachments.Count > 0) rows.Add(new TrackRow("HandOver", entry.Data.Name + " · held by", Object: entry));
                     if (entry.Data.Path.Points.Count > 0)
                         rows.Add(new TrackRow("Path", entry.Data.Name + " · Path", Object: entry));
                     rows.Add(new TrackRow("Transform", motion ? "Transform" : entry.Data.Name,
@@ -126,6 +130,7 @@ public partial class GoPrevisApp
         public override void _Input(InputEvent input)
         {
             if(UpdateTimelineNavigation(input))return;
+            if(DragHandOver(input)){GetViewport().SetInputAsHandled();return;}
             if(_marquee&&input is InputEventMouseMotion){UpdateMarquee(GetLocalMousePosition());GetViewport().SetInputAsHandled();return;}
             if (_dragClip == null && _dragPathEntry == null && !_dragKey && !_scrubbing&&!_marquee) return;
             if (input is InputEventMouseMotion)
@@ -344,7 +349,7 @@ public partial class GoPrevisApp
             {
                 TrackRow row = rows[index]; float y = Top + index * RowHeight;
                 bool selected = Selected(row);
-                Color text = row.Kind == "Pose" ? new Color("dec99b") : row.Kind == "Path" ? new Color("9ed8df") : row.Child ? App._muted : App._text;
+                Color text = row.Kind is "Pose" or "HandOver" ? new Color("dec99b") : row.Kind == "Path" ? new Color("9ed8df") : row.Child ? App._muted : App._text;
                 DrawRect(new Rect2(0, y, Left - 3, RowHeight - 1), selected ? new Color("30293c") : new Color("1b1b20"));
                 if(_selectedItem is {} track&&track.Kind=="Track"+row.Kind&&track.Target==(row.Camera?.Id??row.Object?.Data.Id)&&track.Channel==row.Channel)DrawRect(new Rect2(1,y+1,Left-5,RowHeight-3),App._accent,false,1);
                 float labelX = row.Child ? 29 : row.Kind is "Transform" or "Pose" ? 24 : 8;
@@ -357,7 +362,8 @@ public partial class GoPrevisApp
                     DrawColoredPolygon(arrow, App._muted);
                 }
                 DrawString(font, new Vector2(labelX, y + 16), Fit(row.Label, Left - labelX - 7), fontSize: 11, modulate: text);
-                if(row.Kind=="Pose")DrawPoseCorrectionRow(row,y,selected);
+                if(row.Kind=="HandOver")DrawHandOverRow(row.Object!,y);
+                else if(row.Kind=="Pose")DrawPoseCorrectionRow(row,y,selected);
                 else if (row.Kind == "Transform") DrawTransformRow(row, y, selected);
                 else if (row.Kind == "Path") DrawPathRow(row.Object!, y, selected);
                 else DrawMotionRow(row.Object!, y, selected);
@@ -483,6 +489,7 @@ public partial class GoPrevisApp
                     return;
                 }
                 TrackRow row = rows[index];
+                if(row.Kind=="HandOver"){HandOverInput(row.Object!,button);AcceptEvent();return;}
                 if(button.ButtonIndex==MouseButton.Right&&button.Position.X<Left){SelectTrack(row);ShowItemMenu(button.Position);AcceptEvent();return;}
                 if (row.Kind == "Transform") { TransformInput(row, button); return; }
                 if(row.Kind=="Pose"){PoseCorrectionInput(row,button);return;}

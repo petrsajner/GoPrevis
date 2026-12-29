@@ -46,22 +46,29 @@ public partial class GoPrevisApp
         _parentBoneChoice.TooltipText = "Optional skeletal bone on the parent rig (e.g. RightHand, Head).";
         _parentBoneChoice.ItemSelected += index =>
         {
-            if (_refreshing || _refreshingParenting || _selected?.Data.Parent == null) return;
+            if (_refreshing || _refreshingParenting || _selected == null || ParentIdAt(_selected.Data, _time) is not { Length: > 0 } holderId) return;
             string bone = _parentBoneChoice.GetItemMetadata((int)index).AsString();
-            AttachObjectParent(_selected, _selected.Data.Parent.TargetId, bone, keepWorldPose: true);
+            AttachObjectParent(_selected, holderId, bone, keepWorldPose: true);
         };
         _parentingContent.AddChild(_parentBoneChoice);
 
         _parentInheritRotation = new CheckButton { Text = "Inherit parent rotation", ButtonPressed = true, Visible = false };
         _parentInheritRotation.Toggled += value =>
         {
-            if (_refreshing || _refreshingParenting || _selected?.Data.Parent == null) return;
+            if (_refreshing || _refreshingParenting || _selected == null) return;
+            if (AttachmentAt(_selected.Data, _time) is { TargetId.Length: > 0 } held)
+            {
+                PushUndo(); var changed = held.Copy(); changed.InheritRotation = value; double at = held.Time; HandOver(_selected, at, changed, FollowingKeys.KeepWorldPose);
+                HandOversChanged(_selected, _selected.Data.Name + (value ? " turns with what holds it." : " keeps its own rotation while held.")); return;
+            }
+            if (_selected.Data.Parent == null) return;
             PushUndo();
             _selected.Data.Parent.InheritRotation = value;
             SetTime(_time);
             RefreshProjectDirtyState();
         };
         _parentingContent.AddChild(_parentInheritRotation);
+        BuildHandOverInspector(_parentingContent);
         _parentingBox.AddChild(_parentingContent);
         _inspector.AddChild(_parentingBox);
     }
@@ -69,7 +76,7 @@ public partial class GoPrevisApp
     void UpdateParentingHeaderLabel()
     {
         if (_parentingHeader == null) return;
-        string summary = "World";
+        string summary = _selected is { Data.Attachments.Count: > 0 } timed ? AttachmentLabel(AttachmentAt(timed.Data, _time)!) + $" · {timed.Data.Attachments.Count(k => k.Time > 0)} hand-over(s)" : "World";
         if (_selected?.Data.Parent is { } parent && !string.IsNullOrEmpty(parent.TargetId))
         {
             var target = _entries.FirstOrDefault(e => e.Data.Id == parent.TargetId);
@@ -87,7 +94,7 @@ public partial class GoPrevisApp
     {
         if (!entry.Data.Visible) return false;
         var seen = new HashSet<string>(StringComparer.Ordinal) { entry.Data.Id };
-        string? pid = entry.Data.Parent?.TargetId;
+        string? pid = ParentIdAt(entry.Data, _time);
         bool includedInSolo = !IsSoloActive || _isolatedIds.Contains(entry.Data.Id);
         while (!string.IsNullOrEmpty(pid) && seen.Add(pid))
         {
@@ -95,7 +102,7 @@ public partial class GoPrevisApp
             if (parent == null) break;
             if (!parent.Data.Visible) return false;
             if (!includedInSolo && _isolatedIds.Contains(parent.Data.Id)) includedInSolo = true;
-            pid = parent.Data.Parent?.TargetId;
+            pid = ParentIdAt(parent.Data, _time);
         }
         return includedInSolo;
     }
@@ -104,13 +111,13 @@ public partial class GoPrevisApp
     {
         if (entry.Data.Locked) return true;
         var seen = new HashSet<string>(StringComparer.Ordinal) { entry.Data.Id };
-        string? pid = entry.Data.Parent?.TargetId;
+        string? pid = ParentIdAt(entry.Data, _time);
         while (!string.IsNullOrEmpty(pid) && seen.Add(pid))
         {
             var parent = _entries.FirstOrDefault(e => e.Data.Id == pid);
             if (parent == null) break;
             if (parent.Data.Locked) return true;
-            pid = parent.Data.Parent?.TargetId;
+            pid = ParentIdAt(parent.Data, _time);
         }
         return false;
     }
@@ -153,17 +160,20 @@ public partial class GoPrevisApp
         Status("Exited Solo / Isolate mode.");
     }
 
-    internal bool WouldCreateParentCycle(string childId, string? targetId)
+    /// <summary>Whether the target is held by the child, directly or through others, at any time in the range.</summary>
+    internal bool WouldCreateParentCycle(string childId, string? targetId, double from = 0, double to = double.PositiveInfinity)
     {
         if (string.IsNullOrEmpty(targetId)) return false;
         if (childId == targetId) return true;
-        var seen = new HashSet<string>(StringComparer.Ordinal) { childId };
-        string? current = targetId;
-        while (!string.IsNullOrEmpty(current))
+        foreach (double time in _entries.SelectMany(e => e.Data.Attachments).Select(k => k.Time).Where(t => t > from && t < to).Append(from).Distinct())
         {
-            if (!seen.Add(current)) return true;
-            var entry = _entries.FirstOrDefault(e => e.Data.Id == current);
-            current = entry?.Data.Parent?.TargetId;
+            var seen = new HashSet<string>(StringComparer.Ordinal) { childId };
+            string? current = targetId;
+            while (!string.IsNullOrEmpty(current))
+            {
+                if (!seen.Add(current)) return true;
+                current = _entries.FirstOrDefault(e => e.Data.Id == current) is { } entry ? ParentIdAt(entry.Data, time) : null;
+            }
         }
         return false;
     }
@@ -187,7 +197,7 @@ public partial class GoPrevisApp
 
     void AttachObjectParent(Entry child, string targetId, string boneName = "", bool keepWorldPose = true, bool pushUndo = true)
     {
-        if (WouldCreateParentCycle(child.Data.Id, targetId))
+        if (ParentChoiceMakesCycle(child.Data.Id, targetId))
         {
             Status("Cannot attach an object to itself or one of its own children.");
             UpdateParentingInspector();
@@ -196,6 +206,12 @@ public partial class GoPrevisApp
         var target = _entries.FirstOrDefault(e => e.Data.Id == targetId);
         if (target == null) return;
         if (pushUndo) PushUndo();
+        if (HandsOverAtPlayhead(child))
+        {
+            AttachAt(child, _time, new AttachmentKeyData { TargetId = targetId, BoneName = boneName, InheritRotation = AttachmentAt(child.Data, _time) is not { TargetId.Length: > 0 } held || held.InheritRotation });
+            HandOversChanged(child, FormattableString.Invariant($"{child.Data.Name} is held by {target.Data.Name}{(boneName == "" ? "" : " (" + boneName + ")")} from {_time:0.###} s."));
+            return;
+        }
 
         var anchor = ParentAnchorTransform(target, boneName);
         var parentScale = string.IsNullOrEmpty(boneName) ? target.Node.GlobalBasis.Scale : Vector3.One;
@@ -261,6 +277,13 @@ public partial class GoPrevisApp
 
     void DetachObjectParent(Entry child, bool keepWorldPose = true, bool pushUndo = true)
     {
+        if (HandsOverAtPlayhead(child))
+        {
+            if (!AttachedNow(child)) return;
+            if (pushUndo) PushUndo();
+            ReleaseAt(child, _time); HandOversChanged(child, FormattableString.Invariant($"{child.Data.Name} is released at {_time:0.###} s."));
+            return;
+        }
         if (child.Data.Parent == null) return;
         if (pushUndo) PushUndo();
         if (keepWorldPose)
@@ -280,6 +303,14 @@ public partial class GoPrevisApp
     bool TryComputeParentedManualValue(Entry entry, string group, Vector3 desiredWorld, out Vector3 manualValue)
     {
         manualValue = desiredWorld;
+        if (AttachmentAt(entry.Data, _time) is { TargetId.Length: > 0 })
+        {
+            var turned = Basis.FromEuler(entry.Node.GlobalRotationDegrees * Mathf.Pi / 180f); var world = new Transform3D(turned.ScaledLocal(entry.Node.GlobalBasis.Scale), entry.Node.GlobalPosition);
+            if (group == "Position") world.Origin = desiredWorld;
+            else world.Basis = group == "Rotation" ? Basis.FromEuler(desiredWorld * Mathf.Pi / 180f) : turned.ScaledLocal(desiredWorld);
+            manualValue = ManualForWorld(entry, group, world, AnimatedObjectManual(entry, "Rotation", _time));
+            return true;
+        }
         if (entry.Data.Parent is not { } parentData || string.IsNullOrEmpty(parentData.TargetId)) return false;
         var target = _entries.FirstOrDefault(e => e.Data.Id == parentData.TargetId);
         if (target == null) return false;
@@ -312,9 +343,9 @@ public partial class GoPrevisApp
         if (group == "Scale")
         {
             manualValue = new Vector3(
-                Math.Clamp(Math.Abs(parentScale.X) > 1e-5f ? desiredWorld.X / parentScale.X : desiredWorld.X, 0.05f, 1000f),
-                Math.Clamp(Math.Abs(parentScale.Y) > 1e-5f ? desiredWorld.Y / parentScale.Y : desiredWorld.Y, 0.05f, 1000f),
-                Math.Clamp(Math.Abs(parentScale.Z) > 1e-5f ? desiredWorld.Z / parentScale.Z : desiredWorld.Z, 0.05f, 1000f));
+                Math.Abs(parentScale.X) > 1e-5f ? desiredWorld.X / parentScale.X : desiredWorld.X,
+                Math.Abs(parentScale.Y) > 1e-5f ? desiredWorld.Y / parentScale.Y : desiredWorld.Y,
+                Math.Abs(parentScale.Z) > 1e-5f ? desiredWorld.Z / parentScale.Z : desiredWorld.Z);
             return true;
         }
         return false;
@@ -345,6 +376,7 @@ public partial class GoPrevisApp
 
     void DetachChildrenOf(string deletedParentId)
     {
+        ReleaseFromDeleted(deletedParentId);
         foreach (var child in _entries.Where(e => e.Data.Parent?.TargetId == deletedParentId))
         {
             child.Data.Position = Array3(child.Node.GlobalPosition);
@@ -356,7 +388,7 @@ public partial class GoPrevisApp
 
     void UpdateObjectParents()
     {
-        if (_entries.All(e => e.Data.Parent == null)) return;
+        if (_entries.All(e => e.Data.Parent == null && e.Data.Attachments.Count == 0)) return;
         var byId = new Dictionary<string, Entry>(_entries.Count, StringComparer.Ordinal);
         foreach (var e in _entries) byId[e.Data.Id] = e;
         var evaluated = new HashSet<string>(StringComparer.Ordinal);
@@ -365,13 +397,20 @@ public partial class GoPrevisApp
         void Resolve(Entry entry)
         {
             if (!evaluated.Add(entry.Data.Id)) return;
+            if (AttachmentAt(entry.Data, _time) is { } held)
+            {
+                if (held.TargetId == "" || !byId.TryGetValue(held.TargetId, out var holder) || holder == entry || !visiting.Add(entry.Data.Id)) return;
+                try { if (!visiting.Contains(holder.Data.Id)) Resolve(holder); PlaceAttached(entry, holder, held); }
+                finally { visiting.Remove(entry.Data.Id); }
+                return;
+            }
             var parentData = entry.Data.Parent;
             if (parentData == null || string.IsNullOrEmpty(parentData.TargetId)) return;
             if (!byId.TryGetValue(parentData.TargetId, out var target) || target == entry) return;
             if (!visiting.Add(entry.Data.Id)) return;
             try
             {
-                if (target.Data.Parent != null && !visiting.Contains(target.Data.Id))
+                if (!string.IsNullOrEmpty(ParentIdAt(target.Data, _time)) && !visiting.Contains(target.Data.Id))
                     Resolve(target);
                 var anchor = ParentAnchorTransform(target, parentData.BoneName);
                 var parentScale = string.IsNullOrEmpty(parentData.BoneName) ? target.Node.GlobalBasis.Scale : Vector3.One;
@@ -389,23 +428,31 @@ public partial class GoPrevisApp
                 if (parentData.InheritRotation)
                 {
                     var world = anchor * new Transform3D(localRot, scaledOffset);
-                    entry.Node.GlobalTransform = new Transform3D(world.Basis.Orthonormalized().Scaled(combinedScale), world.Origin);
+                    entry.Node.GlobalTransform = new Transform3D(world.Basis.Orthonormalized().ScaledLocal(combinedScale), world.Origin);
                 }
                 else
                 {
-                    entry.Node.GlobalTransform = new Transform3D(localRot.Scaled(combinedScale), anchor.Origin + scaledOffset);
+                    entry.Node.GlobalTransform = new Transform3D(localRot.ScaledLocal(combinedScale), anchor.Origin + scaledOffset);
                 }
             }
             finally { visiting.Remove(entry.Data.Id); }
         }
 
         foreach (var entry in _entries)
-            if (entry.Data.Parent != null) Resolve(entry);
+            if (!string.IsNullOrEmpty(ParentIdAt(entry.Data, _time))) Resolve(entry);
         ApplyEffectiveVisibilityToAllEntries();
+    }
+
+    string _parentingShown = "";
+    /// <summary>While the time moves, the inspector follows who holds the selected object.</summary>
+    void RefreshParentingAtTime()
+    {
+        if (_selected is { Data.Attachments.Count: > 0 } entry && _parentingShown != entry.Data.Id + AttachmentAt(entry.Data, _time)?.Id) UpdateParentingInspector();
     }
 
     void UpdateParentingInspector()
     {
+        _parentingShown = _selected == null ? "" : _selected.Data.Id + AttachmentAt(_selected.Data, _time)?.Id;
         if (_parentingBox == null || _parentTargetChoice == null || _parentBoneChoice == null || _parentInheritRotation == null) return;
         bool visible = _selected != null && _selectedCamera == null && _inspectorSection == "Object";
         _parentingBox.Visible = visible;
@@ -419,10 +466,10 @@ public partial class GoPrevisApp
             _parentTargetChoice.AddItem("None (world)");
             _parentTargetChoice.SetItemMetadata(0, "");
             int selectedTarget = 0;
-            string currentTarget = _selected.Data.Parent?.TargetId ?? "";
+            var held = AttachmentAt(_selected.Data, _time); string currentTarget = ParentIdAt(_selected.Data, _time) ?? "";
             foreach (var candidate in _entries)
             {
-                if (candidate == _selected || WouldCreateParentCycle(_selected.Data.Id, candidate.Data.Id)) continue;
+                if (candidate == _selected || ParentChoiceMakesCycle(_selected.Data.Id, candidate.Data.Id)) continue;
                 int idx = _parentTargetChoice.ItemCount;
                 _parentTargetChoice.AddItem(candidate.Data.Name);
                 _parentTargetChoice.SetItemMetadata(idx, candidate.Data.Id);
@@ -441,7 +488,7 @@ public partial class GoPrevisApp
                 _parentBoneChoice.AddItem("Object root");
                 _parentBoneChoice.SetItemMetadata(0, "");
                 int selectedBone = 0;
-                string currentBone = _selected.Data.Parent?.BoneName ?? "";
+                string currentBone = held?.BoneName ?? _selected.Data.Parent?.BoneName ?? "";
                 foreach (string bone in bones)
                 {
                     int idx = _parentBoneChoice.ItemCount;
@@ -452,7 +499,8 @@ public partial class GoPrevisApp
                 _parentBoneChoice.Select(selectedBone);
             }
             _parentInheritRotation.Visible = parentEntry != null;
-            _parentInheritRotation.ButtonPressed = _selected.Data.Parent?.InheritRotation ?? true;
+            _parentInheritRotation.ButtonPressed = held?.InheritRotation ?? _selected.Data.Parent?.InheritRotation ?? true;
+            RefreshHandOverInspector(_selected);
             if (parentEntry != null) _parentingExpanded = true;
             if (_parentingContent != null) _parentingContent.Visible = _parentingExpanded;
             UpdateParentingHeaderLabel();

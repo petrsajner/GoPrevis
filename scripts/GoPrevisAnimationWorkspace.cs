@@ -104,7 +104,7 @@ public partial class GoPrevisApp
         _animationHierarchy=new AnimationTrackCanvas{App=this,HierarchyOnly=true,CustomMinimumSize=new Vector2(215,0),SizeFlagsHorizontal=SizeFlags.ExpandFill};
         var hierarchyScroll=new ScrollContainer{CustomMinimumSize=new Vector2(215,0),SizeFlagsHorizontal=SizeFlags.Fill,SizeFlagsVertical=SizeFlags.ExpandFill,HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled};hierarchyScroll.AddChild(_animationHierarchy);graphSplit.AddChild(hierarchyScroll);
         _animationGraph=new PropertyGraphEditor{Navigation=_animationTimeRange,SpaceHeld=()=>AnimationNavigationSpaceHeld,PanStarted=MarkAnimationNavigationPan,SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(280,100)};
-        _animationGraph.BeginEdit=()=>{StopHistoryPlayback();PushUndo();};_animationGraph.CancelEdit=()=>_documentStore.DiscardLastUndo();_animationGraph.Changed=AnimationWorkspaceChanged;_animationGraph.Scrub=t=>{StopHistoryPlayback();SetTime(t);};_animationGraph.StatusMessage=Status;graphSplit.AddChild(_animationGraph);
+        _animationGraph.BeginEdit=()=>{StopHistoryPlayback();PushUndo();TrackHandOvers();};_animationGraph.EditEnded=FollowMovedKeys;_animationGraph.CancelEdit=()=>_documentStore.DiscardLastUndo();_animationGraph.Changed=AnimationWorkspaceChanged;_animationGraph.Scrub=t=>{StopHistoryPlayback();SetTime(t);};_animationGraph.StatusMessage=Status;graphSplit.AddChild(_animationGraph);
         _animationGraph.SelectionChanged+=RefreshAnimationKeyFields;
         _animationKeyControls=BuildAnimationKeyControls();workspace.AddChild(_animationKeyControls);workspace.MoveChild(_animationKeyControls,1);
         _animationGraphPanel=CompactPanel(graphSplit,2,2);_animationGraphPanel.SizeFlagsVertical=SizeFlags.ExpandFill;workspace.AddChild(_animationGraphPanel);
@@ -534,9 +534,9 @@ public partial class GoPrevisApp
             var all=App._animationRows.Where(r=>!r.IsGroup).SelectMany(RowKeys).Select(k=>new KeyGroupPoint(k.Channel.Identity,k.Key.Id,k.Key.Time)).ToArray();
             double delta=GroupKeyRetiming.ResolveDelta(keys.Select(k=>new KeyGroupPoint(k.Channel.Identity,k.Key.Id,k.Key.Time)),all,time-keys[0].Key.Time,App._duration,App._fps);
             if(Math.Abs(delta)<1e-9)return;
-            App.StopHistoryPlayback();App.PushUndo();
+            App.StopHistoryPlayback();App.PushUndo();App.TrackHandOvers();
             foreach(var item in keys){var curve=item.Channel.EnsureCurve();var k=curve.Keys.FirstOrDefault(x=>x.Id==item.Key.Id);if(k!=null){k.Time+=delta;curve.Keys.Sort((a,b)=>a.Time.CompareTo(b.Time));}}
-            App.AnimationWorkspaceChanged();QueueRedraw();
+            App.FollowMovedKeys();App.AnimationWorkspaceChanged();QueueRedraw();
         }
         internal void SetSelectedValue(double value)
         {
@@ -766,7 +766,7 @@ public partial class GoPrevisApp
         void BeginSelectedDrag(Vector2 at,int scaleHandle=0,double anchorT=0,double draggedEdgeT=0,double minT=0,double maxT=0)
         {
             _dragging=true;_mutation=false;_dragFrom=at;_scaleDrag=scaleHandle;_scaleAnchorT=anchorT;_scaleDraggedEdgeT=draggedEdgeT;_scaleMinT=minT;_scaleMaxT=maxT;_scaleReadout=1;_dragOriginal.Clear();
-            foreach(string id in _keys.Select(k=>k.Channel).Distinct())if(App._animationChannelMap.TryGetValue(id,out var c)&&c.Curve() is {} curve)_dragOriginal[id]=PropertyCurveRuntime.Copy(curve);
+            foreach(string id in _keys.Select(k=>k.Channel).Distinct())if(App._animationChannelMap.TryGetValue(id,out var c)&&c.Curve() is {} curve)_dragOriginal[id]=PropertyCurveRuntime.Copy(curve);App.TrackHandOvers();
         }
         public override void _GuiInput(InputEvent input)
         {
@@ -853,7 +853,7 @@ public partial class GoPrevisApp
                 if(input is InputEventMouseButton{Pressed:false,ButtonIndex:MouseButton.Left or MouseButton.Middle}){_panning=false;GetViewport().SetInputAsHandled();return;}
             }
             if(!_dragging&&!_marquee&&!_scrubbing)return;
-            if(input is InputEventMouseButton{ButtonIndex:MouseButton.Left,Pressed:false}){_dragging=_marquee=_scrubbing=false;_scaleDrag=0;_dragOriginal.Clear();App.RefreshAnimationKeyFields();QueueRedraw();return;}
+            if(input is InputEventMouseButton{ButtonIndex:MouseButton.Left,Pressed:false}){bool edited=_mutation;_mutation=_dragging=_marquee=_scrubbing=false;_scaleDrag=0;_dragOriginal.Clear();if(edited)App.FollowMovedKeys();App.RefreshAnimationKeyFields();QueueRedraw();return;}
             if(input is not InputEventMouseMotion motion)return;var at=GetGlobalTransformWithCanvas().AffineInverse()*motion.Position;
             if(_scrubbing){App.SetTime(SnapScrubTime(at.X,motion.ShiftPressed));GetViewport().SetInputAsHandled();return;}
             if(_marquee)

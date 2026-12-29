@@ -83,6 +83,56 @@ Find a prepared human model with `search_library` using `kind=models`. Search `k
 
 Inspect the start, turn and end from an oblique camera. Check that the face and feet point along the route. For animals, choose the exact prepared rig family. Character correction keys can be added to joint channels returned by `get_properties`; the **manual/poses** and **manual/keyframes** topics explain how these combine with source motion.
 
+## Hand a prop over
+
+Use `attach_object` when an actor or another object takes hold of a prop during the shot, and `release_object` when it lets go. Both work at a `time` and the prop does not jump: it is taken where it is, and it stays where it was left. Give `position` and `rotation` (degrees) to set the grip in the space of the bone or part instead. `bone` names come from `sample_scene` with `includeBones: true`; `part` is a path from `inspect_object`. With `until`, the prop is released at that time. `targetId` can also be a table or a tray.
+
+```json
+{
+  "expectedRevision": "<revision from get_scene>",
+  "operations": [
+    {"op":"attach_object","id":"<cup-id>","time":1,"targetId":"<actor-id>","bone":"RightHand"},
+    {"op":"release_object","id":"<cup-id>","time":2.5},
+    {"op":"import_motion","id":"<cup-id>","file":"motion/cup-fall.json","start":2.5,"end":3.25}
+  ]
+}
+```
+
+While the prop is held, its transform keys are relative to what holds it; otherwise they are world values. `get_scene` lists `attachments` with the time, frame and holder of each part of the shot. Read them before a change: the user may have moved a hand-over by hand, and your edit should keep that. Use `move_hand_over` with `time` and `to`, or `remove_hand_over`, instead of attaching again. `keepMotion: true` keeps the motion that was already keyed after the hand-over.
+
+## Import calculated motion
+
+Write a fall, a bounce, a rolling stone or a camera move that you calculated or baked in Blender into a JSON file, and import it with one `import_motion` operation instead of thousands of keys. Do not send the shot through Blender for it: the motion lands in ordinary keys that the user can edit.
+
+- `id` is the object or camera. With `"id":"scene"` every track goes to the item whose ID or unique name it has.
+- `start` and `end` in seconds limit the section that is replaced. Without them it is the time the samples cover. Outside the section every frame stays as it is, including edits made by hand.
+- `channels` limits the import to `position`, `rotation` or `scale`. `timeOffset` moves the samples in seconds.
+- Keys on a straight line are left out. `tolerance` (0.00001 m) and `toleranceDegrees` (0.001) say how exactly; 0 keeps every sample.
+- The result reports the keys written, how the file was read (`readAs`) and the distance to the previous motion at both ends (`jumpMetres`, `jumpDegrees`). A jump at the start of a fall means that the calculation did not begin where the hand let go.
+
+The file states how its numbers are meant. Every field except `tracks` has a default:
+
+```text
+{
+  "units": "m",                m, cm, mm, in, ft or metres per unit
+  "axes": "z-up",              y-up (default, GoPrevis and glTF) or z-up (Blender)
+  "quaternionOrder": "wxyz",   xyzw (default) or wxyz (Blender)
+  "fps": 12,                   of the frame numbers; default: the project's
+  "firstFrame": 1,             frame number at the start of the shot; default 0
+  "startTime": 0,              seconds added to every time
+  "space": "world",            world (default) or local: relative to the holder
+  "interpolation": "linear",   linear, step, bezier or ease
+  "tracks": [
+    {"id": "Cup", "samples": [
+      {"frame": 31, "position": [1.0, -2.0, 0.9], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]}
+    ]},
+    {"id": "Stone", "times": [0, 0.5], "positions": [[0, 0, 0], [0, 0, 1]]}
+  ]
+}
+```
+
+A track has either `samples` or the columns `frames` or `times` with `positions`, `rotations` and `scales`. Rotations are quaternions. World samples of a held object are converted to the space of its holder. In Blender, `object.matrix_world.decompose()` for every frame gives the three values; cameras need no correction either.
+
 ## Move a camera
 
 For a continuous orbit, use the built-in orbit controller and a subject ID. A camera's travel path and its aim may also be authored independently through `camera_path` with timed `points` and optional `aimPoints`. With `aimPoints` the camera looks along that aim path for the whole move; a `targetId` is not needed. Use `camera_follow` for a live Follow / Look at relationship. The subject's route can then change while the camera still tracks it.

@@ -27,7 +27,7 @@ public partial class GoPrevisApp
             animalModels=ContentCatalog.ForCategory("Animals").Select(m=>new{id=m.Id,name=m.Name,family=m.ActorFamily}),
             objects=(replace?Enumerable.Empty<Entry>():_entries).Select(e=>new{id=e.Data.Id,name=e.Data.Name,assetId=e.Data.LibraryModelId??e.Data.Kind,family=e.Data.ActorFamily,
                 position=e.Data.Position,rotation=e.Data.Rotation,scale=e.Data.Scale,
-                worldPosition=Array3(e.Node.GlobalPosition),worldRotation=Array3(e.Node.GlobalRotationDegrees),parent=e.Data.Parent?.TargetId,visible=e.Node.IsVisibleInTree(),
+                worldPosition=Array3(e.Node.GlobalPosition),worldRotation=Array3(e.Node.GlobalRotationDegrees),parent=ParentIdAt(e.Data,_time),visible=e.Node.IsVisibleInTree(),
                 worldBounds=new{min=Array3(PlacementWorldBounds(e).Position),size=Array3(PlacementWorldBounds(e).Size)},
                 path=e.Data.Path,pathOffset=e.Data.PathOffset,keys=e.Data.TransformAnimation,poseKeys=e.Data.PoseCorrections,propertyKeys=e.Data.PropertyAnimation.Channels.Where(c=>c.Value.Keys.Count>0).Select(c=>c.Key).ToArray(),
                 motions=e.Data.MotionClips.Select(c=>new{name=c.Name,start=c.Start,duration=c.Duration,speed=c.Speed,loop=c.Loop,blendIn=c.BlendIn}),

@@ -51,6 +51,9 @@ public sealed class ObjectData
     public bool Locked { get; set; }
     public ObjectLinkData? Link {get;set;}
     public ObjectParentData? Parent { get; set; }
+    List<AttachmentKeyData> _attachments = new();
+    /// <summary>What holds the object over time. While there is one, it replaces Parent.</summary>
+    public List<AttachmentKeyData> Attachments { get => _attachments; set => _attachments = value ?? new(); }
     public SceneLightData? Light { get; set; }
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Kind { get; set; } = "box";

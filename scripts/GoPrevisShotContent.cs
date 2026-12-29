@@ -41,7 +41,7 @@ public partial class GoPrevisApp
     static bool PropertyChannelsAnimated(PropertyAnimationData? animation)=>animation?.Channels!=null&&animation.Channels.Values.Any(c=>c.Keys.Count>0);
 
     /// <summary>An object whose place and shape do not change during the shot.</summary>
-    static bool ShotStill(Entry entry)=>entry.Node is not RiggedActor&&entry.NativeTrack==null&&entry.Data.Link==null&&entry.Data.Parent==null&&entry.Data.MotionClips.Count==0
+    static bool ShotStill(Entry entry)=>entry.Node is not RiggedActor&&entry.NativeTrack==null&&entry.Data.Link==null&&entry.Data.Parent==null&&entry.Data.Attachments.Count==0&&entry.Data.MotionClips.Count==0
         &&!PropertyChannelsAnimated(entry.Data.PropertyAnimation)
         &&!(entry.Data.Path.Enabled&&entry.Data.Path.Points.Count>1)&&!TransformAnimated(entry.Data.TransformAnimation);
 
@@ -123,6 +123,7 @@ public partial class GoPrevisApp
                     keyed=TransformAnimated(o.TransformAnimation)||PropertyChannelsAnimated(o.PropertyAnimation),
                     link=o.Link==null?null:new{from=NameOf(o.Link.StartTargetId),to=NameOf(o.Link.EndTargetId)},
                     parent=o.Parent==null?null:new{target=NameOf(o.Parent.TargetId),bone=string.IsNullOrEmpty(o.Parent.BoneName)?null:o.Parent.BoneName},
+                    heldBy=o.Attachments.Select(k=>new{from=R(k.Time),target=k.TargetId==""?"world":NameOf(k.TargetId),bone=k.BoneName==""?null:k.BoneName,part=k.PartPath==""?null:k.PartPath}).ToArray(),
                     pose=o.StaticPose?.Name,
                     inFrame=tracker.For(o.Id,end),
                 };

@@ -1,3 +1,19 @@
+# Unreleased — hand-overs and calculated motion (GP-010)
+
+Verified on Windows x64 with Godot 4.7.2 .NET and .NET 10 from source. New suites: `--hand-over-test` (window and headless) and `--blender-test`; 16 new unit checks.
+
+- A prop is taken by a hand, a prop or a moving part, and released, at any frame. At every one of the 240 frames checked it moves as before outside the change, and it keeps its place in the hand within 1 mm.
+- A stretched, turning holder does not stretch or turn the prop when it takes or releases it.
+- `import_motion` replaces one section and the chosen channels. All other frames, including edits made by hand, stay within 0.1 mm. Centimetres, Z up, first frame 1, 12 fps and w-first quaternions arrive in the right place.
+- A time of release changed by hand survives save, reload and the agent's next import.
+- Production case: the cup of the Anka film (scene 7, frames 1296–1441 at 12 fps, read from a copy of the `v52` Blender scene). Held by the paw until frame 1369, falling until 1375 and at rest until 1428, it equals Blender at all 146 frames (difference below 1e-6 m and rad). Its lowest point does not move while it rests.
+- Twelve objects with 3,456 samples each import in 0.8 s.
+- A moved Blender is found again: the search covers unpacked folders in the local application folder and prefers the newest version.
+- The seven stones of scene 12 of the same film (360 frames each, one operation) equal Blender in position; their rotation differs by at most 0.04°.
+- Not verified: the goblet of scene 42 of the same film.
+
+Passed `GOPREVIS_UNIT_TESTS passed=192 failed=0` and 60 runs of the integration suites (window and headless). Not run: paid AI suites, credential isolation, Vividia link, Python environment and release media.
+
 # Unreleased — shots, simpler timeline, film camera and sound
 
 Verified on Windows x64 with Godot 4.7.2 .NET and .NET 10 from source. New suites: `--shots-test`, `--simple-ui-test`, `--film-camera-test` and `--sound-test`; 22 new unit checks.
@@ -6,7 +22,7 @@ Verified on Windows x64 with Godot 4.7.2 .NET and .NET 10 from source. New suite
 - The blur of depth of field has the calculated radius (8.7 pixels measured and predicted).
 - Sounds in an exported video and in the joined cut begin within 12 ms of their scene time. Heard sound stayed within 0.08 s of the picture during playback, in a loop and over the cuts.
 - A finished save or export no longer fails when a virus scanner still reads one of its temporary files.
-- Not verified: opening the new lens settings in Blender, because no Blender was installed. The camera part of the conversion script ran against a stand-in.
+- The film camera settings open in Blender 5.3.0 Beta as calculated (`--blender-test`): 24 samples of focal length, sensor, shift and focus at 23.976 fps, largest value error 2.5e-8, largest image error 0.00025 pixels.
 
 Passed `GOPREVIS_UNIT_TESTS passed=176 failed=0` and 57 runs of the integration suites (window and headless). Not run: paid AI suites, credential isolation, Vividia link, Python environment and release media.
 

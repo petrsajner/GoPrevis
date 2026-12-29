@@ -208,7 +208,7 @@ public partial class GoPrevisApp
             {
                 var cur=ManualValue(entry,group);
                 cur[axis]=group=="Scale"?value:cur[axis]+delta;
-                if(entry.Data.Parent!=null&&!string.IsNullOrEmpty(entry.Data.Parent.TargetId)&&group is "Position" or "Rotation")
+                if(AttachedNow(entry)&&group is "Position" or "Rotation")
                 {
                     var desiredWorld=group=="Position"?entry.Node.GlobalPosition:entry.Node.GlobalRotationDegrees;
                     desiredWorld[axis]+=delta;

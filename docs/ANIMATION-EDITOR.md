@@ -171,6 +171,16 @@ Animated mocap playback rate is integrated over time. It does not multiply absol
 
 Entering Pose preserves the source clips. Existing IK edits update split joint channels when present; pose Reset edits restores the session's correction baseline. Applying a static pose clears the figure's body-correction animation as before.
 
+## Hand-overs of props
+
+An object can change what holds it during the shot. In **Attach / Parent**, turn on **Change from the playhead on** and choose a parent: from the current frame on, the object is held by it, without a jump. Choose **None (world)** at a later time to let it go. The section lists all hand-overs with their times.
+
+The lane **held by** in **Clips** shows who holds the object. Drag a boundary to change the time; the object still changes hands without a jump and the motion after it stays. In the dope sheet, a hand-over moves with the transform keys at its time.
+
+While an object is held, its transform values are relative to the holder. Keys before and after a hand-over never blend with each other.
+
+**File > Import object motion…** writes calculated motion from a JSON file into ordinary keys. The format is in [the agent guide](MCP-AGENT-GUIDE.md#import-calculated-motion).
+
 ## Persistence and export
 
 Curves are serialized separately from base values. Scrubbing, playback and export evaluate the curves without baking sampled values into the saved document. Undo and Save As include the channels. Existing grouped XYZ and quaternion corrections remain usable; editing an axis materializes its own curve while untouched axes retain their prior source.

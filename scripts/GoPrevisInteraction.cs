@@ -50,9 +50,9 @@ public partial class GoPrevisApp
             ApplySelectedManualTransform(group,value);return;
         }
         if(_selected is not {} entry)return;
-        if(entry.Data.Parent!=null&&!string.IsNullOrEmpty(entry.Data.Parent.TargetId))
+        if(AttachedNow(entry))
         {
-            bool animated=_autoKey||HasPropertyTransform(group)||TransformLayerRuntime.Channel(entry.Data.TransformAnimation,group).Count>0;
+            bool animated=_autoKey||entry.Data.Attachments.Count>0||HasPropertyTransform(group)||TransformLayerRuntime.Channel(entry.Data.TransformAnimation,group).Count>0;
             if(!animated&&group is "Position" or "Rotation")
             {
                 if(TryUpdateParentedChildTransform(entry,group,finalLocal)){SetTime(_time);return;}

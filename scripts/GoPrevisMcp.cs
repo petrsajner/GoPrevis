@@ -253,7 +253,7 @@ public partial class GoPrevisApp
             var b=PlacementWorldBounds(e);
             return new {id=e.Data.Id,name=e.Data.Name,kind=e.Data.Kind,assetId=e.Data.LibraryModelId,
                 position=Array3(e.Node.GlobalPosition),rotation=Array3(e.Node.GlobalRotationDegrees),scale=Array3(e.Node.Scale),
-                parent=e.Data.Parent?.TargetId, visible=e.Node.Visible, bounds=new {min=Array3(b.Position),max=Array3(b.End)},
+                parent=ParentIdAt(e.Data,_time) is {Length:>0} holder?holder:null, attachments=e.Data.Attachments.Count>0?DescribeAttachments(e):null, visible=e.Node.Visible, bounds=new {min=Array3(b.Position),max=Array3(b.End)},
                 pathPoints=e.Data.Path.Points.Count,faceTravel=e.Data.Path.OrientToPath,motionClips=e.Data.MotionClips.Count};
         });
         string revision=McpDocumentRevision();

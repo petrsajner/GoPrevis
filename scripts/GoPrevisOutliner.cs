@@ -995,12 +995,12 @@ public partial class GoPrevisApp
             string targetId = targetKey[4..];
             int section = ResolveDropSection(targetItem, pos);
             if (section == 0)
-                return draggedIds.Any(id => id != targetId && !App.WouldCreateParentCycle(id, targetId));
+                return draggedIds.Any(id => id != targetId && !App.ParentChoiceMakesCycle(id, targetId));
             // Dropping between siblings (section -1 or 1): target's parent (or World) becomes the new parent.
             var targetEntry = App._entries.FirstOrDefault(e => e.Data.Id == targetId);
             string? siblingParent = targetEntry?.Data.Parent?.TargetId;
             if (string.IsNullOrEmpty(siblingParent)) return true;
-            return draggedIds.Any(id => id != siblingParent && !App.WouldCreateParentCycle(id, siblingParent));
+            return draggedIds.Any(id => id != siblingParent && !App.ParentChoiceMakesCycle(id, siblingParent));
         }
 
         public override void _DropData(Vector2 atPosition, Variant data)
@@ -1029,7 +1029,7 @@ public partial class GoPrevisApp
                     var targetEntry = App._entries.FirstOrDefault(e => e.Data.Id == targetId);
                     if (section == 0 && targetEntry != null)
                     {
-                        var valid = draggedEntries.Where(e => e.Data.Id != targetId && !App.WouldCreateParentCycle(e.Data.Id, targetId)).ToList();
+                        var valid = draggedEntries.Where(e => e.Data.Id != targetId && !App.ParentChoiceMakesCycle(e.Data.Id, targetId)).ToList();
                         if (valid.Count > 0)
                         {
                             App.PushUndo();
@@ -1042,7 +1042,7 @@ public partial class GoPrevisApp
                     {
                         string? newParentId = targetEntry.Data.Parent?.TargetId;
                         var valid = draggedEntries
-                            .Where(e => e.Data.Id != targetId && (string.IsNullOrEmpty(newParentId) || (e.Data.Id != newParentId && !App.WouldCreateParentCycle(e.Data.Id, newParentId))))
+                            .Where(e => e.Data.Id != targetId && (string.IsNullOrEmpty(newParentId) || (e.Data.Id != newParentId && !App.ParentChoiceMakesCycle(e.Data.Id, newParentId))))
                             .ToList();
                         if (valid.Count > 0)
                         {

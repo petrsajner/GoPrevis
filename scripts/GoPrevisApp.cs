@@ -530,7 +530,7 @@ public partial class GoPrevisApp : Control
         int timebase = FrameRates.Timebase(_fps);
         _timeLabel.Text=$"{frame / timebase / 60:00}:{frame / timebase % 60:00}:{frame % timebase:00}";
         if(_timeDisplayButton!=null)_timeDisplayButton.Text=_showFrameCounter?$"F {frame:000}/{totalFrames}":_timeLabel.Text;
-        _timeline.QueueRedraw();UpdateTransformFields();UpdateSelection();UpdatePreview();DrawPaths();UpdatePoseInspector();RefreshAllObjectLabels();RefreshLightInspector();UpdateObjectAppearanceInspector();RefreshCameraTrackingInspector();RefreshCameraMovementInspector();RefreshCameraBackgroundControls();animatedState.Dispose();RefreshAnimatedProperties(_time!=previousTime);
+        _timeline.QueueRedraw();UpdateTransformFields();UpdateSelection();UpdatePreview();DrawPaths();RefreshParentingAtTime();UpdatePoseInspector();RefreshAllObjectLabels();RefreshLightInspector();UpdateObjectAppearanceInspector();RefreshCameraTrackingInspector();RefreshCameraMovementInspector();RefreshCameraBackgroundControls();animatedState.Dispose();RefreshAnimatedProperties(_time!=previousTime);
     }
     void ViewportInput(InputEvent input)
     {

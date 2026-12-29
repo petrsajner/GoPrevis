@@ -371,12 +371,12 @@ public partial class GoPrevisApp
 
     bool HasSelectedAncestor(Entry entry)
     {
-        string? pid = entry.Data.Parent?.TargetId;
+        string? pid = ParentIdAt(entry.Data, _time);
         var seen = new HashSet<string>(StringComparer.Ordinal) { entry.Data.Id };
         while (!string.IsNullOrEmpty(pid) && seen.Add(pid))
         {
             if (_multiSelectedIds.Contains(pid)) return true;
-            pid = _entries.FirstOrDefault(e => e.Data.Id == pid)?.Data.Parent?.TargetId;
+            pid = _entries.FirstOrDefault(e => e.Data.Id == pid) is { } above ? ParentIdAt(above.Data, _time) : null;
         }
         return false;
     }
@@ -386,17 +386,14 @@ public partial class GoPrevisApp
         if (!finalLocal.IsFinite()) return;
         if (group == "Scale")
         {
-            finalLocal = new Vector3(
-                Math.Clamp(finalLocal.X, 0.05f, 1000f),
-                Math.Clamp(finalLocal.Y, 0.05f, 1000f),
-                Math.Clamp(finalLocal.Z, 0.05f, 1000f));
+            finalLocal = finalLocal.Max(1e-4f);
         }
         bool hasProp = entry.Data.PropertyAnimation.Channels.Keys.Any(k => k.StartsWith("Transform." + group + ".", StringComparison.Ordinal));
         var list = TransformLayerRuntime.Channel(entry.Data.TransformAnimation, group);
         Vector3 manual;
-        if (entry.Data.Parent != null && !string.IsNullOrEmpty(entry.Data.Parent.TargetId))
+        if (AttachedNow(entry))
         {
-            bool animated = _autoKey || hasProp || list.Count > 0;
+            bool animated = _autoKey || entry.Data.Attachments.Count > 0 || hasProp || list.Count > 0;
             if (!animated && group is "Position" or "Rotation")
             {
                 if (TryUpdateParentedChildTransform(entry, group, finalLocal)) return;
@@ -574,7 +571,7 @@ public partial class GoPrevisApp
             {
                 _viewportContextMenu.AddItem(_selected.Data.Visible ? "Hide" + suffix : "Show" + suffix, 7);
                 _viewportContextMenu.AddItem(_selected.Data.Locked ? "Unlock" + suffix : "Lock" + suffix, 8);
-                if (_selected.Data.Parent != null && !string.IsNullOrEmpty(_selected.Data.Parent.TargetId))
+                if (AttachedNow(_selected))
                     _viewportContextMenu.AddItem("Detach to World", 9);
             }
             else if (_selectedCamera != null)
