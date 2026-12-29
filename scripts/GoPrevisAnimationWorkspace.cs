@@ -293,10 +293,37 @@ public partial class GoPrevisApp
         RefreshAnimationWorkspace();
     }
 
+    int _animationContentStamp;
+    /// <summary>Changes with everything the list of animatable properties depends on, except the time.</summary>
+    int AnimationContentStamp()
+    {
+        var hash=new HashCode();
+        void Channels(PropertyAnimationData data){hash.Add(data.Channels.Count);foreach(var curve in data.Channels.Values)hash.Add(curve.Keys.Count);}
+        void Layers(TransformAnimationData? data){if(data!=null)foreach(string group in TransformGroups)hash.Add(TransformLayerRuntime.Channel(data,group).Count);}
+        hash.Add(NonLegacyBindingFingerprint());hash.Add(_documentStore.Revision);hash.Add(_selected?.Data.Id??_selectedCamera?.Id);hash.Add(_duration);hash.Add(_fps);Channels(_sceneAnimation);
+        foreach(var entry in _entries)
+        {
+            var data=entry.Data;Channels(data.PropertyAnimation);Layers(data.TransformAnimation);hash.Add(data.StaticPose==null?0:System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(data.StaticPose));
+            foreach(var clip in data.MotionClips)Channels(clip.PropertyAnimation);
+        }
+        foreach(var camera in _cameras){Channels(camera.PropertyAnimation);Layers(camera.Animation);hash.Add(camera.LensKeys.Count);}
+        return hash.ToHashCode();
+    }
+    static readonly string[] TransformGroups={"Position","Rotation","Scale"};
+    /// <summary>Playback and scrubbing only move the playhead and the shown values. Returns false when the list itself has to be rebuilt.</summary>
+    bool MoveAnimationPlayhead()
+    {
+        if(_animationWorkspace==null)return true;
+        if(_animationContentStamp!=AnimationContentStamp())return false;
+        _animationDope?.QueueRedraw();_animationHierarchy?.QueueRedraw();
+        if(_animationGraph!=null){_animationGraph.Time=_time;_animationGraph.RefreshView();}
+        return true;
+    }
+
     void RefreshAnimationWorkspace()
     {
         if(_animationWorkspace==null||_refreshingAnimationWorkspace)return;
-        _refreshingAnimationWorkspace=true;
+        _refreshingAnimationWorkspace=true;_animationContentStamp=AnimationContentStamp();
         try
         {
             _animationTimeRange.SetDocument(_duration,_fps);

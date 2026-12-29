@@ -13,6 +13,7 @@ public partial class GoPrevisApp
     {
         var args = OS.GetCmdlineUserArgs();
         if (args.Contains("--large-scene-history-test")) _ = RunLargeSceneHistoryCheck();
+        else if (args.Contains("--speed-test")) _ = RunSpeedChecksAndQuit();
         else if (args.Contains("--reliability-test")) _ = RunReliabilityChecksAndQuit();
         else if (args.Contains("--anka-mcp-test")) _ = RunAnkaMcpChecksAndQuit();
         else if (args.Contains("--mcp-endpoint-test")) _ = RunMcpEndpointChecksAndQuit();

@@ -17,15 +17,15 @@ public partial class GoPrevisApp
         _animatedPropertySearch.TextChanged+=_=>RefreshAnimatedPropertyInspector(true);
         var hint=Text("◇ keys this value. Animated values update at the playhead. Select channels below to edit their curves.",10,true);hint.AutowrapMode=TextServer.AutowrapMode.WordSmart;_animatedPropertyInspector.AddChild(hint);
     }
-    void RefreshAnimatedProperties()
+    void RefreshAnimatedProperties(bool timeChanged=false)
     {
-        RefreshAnimationWorkspace();RefreshAnimatedPropertyInspector();RefreshAnimatedParameterKeyButtons();
+        if(!timeChanged||!MoveAnimationPlayhead())RefreshAnimationWorkspace();RefreshAnimatedPropertyInspector();RefreshAnimatedParameterKeyButtons();
     }
     void RefreshAnimatedPropertyInspector(bool force=false)
     {
         if(_animatedPropertyInspector==null||!_animatedPropertyInspector.Visible)return;
         string id=_selectedCamera?.Id??_selected?.Data.Id??"scene";
-        var bindings=AnimationBindings().Where(b=>b.TargetId==id&&($"{b.Group} {b.Label}".Contains(_animatedPropertySearch!.Text,StringComparison.OrdinalIgnoreCase))).ToList();
+        var bindings=AnimationBindings(id).Where(b=>b.TargetId==id&&($"{b.Group} {b.Label}".Contains(_animatedPropertySearch!.Text,StringComparison.OrdinalIgnoreCase))).ToList();
         string identity=id+"/"+_animatedPropertySearch!.Text+"/"+string.Join('|',bindings.Select(b=>b.Identity));
         if(force||_propertyInspectorIdentity!=identity)
         {

@@ -577,6 +577,19 @@ public partial class GoPrevisApp
             int processedFrames = 0;
             bool revisionChanged = false;
 
+            // Comparing the whole document takes longer than rendering a small frame, so it happens once a second and around every job.
+            var compared = Stopwatch.StartNew(); long historyRevision = _documentStore.Revision;
+            void RequireUnchangedProject(bool now)
+            {
+                if (!now && _documentStore.Revision == historyRevision && compared.Elapsed.TotalSeconds < 1) return;
+                if (McpContentRevision() != state.SourceContentRevision)
+                {
+                    revisionChanged = true;
+                    throw new InvalidOperationException("The live project changed while the batch render was running.");
+                }
+                historyRevision = _documentStore.Revision; compared.Restart();
+            }
+
             for (int jobIndex = 0; jobIndex < specs.Count; jobIndex++)
             {
                 var spec = specs[jobIndex];
@@ -606,9 +619,7 @@ public partial class GoPrevisApp
                 item.State = "running";
                 state.Message = $"Rendering job '{spec.Id}' ({jobIndex + 1}/{specs.Count})";
                 var watch = Stopwatch.StartNew();
-                string scratch = Path.Combine(spec.OutputDirectory, ".batch-frames-" + Guid.NewGuid().ToString("N")[..8]);
-                SubViewport? view = null;
-                ControlPassRenderer? controls = null;
+                FrameRenderer? renderer = null;
 
                 try
                 {
@@ -631,194 +642,33 @@ public partial class GoPrevisApp
                             : FormattableString.Invariant($"8-bit grayscale RGB8 PNG (255=near {depthNear:0.###} m, 0=far/background {depthFar:0.###} m): camera_z_metres = {depthFar:0.###} - (pixel / 255.0) * {(depthFar - depthNear):0.###}");
                     }
 
-                    var passDirs = new Dictionary<string, string>(StringComparer.Ordinal);
-                    foreach (string pass in spec.Passes)
-                    {
-                        string dir = Path.Combine(spec.ExportPng ? spec.OutputDirectory : scratch, pass);
-                        Directory.CreateDirectory(dir);
-                        passDirs[pass] = dir;
-                    }
-                    string depthVideoDir = spec.Passes.Contains("depth") && spec.Depth16Bit && spec.ExportPng && spec.ExportMp4
-                        ? Path.Combine(scratch, "depth8")
-                        : passDirs.GetValueOrDefault("depth", "");
-                    if (spec.Passes.Contains("depth") && spec.Depth16Bit && spec.ExportPng && spec.ExportMp4)
-                        Directory.CreateDirectory(depthVideoDir);
-                    string poseJsonDir = Path.Combine(spec.OutputDirectory, "pose");
-                    if (spec.Passes.Contains("pose")) Directory.CreateDirectory(poseJsonDir);
-
                     var camEntry = _cameras.Single(c => c.Id == spec.CameraId);
-                    var initialSetup = CameraProjectionMath.ResolveCameraSetup(
-                        camEntry.Rig.ShotCamera, camEntry.Rig.FocalLengthMm, spec.Width, spec.Height, ProjectAspect, spec.AspectFit);
-
-                    view = new SubViewport
+                    renderer = new FrameRenderer(this, new FrameRenderPlan
                     {
-                        Size = new Vector2I(initialSetup.RenderWidth, initialSetup.RenderHeight),
-                        World3D = _sceneViewport.World3D,
-                        RenderTargetUpdateMode = SubViewport.UpdateMode.Once,
-                        PositionalShadowAtlasSize = 2048,
-                        Msaa3D = Viewport.Msaa.Msaa4X
-                    };
-                    AddChild(view);
-                    var captureCam = new Camera3D { Current = true, CullMask = 1 };
-                    view.AddChild(captureCam);
-                    controls = new ControlPassRenderer(_world, captureCam, depthNear, depthFar);
-
-                    var humans = _entries.Where(e => e.Node is RiggedActor).Select(e => new PoseActorSample(e.Data.Id, e.Data.Name, (RiggedActor)e.Node)).ToArray();
-                    var native = spec.IncludeNativeRigs
-                        ? _entries.Where(e => e.NativeTrack != null).Select(e => new NativePoseActorSample(e.Data.Id, e.Data.Name, e.NativeTrack!.ModelRoot as Node3D ?? e.Node)).ToArray()
-                        : Array.Empty<NativePoseActorSample>();
-
-                    bool needDepthBuffer = spec.Passes.Contains("depth") || spec.Passes.Contains("pose");
+                        Directory = spec.OutputDirectory, Width = spec.Width, Height = spec.Height, Fps = spec.Fps, Passes = spec.Passes, Png = spec.ExportPng, Mp4 = spec.ExportMp4,
+                        Depth16 = spec.Depth16Bit, DepthNear = depthNear, DepthFar = depthFar, NativeRigs = spec.IncludeNativeRigs, PoseTolerance = spec.PoseOcclusionTolerance,
+                        AspectFit = spec.AspectFit, MaskObjects = segObjects
+                    });
 
                     for (int s = 0; s < spec.Samples.Count; s++)
                     {
                         linked.Token.ThrowIfCancellationRequested();
-                        if (McpContentRevision() != state.SourceContentRevision)
-                        {
-                            revisionChanged = true;
-                            throw new InvalidOperationException("The live project changed while the batch render was running.");
-                        }
-
+                        RequireUnchangedProject(s == 0);
                         var (frameIndex, sampleTime) = spec.Samples[s];
-                        SetTime(sampleTime);
-                        var setup = CameraProjectionMath.ResolveCameraSetup(
-                            camEntry.Rig.ShotCamera, camEntry.Rig.FocalLengthMm, spec.Width, spec.Height, ProjectAspect, spec.AspectFit);
-                        CameraProjectionMath.ApplyToCaptureCamera(captureCam, setup);
-
-                        string pngName = frameIndex.ToString("D6") + ".png";
-                        string mp4SeqName = s.ToString("D6") + ".png";
-
-                        if (spec.Passes.Contains("color"))
-                        {
-                            view.Msaa3D = Viewport.Msaa.Msaa4X;
-                            using var raw = await CaptureShotImage(view, linked.Token);
-                            using var finalImg = CameraProjectionMath.ApplyLetterboxIfNeeded(raw, setup);
-                            string filePath = Path.Combine(passDirs["color"], spec.ExportPng ? pngName : mp4SeqName);
-                            SaveShotPng(finalImg, filePath);
-                            if (spec.ExportPng)
-                                item.Files.Add(new BatchRenderFileRecord { Path = filePath, Pass = "color", Format = "png", Width = finalImg.GetWidth(), Height = finalImg.GetHeight(), FrameIndex = frameIndex, TimeSeconds = Math.Round(sampleTime, 6), CameraId = spec.CameraId });
-                        }
-
-                        if (spec.Passes.Contains("normal"))
-                        {
-                            view.Msaa3D = Viewport.Msaa.Msaa4X;
-                            controls.BeginNormalPass();
-                            Image raw;
-                            try { raw = await CaptureShotImage(view, linked.Token); }
-                            finally { controls.EndNormalPass(); }
-                            using var finalImg = CameraProjectionMath.ApplyLetterboxIfNeeded(raw, setup);
-                            string filePath = Path.Combine(passDirs["normal"], spec.ExportPng ? pngName : mp4SeqName);
-                            SaveShotPng(finalImg, filePath);
-                            if (spec.ExportPng)
-                                item.Files.Add(new BatchRenderFileRecord { Path = filePath, Pass = "normal", Format = "png", Width = finalImg.GetWidth(), Height = finalImg.GetHeight(), FrameIndex = frameIndex, TimeSeconds = Math.Round(sampleTime, 6), CameraId = spec.CameraId });
-                        }
-
-                        if (spec.Passes.Contains("segmentation"))
-                        {
-                            view.Msaa3D = Viewport.Msaa.Disabled;
-                            controls.BeginSegmentationPass(segObjects);
-                            Image raw;
-                            try { raw = await CaptureShotImage(view, linked.Token); }
-                            finally { controls.EndSegmentationPass(); }
-                            using var finalImg = CameraProjectionMath.ApplyLetterboxIfNeeded(raw, setup);
-                            string filePath = Path.Combine(passDirs["segmentation"], spec.ExportPng ? pngName : mp4SeqName);
-                            SaveShotPng(finalImg, filePath);
-                            if (spec.ExportPng)
-                                item.Files.Add(new BatchRenderFileRecord { Path = filePath, Pass = "segmentation", Format = "png", Width = finalImg.GetWidth(), Height = finalImg.GetHeight(), FrameIndex = frameIndex, TimeSeconds = Math.Round(sampleTime, 6), CameraId = spec.CameraId });
-                        }
-
-                        if (needDepthBuffer)
-                        {
-                            view.Msaa3D = Viewport.Msaa.Disabled;
-                            Image? depth8 = null;
-                            try
-                            {
-                                if (spec.Passes.Contains("depth") && spec.Depth16Bit && spec.ExportPng)
-                                {
-                                    controls.BeginDepth16Pass();
-                                    Image encoded;
-                                    try { encoded = await CaptureShotImage(view, linked.Token); }
-                                    finally { controls.EndDepthPass(); }
-                                    using (encoded)
-                                    {
-                                        ControlPassRenderer.UnpackDepth16(encoded, out var pixels16, out depth8);
-                                        var framed16 = CameraProjectionMath.ApplyLetterbox16IfNeeded(pixels16, setup);
-                                        string filePath = Path.Combine(passDirs["depth"], pngName);
-                                        Png16BitWriter.WriteGrayscale16(filePath, setup.OutputWidth, setup.OutputHeight, framed16);
-                                        item.Files.Add(new BatchRenderFileRecord { Path = filePath, Pass = "depth", Format = "png16", Width = setup.OutputWidth, Height = setup.OutputHeight, FrameIndex = frameIndex, TimeSeconds = Math.Round(sampleTime, 6), CameraId = spec.CameraId });
-                                        if (spec.ExportMp4)
-                                        {
-                                            using var framed8 = CameraProjectionMath.ApplyLetterboxIfNeeded((Image)depth8.Duplicate(), setup);
-                                            SaveShotPng(framed8, Path.Combine(depthVideoDir, mp4SeqName));
-                                        }
-                                    }
-                                }
-                                else
-                                {
-                                    controls.BeginDepthPass();
-                                    try { depth8 = await CaptureShotImage(view, linked.Token); }
-                                    finally { controls.EndDepthPass(); }
-                                    if (spec.Passes.Contains("depth"))
-                                    {
-                                        using var framed8 = CameraProjectionMath.ApplyLetterboxIfNeeded((Image)depth8.Duplicate(), setup);
-                                        string filePath = Path.Combine(passDirs["depth"], spec.ExportPng ? pngName : mp4SeqName);
-                                        SaveShotPng(framed8, filePath);
-                                        if (spec.ExportPng)
-                                            item.Files.Add(new BatchRenderFileRecord { Path = filePath, Pass = "depth", Format = "png", Width = framed8.GetWidth(), Height = framed8.GetHeight(), FrameIndex = frameIndex, TimeSeconds = Math.Round(sampleTime, 6), CameraId = spec.CameraId });
-                                    }
-                                }
-
-                                if (spec.Passes.Contains("pose"))
-                                {
-                                    var pose = controls.RenderPose(humans, depth8, sampleTime, native, spec.PoseOcclusionTolerance);
-                                    using var framedPose = CameraProjectionMath.ApplyLetterboxIfNeeded(pose.Image, setup);
-                                    string posePngPath = Path.Combine(passDirs["pose"], spec.ExportPng ? pngName : mp4SeqName);
-                                    SaveShotPng(framedPose, posePngPath);
-                                    string poseJsonPath = Path.Combine(poseJsonDir, frameIndex.ToString("D6") + ".json");
-                                    File.WriteAllText(poseJsonPath, JsonSerializer.Serialize(pose.Annotation, _json));
-                                    if (spec.ExportPng)
-                                        item.Files.Add(new BatchRenderFileRecord { Path = posePngPath, Pass = "pose", Format = "png", Width = framedPose.GetWidth(), Height = framedPose.GetHeight(), FrameIndex = frameIndex, TimeSeconds = Math.Round(sampleTime, 6), CameraId = spec.CameraId });
-                                    item.Files.Add(new BatchRenderFileRecord { Path = poseJsonPath, Pass = "pose", Format = "json", Width = setup.OutputWidth, Height = setup.OutputHeight, FrameIndex = frameIndex, TimeSeconds = Math.Round(sampleTime, 6), CameraId = spec.CameraId });
-                                }
-                            }
-                            finally { depth8?.Dispose(); }
-                        }
+                        foreach (var file in await renderer.RenderAsync(sampleTime, frameIndex, camEntry, linked.Token))
+                            item.Files.Add(new BatchRenderFileRecord { Path = file.Path, Pass = file.Pass, Format = file.Format, Width = file.Width, Height = file.Height, FrameIndex = frameIndex, TimeSeconds = Math.Round(sampleTime, 6), CameraId = spec.CameraId });
 
                         if (spec.CameraSamples)
-                            item.CameraSamples.Add(CameraProjectionMath.DescribeCameraSample(spec.CameraId, spec.CameraName, sampleTime, setup));
+                            item.CameraSamples.Add(CameraProjectionMath.DescribeCameraSample(spec.CameraId, spec.CameraName, sampleTime, renderer.Setup));
 
                         item.CompletedFrames = s + 1;
                         processedFrames++;
                         state.Progress = Math.Min(99, processedFrames * 100 / totalFrames);
                     }
 
-                    controls.Dispose();
-                    controls = null;
-                    view.QueueFree();
-                    view = null;
-
-                    if (spec.ExportMp4)
-                    {
-                        // If ExportPng was true and frame indices aren't 0..N-1 contiguous, stage contiguous symlinks/copies for ffmpeg.
-                        bool contiguous = spec.Samples.Select((s, i) => s.FrameIndex == i).All(x => x);
-                        foreach (string pass in spec.Passes)
-                        {
-                            linked.Token.ThrowIfCancellationRequested();
-                            string mp4Path = Path.Combine(spec.OutputDirectory, pass + ".mp4");
-                            string srcDir;
-                            if (pass == "depth" && spec.Depth16Bit && spec.ExportPng) srcDir = depthVideoDir;
-                            else if (!spec.ExportPng || contiguous) srcDir = passDirs[pass];
-                            else
-                            {
-                                srcDir = Path.Combine(scratch, "seq-" + pass);
-                                Directory.CreateDirectory(srcDir);
-                                for (int s = 0; s < spec.Samples.Count; s++)
-                                    File.Copy(Path.Combine(passDirs[pass], spec.Samples[s].FrameIndex.ToString("D6") + ".png"), Path.Combine(srcDir, s.ToString("D6") + ".png"), true);
-                            }
-                            await ShotVideoEncoder.EncodeAsync(srcDir, mp4Path, spec.Fps, spec.Width, spec.Height, _ => { }, linked.Token);
-                            item.Files.Add(new BatchRenderFileRecord { Path = mp4Path, Pass = pass, Format = "mp4", Width = spec.Width, Height = spec.Height, CameraId = spec.CameraId });
-                        }
-                    }
+                    RequireUnchangedProject(true);
+                    foreach (string pass in (await renderer.FinishAsync(linked.Token)).Keys)
+                        item.Files.Add(new BatchRenderFileRecord { Path = Path.Combine(spec.OutputDirectory, pass + ".mp4"), Pass = pass, Format = "mp4", Width = spec.Width, Height = spec.Height, CameraId = spec.CameraId });
 
                     item.State = "completed";
                     item.ElapsedSeconds = watch.Elapsed.TotalSeconds;
@@ -837,13 +687,7 @@ public partial class GoPrevisApp
                 }
                 finally
                 {
-                    controls?.Dispose();
-                    view?.QueueFree();
-                    if (Directory.Exists(scratch))
-                    {
-                        try { Directory.Delete(scratch, true); }
-                        catch (IOException e) { GD.PushWarning("Could not remove batch render scratch: " + e.Message); }
-                    }
+                    if (renderer != null) await renderer.DisposeAsync();
                     WriteBatchManifest(state);
                 }
             }

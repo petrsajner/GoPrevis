@@ -500,7 +500,7 @@ public partial class GoPrevisApp : Control
     }
     void SetTime(double seconds)
     {
-        CommitPendingPropertyEdits();
+        CommitPendingPropertyEdits();double previousTime=_time;
         _time = Math.Clamp(seconds, 0, _duration);
         using var animatedState=EvaluatePropertyState(_time,true);
         foreach (var e in _entries)
@@ -515,12 +515,13 @@ public partial class GoPrevisApp : Control
             ApplyEntryPath(e);
         }
         UpdateObjectParents();UpdateObjectLinks();foreach(var camera in _cameras)EvaluateCamera(camera,_time); if(_pilot)_editorCamera.GlobalTransform = _shot.GlobalTransform;
+        if(_renderingFrames)return;
         bool previous = _refreshing; _refreshing = true; _scrub.Value = _time; _lens.Value = _shot.FocalLengthMm; _refreshing = previous;
         int frame = (int)Math.Floor(_time * _fps + .00001);
         int totalFrames = Math.Max(1, (int)Math.Round(_duration * _fps));
         _timeLabel.Text=$"{frame / _fps / 60:00}:{frame / _fps % 60:00}:{frame % _fps:00}";
         if(_timeDisplayButton!=null)_timeDisplayButton.Text=_showFrameCounter?$"F {frame:000}/{totalFrames}":_timeLabel.Text;
-        _timeline.QueueRedraw();UpdateTransformFields();UpdateSelection();UpdatePreview();DrawPaths();UpdatePoseInspector();RefreshAllObjectLabels();RefreshLightInspector();UpdateObjectAppearanceInspector();RefreshCameraTrackingInspector();RefreshCameraMovementInspector();RefreshCameraBackgroundControls();animatedState.Dispose();RefreshAnimatedProperties();
+        _timeline.QueueRedraw();UpdateTransformFields();UpdateSelection();UpdatePreview();DrawPaths();UpdatePoseInspector();RefreshAllObjectLabels();RefreshLightInspector();UpdateObjectAppearanceInspector();RefreshCameraTrackingInspector();RefreshCameraMovementInspector();RefreshCameraBackgroundControls();animatedState.Dispose();RefreshAnimatedProperties(_time!=previousTime);
     }
     void ViewportInput(InputEvent input)
     {

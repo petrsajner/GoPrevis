@@ -78,8 +78,8 @@ public static class ShotVideoEncoder
         {
             Report(0);
             string pattern=Path.Combine(framesDirectory.Replace("%","%%",StringComparison.Ordinal),"%06d.png");
-            string[] arguments={"-hide_banner","-loglevel","warning","-nostdin","-n","-framerate",fps.ToString(CultureInfo.InvariantCulture),"-start_number","0","-i",pattern,"-frames:v",frames.Length.ToString(CultureInfo.InvariantCulture),"-an","-vf","scale=in_range=full:out_range=tv:out_color_matrix=bt709","-c:v","libx264","-preset","fast","-crf","18","-pix_fmt","yuv420p","-color_range","tv","-color_primaries","bt709","-color_trc","bt709","-colorspace","bt709","-movflags","+faststart","-progress","pipe:1","-nostats",temporary};
-            var result=await RunProcessAsync(FindBinary("ffmpeg"),arguments,line=>
+            string[] arguments={"-hide_banner","-loglevel","warning","-nostdin","-n","-framerate",fps.ToString(CultureInfo.InvariantCulture),"-start_number","0","-i",pattern,"-frames:v",frames.Length.ToString(CultureInfo.InvariantCulture),"-an"};
+            var result=await RunProcessAsync(FindBinary("ffmpeg"),arguments.Concat(OutputArguments).Concat(new[]{"-progress","pipe:1","-nostats",temporary}),line=>
             {
                 int separator=line.IndexOf('=');if(separator<=0)return;
                 if(line[..separator]=="frame"&&int.TryParse(line[(separator+1)..].Trim(),NumberStyles.Integer,CultureInfo.InvariantCulture,out int complete))Report(complete/(double)frames.Length);
@@ -93,6 +93,9 @@ public static class ShotVideoEncoder
         }
         finally{if(File.Exists(temporary))File.Delete(temporary);}
     }
+
+    /// <summary>The H.264 settings every exported video shares.</summary>
+    internal static readonly string[] OutputArguments={"-vf","scale=in_range=full:out_range=tv:out_color_matrix=bt709","-c:v","libx264","-preset","fast","-crf","18","-pix_fmt","yuv420p","-color_range","tv","-color_primaries","bt709","-color_trc","bt709","-colorspace","bt709","-movflags","+faststart"};
 
     public static async Task<VideoProbeInfo> ProbeAsync(string file,CancellationToken cancellationToken=default)
     {

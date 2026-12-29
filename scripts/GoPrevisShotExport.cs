@@ -304,12 +304,6 @@ public partial class GoPrevisApp
         }
         return(objects,legend);
     }
-    static void RemoveShotScratch(string scratch,string exportDirectory)
-    {
-        string root=Path.GetFullPath(exportDirectory).TrimEnd(Path.DirectorySeparatorChar)+Path.DirectorySeparatorChar,full=Path.GetFullPath(scratch);
-        if(!full.StartsWith(root,OperatingSystem.IsWindows()?StringComparison.OrdinalIgnoreCase:StringComparison.Ordinal)||Path.GetFileName(full)!=".frames")throw new IOException("The export scratch path is invalid.");
-        if(Directory.Exists(full))Directory.Delete(full,true);
-    }
     public async Task<ShotExportResult> ExportShotAsync(ShotExportSettings settings,CancellationToken cancellation=default)
     {
         if(_exportBusy)throw new InvalidOperationException("Another shot is already exporting.");
@@ -320,87 +314,43 @@ public partial class GoPrevisApp
         ReleasePoseViewportDrag();ReleaseObjectGizmoDrag();EndArrangeDrag();bool wasPlaying=_playing;double originalTime=_time;
         var targetCamera=string.IsNullOrEmpty(settings.CameraId)?_cameras.First(c=>c.Id==ActiveCameraId):_cameras.FirstOrDefault(c=>c.Id==settings.CameraId)??throw new ArgumentException("Unknown export camera ID: "+settings.CameraId);
         string cameraId=targetCamera.Id,cameraName=targetCamera.Name,inspectorSection=_inspectorSection;string? selectedObject=_selected?.Data.Id,selectedCamera=_selectedCamera?.Id;
-        Directory.CreateDirectory(directory);string scratch=Path.Combine(directory,".frames"),manifestPath=Path.Combine(directory,"manifest.json");
+        Directory.CreateDirectory(directory);string manifestPath=Path.Combine(directory,"manifest.json");
         var passes=new List<string>();
         if(settings.IncludeColor)passes.Add("color");
         if(settings.IncludeDepth)passes.Add("depth");
         if(settings.IncludePose)passes.Add("pose");
         if(settings.IncludeNormal)passes.Add("normal");
         if(settings.IncludeSegmentation)passes.Add("segmentation");
-        var frameDirectories=passes.ToDictionary(pass=>pass,pass=>Path.Combine(settings.ExportPngSequence?directory:scratch,pass));
-        foreach(var folder in frameDirectories.Values)Directory.CreateDirectory(folder);
-        // When both 16-bit PNG depth and MP4 depth are requested, keep 8-bit frames in scratch for ffmpeg.
-        string depthVideoDirectory=settings.IncludeDepth&&settings.Depth16Bit&&settings.ExportPngSequence&&settings.ExportMp4?Path.Combine(scratch,"depth8"):frameDirectories.GetValueOrDefault("depth","");
-        if(settings.IncludeDepth&&settings.Depth16Bit&&settings.ExportPngSequence&&settings.ExportMp4)Directory.CreateDirectory(depthVideoDirectory);
-        string poseAnnotations=Path.Combine(directory,"pose");if(settings.IncludePose)Directory.CreateDirectory(poseAnnotations);
         var (segObjects,segLegend)=SegmentationColors();
-        var frames=new List<object>();var videos=new Dictionary<string,VideoProbeInfo>();string status="rendering";string? failure=null;SubViewport? view=null;ControlPassRenderer? controls=null;
+        var frames=new List<object>();var videos=new Dictionary<string,VideoProbeInfo>();string status="rendering";string? failure=null;FrameRenderer? renderer=null;
         // The shot's content for the manifest (GoPrevisShotContent.cs): the document as exported, and when the camera sees each object.
         var shotDocument=Snapshot();var visibility=new ShotFrameTracker();var stillBounds=new Dictionary<string,Aabb>(StringComparer.Ordinal);
         void WriteManifest()=>File.WriteAllText(manifestPath,JsonSerializer.Serialize(new{application="GoPrevis",version=AppVersion,status,failure,createdUtc=DateTime.UtcNow,camera=new{id=cameraId,name=cameraName},settings,frameCount=settings.FrameCount,completedFrames=frames.Count,mediaDurationSeconds=settings.MediaDuration,timeSampling="start + frameIndex / fps; end exclusive",depthBitDepth=settings.Depth16Bit&&settings.ExportPngSequence?16:8,depthEncoding=settings.Depth16Bit&&settings.ExportPngSequence?"linear camera-Z: 16-bit grayscale PNG (65535=near, 0=far/background); 8-bit MP4":"linear camera-Z: white near, black far/background; RGB8",normalEncoding=settings.IncludeNormal?"camera view-space unit normals; rgb=normalize(normal)*0.5+0.5; black=background":null,segmentationLegend=settings.IncludeSegmentation?segLegend:null,poseFormat=settings.IncludeNativeRigs?"human COCO-18 + native animal rigs":"human COCO-18 body",editorHelpersExcluded=true,shot=ShotContent(shotDocument,cameraId,visibility,settings.FrameTime(0)+frames.Count/(double)settings.Fps),frames,videos},_json));
+        async Task StopRendering(){if(renderer!=null)await renderer.DisposeAsync();}
         _exportBusy=true;SetPlaying(false);RefreshHistoryControls();
         try
         {
-            WriteManifest();view=new SubViewport{Size=new Vector2I(settings.Width,settings.Height),World3D=_sceneViewport.World3D,RenderTargetUpdateMode=SubViewport.UpdateMode.Once,PositionalShadowAtlasSize=2048,Msaa3D=Viewport.Msaa.Msaa4X};AddChild(view);
-            var camera=new Camera3D{Current=true,CullMask=1,KeepAspect=Camera3D.KeepAspectEnum.Width};view.AddChild(camera);controls=new ControlPassRenderer(_world,camera,settings.DepthNear,settings.DepthFar);stillBounds=ShotStillBounds();var frameSize=new Vector2(settings.Width,settings.Height);
-            var humans=_entries.Where(e=>e.Node is RiggedActor).Select(e=>new PoseActorSample(e.Data.Id,e.Data.Name,(RiggedActor)e.Node)).ToArray();
-            var native=settings.IncludeNativeRigs?_entries.Where(e=>e.NativeTrack!=null).Select(e=>new NativePoseActorSample(e.Data.Id,e.Data.Name,e.NativeTrack!.ModelRoot as Node3D??e.Node)).ToArray():Array.Empty<NativePoseActorSample>();
+            WriteManifest();stillBounds=ShotStillBounds();var frameSize=new Vector2(settings.Width,settings.Height);
+            renderer=new FrameRenderer(this,new FrameRenderPlan{Directory=directory,Width=settings.Width,Height=settings.Height,Fps=settings.Fps,Passes=passes,Png=settings.ExportPngSequence,Mp4=settings.ExportMp4,Depth16=settings.Depth16Bit,DepthNear=settings.DepthNear,DepthFar=settings.DepthFar,NativeRigs=settings.IncludeNativeRigs,PoseTolerance=settings.PoseOcclusionTolerance,MaskObjects=segObjects});
             for(int frame=0;frame<settings.FrameCount;frame++)
             {
-                cancellation.ThrowIfCancellationRequested();double sampleTime=settings.FrameTime(frame);SetTime(sampleTime);var shot=_cameras.Single(c=>c.Id==cameraId).Rig.ShotCamera;
-                camera.GlobalTransform=new Transform3D(shot.GlobalBasis.Orthonormalized(),shot.GlobalPosition);camera.Fov=shot.Fov;camera.Near=shot.Near;camera.Far=shot.Far;string filename=frame.ToString("D6")+".png";
-                TrackShotVisibility(visibility,camera,frameSize,sampleTime,stillBounds);
-                view.Msaa3D=Viewport.Msaa.Msaa4X;
-                if(settings.IncludeColor){using var image=await CaptureShotImage(view,cancellation);SaveShotPng(image,Path.Combine(frameDirectories["color"],filename));}
-                if(settings.IncludeNormal){controls.BeginNormalPass();try{using var normalImage=await CaptureShotImage(view,cancellation);SaveShotPng(normalImage,Path.Combine(frameDirectories["normal"],filename));}finally{controls.EndNormalPass();}}
-                view.Msaa3D=Viewport.Msaa.Disabled;
-                if(settings.IncludeSegmentation){controls.BeginSegmentationPass(segObjects);try{using var maskImage=await CaptureShotImage(view,cancellation);SaveShotPng(maskImage,Path.Combine(frameDirectories["segmentation"],filename));}finally{controls.EndSegmentationPass();}}
-                Image? depth=null;
-                try
-                {
-                    if(settings.IncludeDepth&&settings.Depth16Bit&&settings.ExportPngSequence)
-                    {
-                        controls.BeginDepth16Pass();
-                        Image encoded;
-                        try{encoded=await CaptureShotImage(view,cancellation);}finally{controls.EndDepthPass();}
-                        using(encoded)
-                        {
-                            ControlPassRenderer.UnpackDepth16(encoded,out var pixels16,out depth);
-                            Png16BitWriter.WriteGrayscale16(Path.Combine(frameDirectories["depth"],filename),settings.Width,settings.Height,pixels16);
-                            if(settings.ExportMp4)SaveShotPng(depth,Path.Combine(depthVideoDirectory,filename));
-                        }
-                    }
-                    else
-                    {
-                        if(settings.IncludeDepth||settings.IncludePose){controls.BeginDepthPass();try{depth=await CaptureShotImage(view,cancellation);}finally{controls.EndDepthPass();}}
-                        if(settings.IncludeDepth)SaveShotPng(depth!,Path.Combine(frameDirectories["depth"],filename));
-                    }
-                    if(settings.IncludePose){var pose=controls.RenderPose(humans,depth,sampleTime,native,settings.PoseOcclusionTolerance);using(pose.Image)SaveShotPng(pose.Image,Path.Combine(frameDirectories["pose"],filename));File.WriteAllText(Path.Combine(poseAnnotations,frame.ToString("D6")+".json"),JsonSerializer.Serialize(pose.Annotation,_json));}
-                }
-                finally{depth?.Dispose();}
-                frames.Add(new{index=frame,timeSeconds=sampleTime,cameraPosition=Array3(camera.GlobalPosition),cameraRotationDegrees=Array3(camera.GlobalRotationDegrees),horizontalFovDegrees=camera.Fov,focalLengthMm=_cameras.Single(c=>c.Id==cameraId).Rig.FocalLengthMm,near=camera.Near,far=camera.Far});
-                ReportShotExport((frame+1)/(double)settings.FrameCount*(settings.ExportMp4?.8:1),"Rendering frame "+(frame+1)+" / "+settings.FrameCount);
+                double sampleTime=settings.FrameTime(frame);
+                await renderer.RenderAsync(sampleTime,frame,targetCamera,cancellation,()=>TrackShotVisibility(visibility,renderer.Camera,frameSize,sampleTime,stillBounds));
+                var camera=renderer.Camera;
+                frames.Add(new{index=frame,timeSeconds=sampleTime,cameraPosition=Array3(camera.GlobalPosition),cameraRotationDegrees=Array3(camera.GlobalRotationDegrees),horizontalFovDegrees=camera.Fov,focalLengthMm=targetCamera.Rig.FocalLengthMm,near=camera.Near,far=camera.Far});
+                ReportShotExport((frame+1)/(double)settings.FrameCount*.98,"Rendering frame "+(frame+1)+" / "+settings.FrameCount);
             }
-            controls.Dispose();controls=null;status=settings.ExportMp4?"encoding":"complete";WriteManifest();
-            if(settings.ExportMp4)
-            {
-                for(int i=0;i<passes.Count;i++)
-                {
-                    string pass=passes[i];int index=i;string output=Path.Combine(directory,pass+".mp4");
-                    string sourceDir=pass=="depth"&&!string.IsNullOrEmpty(depthVideoDirectory)?depthVideoDirectory:frameDirectories[pass];
-                    await ShotVideoEncoder.EncodeAsync(sourceDir,output,settings.Fps,settings.Width,settings.Height,p=>ReportShotExport(.8+.2*(index+p)/passes.Count,"Encoding "+pass+" video…"),cancellation);
-                    videos[pass]=await ShotVideoEncoder.ProbeAsync(output,cancellation);
-                }
-            }
-            if(!settings.ExportPngSequence||Directory.Exists(scratch))RemoveShotScratch(scratch,directory);status="complete";WriteManifest();ReportShotExport(1,"Export complete");return new ShotExportResult(directory,settings.FrameCount,videos,manifestPath);
+            ReportShotExport(.99,"Finishing files…");status="encoding";
+            videos=await renderer.FinishAsync(cancellation);
+            status="complete";WriteManifest();ReportShotExport(1,"Export complete");return new ShotExportResult(directory,settings.FrameCount,videos,manifestPath);
         }
-        catch(OperationCanceledException){status="cancelled";WriteManifest();RemoveShotScratch(scratch,directory);throw;}
-        catch(Exception ex){status="failed";failure=ex.Message;WriteManifest();RemoveShotScratch(scratch,directory);throw;}
+        catch(OperationCanceledException){status="cancelled";await StopRendering();WriteManifest();throw;}
+        catch(Exception ex){status="failed";failure=ex.Message;await StopRendering();WriteManifest();throw;}
         finally
         {
             try
             {
-                controls?.Dispose();view?.QueueFree();
+                await StopRendering();
                 if(IsInsideTree())
                 {
                     SetTime(originalTime);RestoreInteractionSelection(selectedObject,selectedCamera);ShowInspectorSection(inspectorSection);SetPlaying(wasPlaying);

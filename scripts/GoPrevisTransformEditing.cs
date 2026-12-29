@@ -86,7 +86,9 @@ public partial class GoPrevisApp
 
     static void StyleKeyDiamondButton(Button button,bool keyedNow,bool animatedElsewhere)
     {
-        button.Text=keyedNow?"◆":animatedElsewhere?"◈":"◇";
+        string sign=keyedNow?"◆":animatedElsewhere?"◈":"◇";
+        if(button.Text==sign&&button.HasThemeColorOverride("font_color"))return;
+        button.Text=sign;
         button.AddThemeColorOverride("font_color",keyedNow?new Color("ffdc62"):animatedElsewhere?new Color("d4a45e"):new Color("7d7b8a"));
     }
 

@@ -168,6 +168,19 @@ public static class CameraProjectionMath
         return framed;
     }
 
+    /// <summary>Places rendered RGB pixels in the output frame with black bars where the setup asks for them.</summary>
+    public static byte[] ApplyLetterboxIfNeeded(byte[] rgb, in CameraSetup setup)
+    {
+        if (setup.AspectFit != "letterbox" ||
+            (setup.RenderWidth == setup.OutputWidth && setup.RenderHeight == setup.OutputHeight))
+            return rgb;
+
+        var framed = new byte[checked(setup.OutputWidth * setup.OutputHeight * 3)];
+        for (int y = 0; y < setup.RenderHeight; y++)
+            Array.Copy(rgb, y * setup.RenderWidth * 3, framed, ((y + setup.OffsetY) * setup.OutputWidth + setup.OffsetX) * 3, setup.RenderWidth * 3);
+        return framed;
+    }
+
     public static ushort[] ApplyLetterbox16IfNeeded(ushort[] pixels16, in CameraSetup setup)
     {
         if (setup.AspectFit != "letterbox" ||
