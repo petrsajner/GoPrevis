@@ -277,7 +277,7 @@ public partial class GoPrevisApp
             if (DecidingChange(item.Data.Id, "Visible") is { } change) { visible = change.Values["Visible"] >= .5; kind = change.CameraId != "" ? "camera" : "state"; return ChangeScopeName(change); }
             if (item.Data.PropertyAnimation.Channels.TryGetValue("Visible", out var curve) && curve.Keys.Count > 0)
             {
-                visible = PropertyCurveRuntime.Evaluate(curve, _time, item.Data.Visible ? 1 : 0) >= .5; kind = "key"; var key = curve.Keys.Where(k => k.Time <= _time + 1e-6).OrderBy(k => k.Time).LastOrDefault() ?? curve.Keys.OrderBy(k => k.Time).First();
+                visible = PropertyCurveRuntime.Evaluate(curve, _time, item.Data.Visible ? 1 : 0) >= .5; kind = "key"; var key = curve.Keys.Where(k => PropertyCurveRuntime.Reached(k.Time, _time)).OrderBy(k => k.Time).LastOrDefault() ?? curve.Keys.OrderBy(k => k.Time).First();
                 return FormattableString.Invariant($"key at {key.Time:0.###} s");
             }
             visible = item.Data.Visible; kind = "setting"; return "own setting";

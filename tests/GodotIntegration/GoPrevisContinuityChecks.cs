@@ -193,5 +193,58 @@ public partial class GoPrevisApp
         async Task<JsonNode> Outdated() => AgentAnswer(await McpFindOutdated(new JsonObject { ["manifest"] = output }, CancellationToken.None)); Check((await Outdated())["upToDate"]!.GetValue<bool>(), "right after rendering everything is up to date");
         SaveTo(project); LoadProjectFromPath(project); await SettleFrames(); Check((await Outdated())["upToDate"]!.GetValue<bool>(), "also after opening the project again");
         PushUndo(); Item("anna").Data.Position = new float[] { 1.5f, 0, -2 }; SetTime(0); var old = (await Outdated())["jobs"]!; Check(old[0]!["outdated"]!.AsArray().Count == 2 && old[0]!["because"]!.AsArray().Single()!.GetValue<string>() == "Anna" && old[1]!["outdated"]!.AsArray().Count == 0, "Anna moved: only the pictures with Anna are old, and it says why");
+        await RunHeldFrameChecks(Check, root); await RunDistantShadowChecks(Check, root);
+    }
+
+    async Task RenderJobs(string output, string settings, string jobs)
+    {
+        var args = JsonNode.Parse("{" + settings + ",\"passes\":[\"color\"],\"jobs\":" + jobs + "}")!.AsObject(); args["expectedRevision"] = McpDocumentRevision(); args["outputDirectory"] = output;
+        McpStartBatchRender(args); while (_batchRenderJob!.State == "running") await SettleFrames(1); Require(_batchRenderJob.State == "completed", _batchRenderJob.Message);
+    }
+
+    /// <summary>A held value jumps on one frame, whichever way the time of the frame was worked out (GP-013).</summary>
+    async Task RunHeldFrameChecks(Action<bool, string> Check, string root)
+    {
+        foreach (double rate in new[] { 12, 24, 23.976 })
+        {
+            string folder = Path.Combine(root, "held-" + rate.ToString(System.Globalization.CultureInfo.InvariantCulture)), project = Path.Combine(folder, "held.goprevis"); Directory.CreateDirectory(folder);
+            NewSceneCore(); await SettleFrames(); ChangeProjectFps(rate); _durationField.Value = 12; SaveTo(project); var keys = new JsonArray();
+            AgentEdit("""[{"op":"add_object","id":"cup","assetId":"sphere","position":[0,1,0]},{"op":"add_camera","id":"k","name":"K","position":[0,1,8]}]""");
+            foreach (string id in new[] { "k", "cup" }) for (int frame = 0; frame < 130; frame++) keys.Add(new JsonObject { ["op"] = "key_property", ["id"] = id, ["path"] = "Transform.Position.X", ["value"] = frame * (id == "k" ? .01 : .02), ["time"] = frame / _fps, ["easing"] = "Hold" });
+            AgentEdit(keys.ToJsonString()); string output = Path.Combine(folder, "render"), manifest = Path.Combine(output, "batch-manifest.json"), all = string.Join(",", Enumerable.Range(0, 130).Select(i => i.ToString())); double start = 49 / _fps;
+            await RenderJobs(output, "\"width\":64,\"height\":36", "[{\"id\":\"frames\",\"cameraId\":\"k\",\"frames\":[" + all + "]},{\"id\":\"range\",\"cameraId\":\"k\",\"start\":" + JsonSerializer.Serialize(start) + ",\"end\":" + JsonSerializer.Serialize(start + 60 / _fps) + "}]");
+            var jobs = JsonNode.Parse(File.ReadAllText(manifest))!["jobs"]!; double Across(JsonNode sample) => sample["position"]![0]!.GetValue<double>();
+            bool Follows(int job, int first) => jobs[job]!["cameraSamples"]!.AsArray().Select((s, i) => Math.Abs(Across(s!) - (first + i) * .01)).Max() < 1e-4;
+            Check(Follows(0, 0) && Follows(1, 49), $"{rate} fps: every rendered frame shows its own key, also counted from the start of a range");
+            Check(jobs[0]!["views"]!.AsArray().Select((v, i) => v!["timeSeconds"]!.GetValue<double>() == i / _fps).All(same => same), $"{rate} fps: the manifest keeps the exact time of the frame");
+            async Task<int> Old() => AgentAnswer(await McpFindOutdated(new JsonObject { ["manifest"] = output }, CancellationToken.None))["jobs"]!.AsArray().Sum(j => j!["outdated"]!.AsArray().Count);
+            Check(await Old() == 0, $"{rate} fps: no picture is out of date without a change");
+            var rounded = JsonNode.Parse(File.ReadAllText(manifest))!; foreach (var job in rounded["jobs"]!.AsArray()) foreach (var view in job!["views"]!.AsArray()) view!["timeSeconds"] = Math.Round(view["timeSeconds"]!.GetValue<double>(), 9); File.WriteAllText(manifest, rounded.ToJsonString());
+            Check(await Old() == 0, $"{rate} fps: nor in a manifest of 0.33.0 with rounded times");
+            SetTime(Math.Round(49 / _fps, 6)); Check(Math.Abs(_entries.First(e => e.Data.Id == "cup").Node.Position.X - .98) < 1e-4, $"{rate} fps: a time copied with six decimals means the same frame");
+            SetTime(0); AgentEdit("""[{"op":"set_property","id":"cup","path":"Transform.Position.Y","value":1.5}]"""); Check(await Old() == 190, $"{rate} fps: a real change marks every picture");
+        }
+    }
+
+    /// <summary>A building far towards the sun shades the picture as the ray to the sun says, and small shadows stay (GP-014).</summary>
+    async Task RunDistantShadowChecks(Action<bool, string> Check, string root)
+    {
+        string folder = Path.Combine(root, "shadow"); Directory.CreateDirectory(folder); NewSceneCore(); await SettleFrames(); while (_entries.Count > 0) { Select(_entries[0]); DeleteSelected(); } SaveTo(Path.Combine(folder, "shadow.goprevis")); Entry Item(string id) => _entries.First(e => e.Data.Id == id); int number = 0;
+        AgentEdit("""[{"op":"add_object","id":"floor","assetId":"box","position":[0,-1,0],"scale":[30,1,30]},{"op":"add_object","id":"post","assetId":"box","position":[0.8,0,3],"scale":[0.05,0.4,0.05]},{"op":"add_object","id":"block","assetId":"box","position":[0,0,0],"scale":[60,60,60]},{"op":"add_object","id":"sun","assetId":"directional_light","position":[0,3,0],"rotation":[-24,20,0]},{"op":"add_camera","id":"k","name":"K","position":[0,1.6,6],"rotation":[-20,0,0]}]""");
+        async Task<Image> Picture() { string output = Path.Combine(folder, "p" + number++); await RenderJobs(output, "\"width\":640,\"height\":360", """[{"id":"a","cameraId":"k","frames":[0]}]"""); return Image.LoadFromFile(Path.Combine(output, "a", "color", "000000.png")); }
+        static double Ground(Image image) { double sum = 0; for (int y = 230; y < 340; y += 5) for (int x = 60; x < 260; x += 5) sum += image.GetPixel(x, y).Luminance; return sum / (22 * 40); }
+        static int Post(Image image) { double ground = Ground(image); int count = 0; for (int y = 200; y < 275; y++) for (int x = 380; x < 600; x++) if (image.GetPixel(x, y).Luminance < ground * .75) count++; return count; }
+        void Put(string id, string path, double value) => AgentEdit(new JsonArray(new JsonObject { ["op"] = "set_property", ["id"] = id, ["path"] = path, ["value"] = value }).ToJsonString());
+        Put("scene", "Scene.Brightness", .8); Put("sun", "Light.Energy", .7); Put("sun", "Light.Shadows", 0); var lamp = Item("sun").Node.GetNode<Light3D>("Light"); Check(Math.Abs(_lighting.Brightness - .8f) < 1e-5 && Math.Abs(lamp.LightEnergy - .7f) < 1e-5 && !lamp.ShadowEnabled, "a value written by an agent reaches the light and the scene at once"); Put("sun", "Light.Shadows", 1); Put("scene", "Scene.Brightness", 1);
+        foreach (bool own in new[] { true, false })
+        {
+            string name = own ? "a light of the scene" : "the studio light"; Put("sun", "Light.Enabled", own ? 1 : 0); Put("scene", "Scene.StudioKeyEnabled", own ? 0 : 1); await SettleFrames();
+            var light = own ? Item("sun").Node.GetNode<DirectionalLight3D>("Light") : _lighting.GetNode<DirectionalLight3D>("Directional_light");
+            void Place(float distance) { var at = light.GlobalBasis.Z * distance; Put("block", "Transform.Position.X", at.X); Put("block", "Transform.Position.Y", at.Y - 30); Put("block", "Transform.Position.Z", at.Z); if (!own) light.LightEnergy = 1; }
+            Place(-3000); var open = await Picture(); light.DirectionalShadowPancakeSize = 20; var before = await Picture(); light.DirectionalShadowPancakeSize = StudioLighting.ShadowCasterReach;
+            Check(Post(before) > 60 && Math.Abs(Post(open) - Post(before)) <= 75, $"{name}: the shadow of a post 5 cm wide stays the same within a pixel per row ({Post(before)} and {Post(open)} pixels)");
+            if (own) Put("sun", "Light.Enabled", 0); else Put("scene", "Scene.StudioKeyEnabled", 0); var dark = await Picture(); if (own) Put("sun", "Light.Enabled", 1); else Put("scene", "Scene.StudioKeyEnabled", 1);
+            foreach (float distance in new[] { 76f, 400f, 2500f }) { Place(distance); var shaded = await Picture(); Check(Ground(open) - Ground(shaded) > .03 && Math.Abs(Ground(shaded) - Ground(dark)) < .01, FormattableString.Invariant($"{name}: a building {distance} m towards the sun shades the ground ({Ground(open):0.000} lit, {Ground(shaded):0.000} shaded, {Ground(dark):0.000} without the light)")); }
+        }
     }
 }

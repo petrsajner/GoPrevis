@@ -1,3 +1,15 @@
+# GoPrevis 0.33.1 Alpha — exact frame times and shadows of distant buildings (GP-013, GP-014)
+
+Verified on Windows x64 with Godot 4.7.2 .NET and .NET 10 from source, on a copy of scene 7 of the Anka film (730 objects, 12 fps).
+
+- **GP-013.** `find_outdated_renders` on the original 0.33.0 manifest reports 0 of 333 pictures; it was 18 without a change in the scene. Manifests now keep the exact time of a frame. A key counts as reached within a millionth of a second, so 49/12, 4 + 1/12 and 4.083333 are the same frame for held values, poses, paths and hand-overs. `--continuity-test` renders 190 pictures with a held jump on every frame at 12, 24 and 23.976 fps, also with the rounded times of 0.33.0, and confirms that a real change marks all of them.
+- **GP-014.** A building shades the picture from up to 4,000 m towards the sun; it was 20 m. In B07 and K34 at frame 35 the figure and the pavement are in the shade of the palace, as in the Blender reference. The picture of the cup in K36 stayed as it was. Shadow depth now has 32 bits: with 16 bits this range would break close shots. Rendering 112 pictures took 7.9 s (9.0 s before).
+- A light or scene value written with `set_property` is shown at once. Before, it was only stored and appeared after opening the project again.
+
+All 206 unit tests (`GOPREVIS_UNIT_TESTS passed=206 failed=0`) and 66 runs of the integration suites passed, headless and in a window.
+
+Limits: shadows of directional lights fall on surfaces up to 80 m from the camera (60 m for the studio key light). `find_outdated_renders` compares the scene, so it does not mark pictures rendered by 0.33.0 whose shadows change with this version.
+
 # GoPrevis 0.33.0 Alpha — model replacement, scene states and continuity checks (GP-008, GP-009, GP-012)
 
 Verified on Windows x64 with Godot 4.7.2 .NET and .NET 10 from source. New suites: `--replace-model-test`, `--states-test` and `--continuity-test` (window and headless); 8 new unit checks.

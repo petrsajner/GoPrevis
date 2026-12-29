@@ -193,6 +193,7 @@ Say once what must stay visible, and check it again after every change of the se
 - `check_continuity` goes through every frame and reports the first bad one: `covered` with the object and part in the way, `out_of_frame`, `behind_camera`, `hidden` or `missing`, with the place in the picture and the depth. `expect` is `visible`, `in_frame` (a cover is fine) or `hidden` (must not be seen).
 - When a cover is intended, add the object to `allowBlockers` instead of removing the check.
 - `find_outdated_renders` compares the pictures of a `render_batch` with the scene as it is now and names the ones to render again and the objects that changed. A change outside the picture does not count; the shadow of an object outside the picture is not compared.
+- Times in answers and manifests are exact. A time rounded to six decimals still means the same frame.
 
 ## Move a camera
 

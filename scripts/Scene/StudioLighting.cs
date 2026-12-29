@@ -9,6 +9,13 @@ namespace GoPrevis;
 /// </summary>
 public partial class StudioLighting : Node3D
 {
+    /// <summary>
+    /// How far towards the sun something may stand and still shade the picture. Godot's own 20 m let the sun
+    /// through every building further away. It costs no shadow detail: the resolution follows the shadow
+    /// distance, and the 32-bit shadow depth set in project.godot keeps the precision over this range.
+    /// </summary>
+    public const float ShadowCasterReach = 4000;
+
     private DirectionalLight3D? _directional;
     private bool _directionalEnabled;
     private float _brightness=1;
@@ -98,7 +105,7 @@ public partial class StudioLighting : Node3D
             LightColor = Colors.White,
             LightEnergy = 0.2f*_brightness,
             ShadowEnabled = true,
-            DirectionalShadowMaxDistance = 60,
+            DirectionalShadowMaxDistance = 60, DirectionalShadowPancakeSize = ShadowCasterReach,
             SkyMode = DirectionalLight3D.SkyModeEnum.LightOnly
         };
         AddChild(_directional);

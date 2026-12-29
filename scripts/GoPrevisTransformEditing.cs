@@ -126,7 +126,7 @@ public partial class GoPrevisApp
     float EvaluateLensLegacy(CameraEntry camera,double time)
     {
         var keys=camera.LensKeys.OrderBy(k=>k.Time).ToList();if(keys.Count==0)return camera.BaseLens;if(time<=keys[0].Time)return keys[0].Value;
-        for(int i=1;i<keys.Count;i++)if(time<=keys[i].Time){var a=keys[i-1];var b=keys[i];return Mathf.Lerp(a.Value,b.Value,KeyInterpolation.Weight(a.Interpolation,(time-a.Time)/Math.Max(.00001,b.Time-a.Time)));}return keys[^1].Value;
+        for(int i=1;i<keys.Count;i++)if(!PropertyCurveRuntime.Reached(keys[i].Time,time)){var a=keys[i-1];var b=keys[i];return Mathf.Lerp(a.Value,b.Value,KeyInterpolation.Weight(a.Interpolation,(time-a.Time)/Math.Max(.00001,b.Time-a.Time)));}return keys[^1].Value;
     }
     void SyncCameraFromRig(CameraEntry camera)
     {

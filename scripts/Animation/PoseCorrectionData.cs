@@ -37,7 +37,7 @@ public static class PoseCorrectionRuntime
         foreach(var key in keys)
         {
             if(!ValidRotation(key))continue;
-            if(key.Time<=time){if(before==null||key.Time>=before.Time)before=key;}
+            if(PropertyCurveRuntime.Reached(key.Time,time)){if(before==null||key.Time>=before.Time)before=key;}
             else if(after==null||key.Time<=after.Time)after=key;
         }
         if(before==null)return after==null?Quaternion.Identity:ReadRotation(after.Rotation);

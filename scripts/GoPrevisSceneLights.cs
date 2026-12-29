@@ -19,7 +19,7 @@ public partial class GoPrevisApp
     {
         var root=new Node3D();
         Light3D source=kind=="point_light"?new OmniLight3D{OmniRange=10,OmniShadowMode=OmniLight3D.ShadowMode.Cube}
-            :new DirectionalLight3D{DirectionalShadowMaxDistance=80,SkyMode=DirectionalLight3D.SkyModeEnum.LightOnly};
+            :new DirectionalLight3D{DirectionalShadowMaxDistance=80,DirectionalShadowPancakeSize=StudioLighting.ShadowCasterReach,SkyMode=DirectionalLight3D.SkyModeEnum.LightOnly};
         source.Name="Light";source.LightEnergy=1;source.ShadowEnabled=true;source.ShadowBias=kind=="point_light"?.03f:.1f;source.ShadowNormalBias=kind=="point_light"?.3f:2f;source.LightCullMask=1;source.ShadowCasterMask=1;root.AddChild(source);
         var material=new StandardMaterial3D{AlbedoColor=new Color("ffe295"),ShadingMode=BaseMaterial3D.ShadingModeEnum.Unshaded};
         root.AddChild(new MeshInstance3D{Name="LightHandle",Layers=StudioCameraRig.EditorLayer,Mesh=new SphereMesh{Radius=.12f,Height=.24f},MaterialOverride=material,CastShadow=GeometryInstance3D.ShadowCastingSetting.Off});

@@ -185,7 +185,7 @@ public partial class GoPrevisApp
             }
             if (following != FollowingKeys.KeepValues) RemovePoseKeys(entry, time, double.IsNaN(dropUntil) ? end : dropUntil);
             else { RemovePoseKeys(entry, time, BitUp(time)); if (stale != null) RemovePoseKeys(entry, time, double.PositiveInfinity, key => !stale(key)); }
-            entry.Data.Attachments.RemoveAll(k => k.Time == time); to.Time = time; entry.Data.Attachments.Add(to); entry.Data.Attachments.Sort((a, b) => a.Time.CompareTo(b.Time));
+            entry.Data.Attachments.RemoveAll(k => Math.Abs(k.Time - time) <= PropertyCurveRuntime.TimeTolerance); to.Time = time; entry.Data.Attachments.Add(to); entry.Data.Attachments.Sort((a, b) => a.Time.CompareTo(b.Time));
 
             SceneAt(time);
             Vector3 turn = rotation ?? ManualForWorld(entry, "Rotation", world, CurveValue(curves["Rotation"], Math.Max(0, time - .5 / _fps), PoseBase(entry, "Rotation"))), size = ManualForWorld(entry, "Scale", world, default);
