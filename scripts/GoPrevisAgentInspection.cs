@@ -179,7 +179,7 @@ public partial class GoPrevisApp
             var shot = _cameras.FirstOrDefault(c => c.Id == (string.IsNullOrEmpty(cameraId) ? ActiveCameraId : cameraId))
                 ?? throw new ArgumentException("Unknown shot camera.");
             var source = shot.Rig.ShotCamera;
-            camera.KeepAspect = source.KeepAspect; camera.Fov = source.Fov; camera.Near = source.Near; camera.Far = source.Far;
+            shot.Rig.CopyLensTo(camera);
             camera.GlobalTransform = new Transform3D(new Basis(Vector3.Up, Mathf.Pi) * source.GlobalBasis.Orthonormalized(), source.GlobalPosition);
             return "turned 180 degrees about world Y at shot camera " + shot.Name;
         }

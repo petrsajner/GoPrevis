@@ -129,7 +129,7 @@ public partial class GoPrevisApp
     }
     bool ArrangePlanePoint(Vector2 input,out Vector3 point)
     {
-        var screen=ObjectGizmoToViewport(input);var origin=_editorCamera.ProjectRayOrigin(screen);var direction=_editorCamera.ProjectRayNormal(screen);float denominator=_arrangeNormal.Dot(direction);point=_arrangePlaneOrigin;
+        var screen=ObjectGizmoToViewport(input);var origin=_editorCamera.PickRayOrigin(screen);var direction=_editorCamera.PickRayNormal(screen);float denominator=_arrangeNormal.Dot(direction);point=_arrangePlaneOrigin;
         if(Math.Abs(denominator)<.00001f)return false;float distance=_arrangeNormal.Dot(_arrangePlaneOrigin-origin)/denominator;if(distance<0)return false;point=origin+direction*distance;return point.IsFinite();
     }
     void BeginArrangeDrag(Vector2 mouse)

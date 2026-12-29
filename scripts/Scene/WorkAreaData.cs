@@ -11,7 +11,7 @@ public sealed class WorkAreaData
     public double Start { get; set; }
     public double End { get; set; } = 8;
 
-    public WorkAreaData ValidatedCopy(double duration, int fps = 24)
+    public WorkAreaData ValidatedCopy(double duration, double fps = 24)
     {
         double max = Math.Max(0.1, double.IsFinite(duration) ? duration : 8);
         double minStep = Math.Min(max, 1.0 / Math.Max(1, fps));

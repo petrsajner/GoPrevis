@@ -139,7 +139,7 @@ public partial class GoPrevisApp
                 for(int i=0;i<frames;i++)
                 {
                     cancel.Token.ThrowIfCancellationRequested();
-                    double t=i/(double)_fps;
+                    double t=i/_fps;
                     SetTime(t);
                     writer.BeginFrame((float)t);
                     geometry.Sample(writer);

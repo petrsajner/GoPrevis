@@ -50,12 +50,12 @@ public partial class GoPrevisApp
     Vector2 ObjectGizmoToInput(Vector2 viewport)=>viewport*_sceneContainer.Size/new Vector2(Math.Max(1,_sceneViewport.Size.X),Math.Max(1,_sceneViewport.Size.Y));
     bool ObjectGizmoProject(Vector3 world,out Vector2 point)
     {
-        point=Vector2.Zero;if(_editorCamera.IsPositionBehind(world))return false;point=ObjectGizmoToInput(_editorCamera.UnprojectPosition(world));return point.IsFinite();
+        point=Vector2.Zero;if(_editorCamera.IsPositionBehind(world))return false;point=ObjectGizmoToInput(_editorCamera.ScreenPoint(world));return point.IsFinite();
     }
     float ObjectGizmoWorldLength(Vector3 origin)
     {
-        float depth=Math.Max(.05f,-(_editorCamera.GlobalTransform.AffineInverse()*origin).Z);var screen=_editorCamera.UnprojectPosition(origin);
-        float length=_editorCamera.ProjectPosition(screen+new Vector2(92*_sceneViewport.Size.X/Math.Max(1,_sceneContainer.Size.X),0),depth).DistanceTo(origin);
+        float depth=Math.Max(.05f,-(_editorCamera.GlobalTransform.AffineInverse()*origin).Z);var screen=_editorCamera.ScreenPoint(origin);
+        float length=_editorCamera.PickPosition(screen+new Vector2(92*_sceneViewport.Size.X/Math.Max(1,_sceneContainer.Size.X),0),depth).DistanceTo(origin);
         return Math.Clamp(float.IsFinite(length)?length:.5f,.025f,100);
     }
     Vector3 ObjectGizmoScaleAxis(Node3D target,int axis)=>HasMultiObjectSelection?ObjectGizmoActiveAxis(target,axis):(target.GlobalBasis.Orthonormalized()*ObjectGizmoAxisVector(axis)).Normalized();
@@ -412,12 +412,12 @@ public partial class GoPrevisApp
     }
     bool ObjectGizmoPlanePoint(Vector2 point,Vector3 origin,Vector3 normal,out Vector3 hit)
     {
-        var screen=ObjectGizmoToViewport(point);var from=_editorCamera.ProjectRayOrigin(screen);var direction=_editorCamera.ProjectRayNormal(screen);float denominator=normal.Dot(direction);hit=origin;
+        var screen=ObjectGizmoToViewport(point);var from=_editorCamera.PickRayOrigin(screen);var direction=_editorCamera.PickRayNormal(screen);float denominator=normal.Dot(direction);hit=origin;
         if(Math.Abs(denominator)<.00001f)return false;float distance=normal.Dot(origin-from)/denominator;if(!float.IsFinite(distance)||distance<0)return false;hit=from+direction*distance;return hit.IsFinite();
     }
     bool ObjectGizmoRayAxis(Vector2 point,Vector3 origin,Vector3 axis,out float parameter)
     {
-        var screen=ObjectGizmoToViewport(point);var from=_editorCamera.ProjectRayOrigin(screen);var direction=_editorCamera.ProjectRayNormal(screen);var delta=from-origin;float dot=axis.Dot(direction),denominator=1-dot*dot;parameter=0;
+        var screen=ObjectGizmoToViewport(point);var from=_editorCamera.PickRayOrigin(screen);var direction=_editorCamera.PickRayNormal(screen);var delta=from-origin;float dot=axis.Dot(direction),denominator=1-dot*dot;parameter=0;
         if(denominator<.0001f)return false;parameter=(axis.Dot(delta)-dot*direction.Dot(delta))/denominator;return float.IsFinite(parameter);
     }
     void ReleaseObjectGizmoDrag()
@@ -427,7 +427,7 @@ public partial class GoPrevisApp
 
     CameraEntry? PickViewportCamera(Vector2 point)
     {
-        var screen=ObjectGizmoToViewport(point);var from=_editorCamera.ProjectRayOrigin(screen);var direction=_editorCamera.ProjectRayNormal(screen);
+        var screen=ObjectGizmoToViewport(point);var from=_editorCamera.PickRayOrigin(screen);var direction=_editorCamera.PickRayNormal(screen);
         var query=PhysicsRayQueryParameters3D.Create(from,from+direction*_editorCamera.Far,1);var excluded=new Godot.Collections.Array<Rid>();
         // A camera created from the current view hides its editor body while the
         // working camera is inside it. Its still-present picker must not block
@@ -460,9 +460,9 @@ public partial class GoPrevisApp
     }
     IEnumerable<(Vector3 A,Vector3 B)> ObjectGizmoCameraSegments(CameraEntry camera)
     {
-        const float length=2.1f;float w=length*StudioCameraRig.SensorWidthMm/(2*camera.Rig.FocalLengthMm),h=w/Math.Max(.01f,camera.Rig.AspectRatio);var corners=new[]{new Vector3(-w,-h,-length),new Vector3(w,-h,-length),new Vector3(w,h,-length),new Vector3(-w,h,-length)};var transform=camera.Rig.GlobalTransform;
+        const float length=2.1f;float w=length*camera.Rig.SensorWidthMm/(2*camera.Rig.FocalLengthMm),h=w/Math.Max(.01f,camera.Rig.AspectRatio);var middle=new Vector3(camera.Rig.Shift.X,camera.Rig.Shift.Y,0)*(2*w);var corners=new[]{new Vector3(-w,-h,-length),new Vector3(w,-h,-length),new Vector3(w,h,-length),new Vector3(-w,h,-length)};for(int i=0;i<4;i++)corners[i]+=middle;var transform=camera.Rig.GlobalTransform;
         for(int i=0;i<4;i++){yield return(transform.Origin,transform*corners[i]);yield return(transform*corners[i],transform*corners[(i+1)%4]);}
-        yield return(transform*new Vector3(-w*.15f,h,-length),transform*new Vector3(0,h*1.22f,-length));yield return(transform*new Vector3(0,h*1.22f,-length),transform*new Vector3(w*.15f,h,-length));
+        yield return(transform*(middle+new Vector3(-w*.15f,h,-length)),transform*(middle+new Vector3(0,h*1.22f,-length)));yield return(transform*(middle+new Vector3(0,h*1.22f,-length)),transform*(middle+new Vector3(w*.15f,h,-length)));
     }
     static bool ObjectGizmoRayBox(Vector3 origin,Vector3 direction,Aabb bounds,out float distance)
     {

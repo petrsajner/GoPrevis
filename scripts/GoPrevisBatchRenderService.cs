@@ -27,7 +27,7 @@ public partial class GoPrevisApp
         public required string OutputDirectory { get; init; }
         public required int Width { get; init; }
         public required int Height { get; init; }
-        public required int Fps { get; init; }
+        public required double Fps { get; init; }
         public required string AspectFit { get; init; }
         public required List<string> Passes { get; init; }
         public required bool Depth16Bit { get; init; }
@@ -68,7 +68,7 @@ public partial class GoPrevisApp
         public int CompletedFrames { get; set; }
         public int Width { get; init; }
         public int Height { get; init; }
-        public int Fps { get; init; }
+        public double Fps { get; init; }
         public string AspectFit { get; init; } = "keep_width";
         public float DepthNearMetres { get; set; }
         public float DepthFarMetres { get; set; }
@@ -190,7 +190,7 @@ public partial class GoPrevisApp
         return (passes, depth16);
     }
 
-    List<(int FrameIndex, double TimeSeconds)> ResolveBatchJobSamples(JsonObject job, int fps)
+    List<(int FrameIndex, double TimeSeconds)> ResolveBatchJobSamples(JsonObject job, double fps)
     {
         bool hasFrames = job["frames"] != null;
         bool hasTimes = job["times"] != null;
@@ -210,7 +210,7 @@ public partial class GoPrevisApp
                 int frame = n?.GetValue<int>() ?? throw new ArgumentException("Frame index must be an integer.");
                 if (frame < 0) throw new ArgumentException("Frame indices must be non-negative.");
                 if (!usedFrames.Add(frame)) throw new ArgumentException($"Duplicate frame index {frame} in job.");
-                double t = frame / (double)fps;
+                double t = frame / fps;
                 if (t > _duration + 1e-7)
                     throw new ArgumentException($"Frame {frame} ({t:0.###} s at {fps} fps) exceeds shot duration ({_duration:0.###} s).");
                 samples.Add((frame, Math.Min(t, _duration)));
@@ -235,10 +235,10 @@ public partial class GoPrevisApp
             if (!double.IsFinite(start) || !double.IsFinite(end) || start < 0 || end <= start || end > _duration + 1e-7)
                 throw new ArgumentException($"Invalid job range [{start}, {end}] for duration {_duration:0.###} s.");
             int count = checked((int)Math.Ceiling((end - start) * fps - 1e-8));
-            if (count < 1 || count > 72000)
-                throw new ArgumentException("Job frame count must be between 1 and 72000.");
+            if (count < 1)
+                throw new ArgumentException("The job range contains no frame.");
             for (int i = 0; i < count; i++)
-                samples.Add((i, start + i / (double)fps));
+                samples.Add((i, start + i / fps));
         }
         else
         {
@@ -246,8 +246,6 @@ public partial class GoPrevisApp
             samples.Add((0, 0));
         }
 
-        if (samples.Count > 72000)
-            throw new ArgumentException("Job exceeds maximum of 72000 frames.");
         return samples;
     }
 
@@ -262,7 +260,7 @@ public partial class GoPrevisApp
 
         int defaultWidth = args["width"]?.GetValue<int>() ?? ProjectResolution.X;
         int defaultHeight = args["height"]?.GetValue<int>() ?? ProjectResolution.Y;
-        int defaultFps = args["fps"]?.GetValue<int>() ?? _fps;
+        double defaultFps = McpRate(args, "fps") ?? _fps;
         string defaultAspectFit = CameraProjectionMath.NormalizeAspectFit(args["aspectFit"]?.GetValue<string>());
         bool defaultDepth16 = args["depth16Bit"]?.GetValue<bool>() ?? false;
         var (defaultPasses, resolvedDefaultDepth16) = ParseBatchPasses(args["passes"], defaultDepth16);
@@ -342,7 +340,7 @@ public partial class GoPrevisApp
                                 CompletedFrames = pj["completedFrames"]?.GetValue<int>() ?? files.Count,
                                 Width = pj["width"]?.GetValue<int>() ?? 0,
                                 Height = pj["height"]?.GetValue<int>() ?? 0,
-                                Fps = pj["fps"]?.GetValue<int>() ?? defaultFps,
+                                Fps = McpRate(pj, "fps") ?? defaultFps,
                                 AspectFit = pj["aspectFit"]?.GetValue<string>() ?? defaultAspectFit,
                                 DepthNearMetres = (float)(pj["depthNearMetres"]?.GetValue<double>() ?? defaultDepthNear),
                                 DepthFarMetres = (float)(pj["depthFarMetres"]?.GetValue<double>() ?? defaultDepthFar),
@@ -387,11 +385,9 @@ public partial class GoPrevisApp
 
             int width = job["width"]?.GetValue<int>() ?? defaultWidth;
             int height = job["height"]?.GetValue<int>() ?? defaultHeight;
-            int fps = job["fps"]?.GetValue<int>() ?? defaultFps;
-            if (width < 64 || height < 64 || width > 8192 || height > 8192)
-                throw new ArgumentException($"Batch job '{id}' dimensions ({width}x{height}) must be within 64–8192.");
-            if (fps < 1 || fps > 120)
-                throw new ArgumentException($"Batch job '{id}' fps ({fps}) must be within 1–120.");
+            double fps = McpRate(job, "fps") ?? defaultFps;
+            if (width < 2 || height < 2)
+                throw new ArgumentException($"Batch job '{id}' dimensions ({width}x{height}) must be positive.");
 
             string aspectFit = job["aspectFit"] != null
                 ? CameraProjectionMath.NormalizeAspectFit(job["aspectFit"]?.GetValue<string>())

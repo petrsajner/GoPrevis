@@ -60,14 +60,14 @@ public partial class GoPrevisApp
     bool PoseViewportProject(Vector3 world,out Vector2 point)
     {
         point=Vector2.Zero;if(_editorCamera.IsPositionBehind(world))return false;
-        point=PoseViewportToInput(_editorCamera.UnprojectPosition(world));return point.IsFinite();
+        point=PoseViewportToInput(_editorCamera.ScreenPoint(world));return point.IsFinite();
     }
     float PoseViewportLength(Vector3 world)
     {
         // Choose a real world length that projects to about 62 UI pixels at the joint's depth.
         float depth=Math.Max(.05f,-(_editorCamera.GlobalTransform.AffineInverse()*world).Z);
-        Vector2 screen=_editorCamera.UnprojectPosition(world);
-        float length=_editorCamera.ProjectPosition(screen+new Vector2(62*_sceneViewport.Size.X/Math.Max(1,_sceneContainer.Size.X),0),depth).DistanceTo(world);
+        Vector2 screen=_editorCamera.ScreenPoint(world);
+        float length=_editorCamera.PickPosition(screen+new Vector2(62*_sceneViewport.Size.X/Math.Max(1,_sceneContainer.Size.X),0),depth).DistanceTo(world);
         return Math.Clamp(float.IsFinite(length)?length:.35f,.025f,10);
     }
     Basis PoseViewportBoneBasis(RiggedActor actor,string bone)
@@ -196,7 +196,7 @@ public partial class GoPrevisApp
     string? PoseViewportHitBody(RiggedActor actor,Vector2 point)
     {
         Vector2 screen=PoseInputToViewport(point);
-        Vector3 origin=_editorCamera.ProjectRayOrigin(screen),direction=_editorCamera.ProjectRayNormal(screen);
+        Vector3 origin=_editorCamera.PickRayOrigin(screen),direction=_editorCamera.PickRayNormal(screen);
         string? hit=null;float closest=_editorCamera.Far;
         foreach(var part in PoseViewportBodyMeshes(actor))
         {
@@ -346,13 +346,13 @@ public partial class GoPrevisApp
     }
     bool PoseViewportPlanePoint(Vector2 input,Vector3 origin,Vector3 normal,out Vector3 point)
     {
-        Vector2 screen=PoseInputToViewport(input);Vector3 rayOrigin=_editorCamera.ProjectRayOrigin(screen),direction=_editorCamera.ProjectRayNormal(screen);float denominator=normal.Dot(direction);point=origin;
+        Vector2 screen=PoseInputToViewport(input);Vector3 rayOrigin=_editorCamera.PickRayOrigin(screen),direction=_editorCamera.PickRayNormal(screen);float denominator=normal.Dot(direction);point=origin;
         if(Math.Abs(denominator)<.00001f)return false;float distance=normal.Dot(origin-rayOrigin)/denominator;if(!float.IsFinite(distance)||distance<0)return false;
         point=rayOrigin+direction*distance;return point.IsFinite();
     }
     bool PoseViewportRayAxis(Vector2 input,Vector3 origin,Vector3 axis,out float parameter)
     {
-        Vector2 screen=PoseInputToViewport(input);Vector3 rayOrigin=_editorCamera.ProjectRayOrigin(screen),direction=_editorCamera.ProjectRayNormal(screen),delta=rayOrigin-origin;float dot=axis.Dot(direction),denominator=1-dot*dot;parameter=0;
+        Vector2 screen=PoseInputToViewport(input);Vector3 rayOrigin=_editorCamera.PickRayOrigin(screen),direction=_editorCamera.PickRayNormal(screen),delta=rayOrigin-origin;float dot=axis.Dot(direction),denominator=1-dot*dot;parameter=0;
         if(denominator<.0001f)return false;parameter=(axis.Dot(delta)-dot*direction.Dot(delta))/denominator;return float.IsFinite(parameter);
     }
     void ReleasePoseViewportDrag()

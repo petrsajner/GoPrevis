@@ -152,8 +152,8 @@ public partial class GoPrevisApp
         var samples = ResolveSamplingTimes(args, out double sampleFps, out string samplingRule);
         int width = args["width"]?.GetValue<int>() ?? ProjectResolution.X;
         int height = args["height"]?.GetValue<int>() ?? ProjectResolution.Y;
-        if (width < 16 || height < 16 || width > 16384 || height > 16384)
-            throw new ArgumentException("width and height must be within 16–16384.");
+        if (width < 1 || height < 1)
+            throw new ArgumentException("width and height must be positive.");
         string aspectFit = CameraProjectionMath.NormalizeAspectFit(args["aspectFit"]?.GetValue<string>());
 
         bool includeBounds = args["includeBounds"]?.GetValue<bool>() ?? true;
@@ -314,7 +314,7 @@ public partial class GoPrevisApp
                 foreach (var cam in selectedCameras)
                 {
                     var setup = CameraProjectionMath.ResolveCameraSetup(
-                        cam.Rig.ShotCamera, cam.Rig.FocalLengthMm, width, height, ProjectAspect, aspectFit);
+                        cam.Rig.ShotCamera, cam.Rig.FocalLengthMm, width, height, ProjectAspect, aspectFit, cam.Rig.SensorWidthMm, cam.Rig.Shift);
                     camerasOut.Add(CameraProjectionMath.DescribeCameraSample(cam.Id, cam.Name, t, setup));
                 }
 

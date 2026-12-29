@@ -122,7 +122,7 @@ public partial class GoPrevisApp
     Control BuildAnimationKeyControls()
     {
         _animationSelectedKeyInfo=Text("Select a key",10,true);_animationSelectedKeyInfo.CustomMinimumSize=new Vector2(118,0);_animationSelectedKeyInfo.ClipText=true;
-        _animationSelectedTime=Spin(0,MaxSceneDuration,1.0/Math.Max(1,_fps),0);_animationSelectedTime.CustomMinimumSize=new Vector2(78,0);
+        _animationSelectedTime=Spin(0,600,1.0/_fps,0,true);_animationSelectedTime.CustomMinimumSize=new Vector2(78,0);
         _animationSelectedValue=Spin(-1e9,1e9,.001,0);_animationSelectedValue.CustomMinimumSize=new Vector2(86,0);
         _animationSelectedSpeed=Spin(-1e9,1e9,.001,0);_animationSelectedSpeed.CustomMinimumSize=new Vector2(82,0);
         _animationSelectedTime.TooltipText="Time of the first selected key. Changing it retimes the selection while preserving spacing.";

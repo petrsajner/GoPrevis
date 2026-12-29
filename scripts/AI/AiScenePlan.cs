@@ -7,7 +7,7 @@ public sealed class AiScenePlan
 {
     public string Summary {get;set;}="";
     public double Duration {get;set;}
-    public int Fps {get;set;}
+    public double Fps {get;set;}
     public int Width {get;set;}
     public int Height {get;set;}
     public SceneSettingsData? SceneSettings {get;set;}

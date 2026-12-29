@@ -45,7 +45,7 @@ public static class CameraMoveCatalog
     {
         ArgumentNullException.ThrowIfNull(rig);
         var preset=Find(id)??throw new InvalidDataException("Unknown camera movement preset: "+id);
-        double duration=double.IsFinite(durationSeconds)?Math.Clamp(durationSeconds,.1,600):8;
+        double duration=double.IsFinite(durationSeconds)?Math.Max(durationSeconds,.1):8;
         Vector3 start=rig.GlobalPosition;Quaternion rotation=rig.GlobalBasis.Orthonormalized().GetRotationQuaternion().Normalized();float lens=rig.FocalLengthMm;
         if(!start.IsFinite())throw new InvalidDataException("The camera position must be finite before applying a preset.");
         var basis=new Basis(rotation);Vector3 forward=-basis.Z,right=basis.X;
@@ -88,7 +88,7 @@ public static class CameraMoveCatalog
             }
             // Every preset starts at exactly the composition the user was viewing.
             if(i==0){position=start;angle=rotation;focal=lens;}
-            focal=Math.Clamp(focal,8,300);
+            focal=Math.Max(focal,.1f);
             if(!position.IsFinite()||!Finite(angle)||!float.IsFinite(focal))throw new InvalidDataException("The camera movement produced an invalid key.");
             keys.Add(new ShotCameraKey(seconds,position,angle,focal));
         }

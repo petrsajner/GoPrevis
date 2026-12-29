@@ -26,6 +26,7 @@ internal static class EditorToolCatalog
     }
     static JsonObject Items(JsonNode item) => new() { ["type"]="array", ["items"]=item };
     static JsonObject Vector(int size) => new() { ["type"]="array", ["items"]=Number(), ["minItems"]=size, ["maxItems"]=size };
+    static JsonObject ShiftText(string side) { var value=Number(); value["description"]="Lens shift as a part of the picture width, the same number as in Blender. Positive shows more "+side+"; the camera position and direction stay."; return value; }
     static JsonObject XYZ() => Vector(3);
     static JsonObject Edit(string op, string required, params (string,JsonNode)[] fields) =>
         Fields("op id " + required, new (string,JsonNode)[]{("op",new JsonObject {["const"]=op}),("id",Text())}.Concat(fields).ToArray());
@@ -48,11 +49,12 @@ internal static class EditorToolCatalog
             Edit("set_part_visibility","part visible",("part",Text("Part path returned by inspect_object.")),("visible",Type("boolean"))),
             Edit("override_part_material","part",("part",Text("Part path returned by inspect_object.")),("surfaceIndex",Type("integer")),("image",Text("Project-relative path to an image inside the saved project folder, bundled into .assets on Save/Save As.")),("color",Items(Number())),("unshaded",Type("boolean")),("doubleSided",Type("boolean")),("alphaMode",Text("opaque, alpha, or scissor")),("roughness",Number()),("metallic",Number()),("uvScale",Vector(2)),("uvOffset",Vector(2)),("clear",Type("boolean"))),
             Edit("remove_item",""),
-            Edit("set_shot","",("duration",Number()),("fps",Type("integer")),("width",Type("integer")),("height",Type("integer"))),
+            Edit("set_shot","",("duration",Number()),("fps",Number()),("width",Type("integer")),("height",Type("integer"))),
             Edit("set_shots","shots",("shots",Items(Fields("cameraId start end",("id",Text("Keep the id of an existing shot. Omit it for a new one.")),("name",Text()),("cameraId",Text()),("start",Number()),("end",Number()),("notes",Text("Storyboard notes: action, dialogue.")))))),
             Edit("add_camera","",("name",Text()),("position",XYZ()),("rotation",XYZ()),("focalLength",Number())),
             Edit("set_path","points",("points",Points()),("orientToPath",Type("boolean")),("timing",Text())),
             Edit("add_motion","motionId start duration",("motionId",Text()),("start",Number()),("duration",Number()),("speed",Number()),("sourceIn",Number()),("blendIn",Number()),("loop",Type("boolean")),("inPlace",Type("boolean"))),
+            Edit("set_camera_optics","",("sensorWidth",Number()),("shiftX",ShiftText("right")),("shiftY",ShiftText("above")),("depthOfField",Type("boolean")),("aperture",Number()),("focusDistance",Number()),("focusTargetId",Text("Object the focus stays on. Empty: focusDistance is used."))),
             Edit("camera_follow","targetId",("targetId",Text()),("offset",XYZ()),("lookAtOffset",XYZ()),("smoothness",Number())),
             Edit("set_property","path value",("path",Text()),("value",Number())),
             Edit("key_property","path value time",("path",Text()),("value",Number()),("time",Number()),("easing",Text())),
@@ -115,7 +117,7 @@ internal static class EditorToolCatalog
             ("frames",Items(Type("integer"))),
             ("times",Items(Number())),
             ("start",Number()),("end",Number()),
-            ("fps",Type("integer")),("width",Type("integer")),("height",Type("integer")),
+            ("fps",Number()),("width",Type("integer")),("height",Type("integer")),
             ("passes",Items(Text())),("depth16Bit",Type("boolean")),("autoFitDepth",Type("boolean")),
             ("depthNear",Number()),("depthFar",Number()),("poseOcclusionTolerance",Number()),
             ("includeNativeRigs",Type("boolean")),("exportPng",Type("boolean")),("exportMp4",Type("boolean")),
@@ -123,7 +125,7 @@ internal static class EditorToolCatalog
             ("cameraSamples",Type("boolean")),("outputDirectory",Text()));
         Add("render_batch","Start an asynchronous batch render of multiple cameras, frames or intervals and control passes (color, depth, depth16, normal, segmentation, pose) from one live revision to disk. Validates revision, cameras, dimensions and file collisions before starting (overwrite defaults to false; skipCompleted resumes unfinished jobs). Single frames default to PNG without MP4. Returns jobId and writes batch-manifest.json with exact camera projection matrices and depth-to-metre formulas. Poll get_render_batch_status or cancel with cancel_render_batch.",Fields("expectedRevision outputDirectory jobs",
             ("expectedRevision",Text()),("outputDirectory",Text("Absolute local directory path.")),
-            ("width",Type("integer")),("height",Type("integer")),("fps",Type("integer")),
+            ("width",Type("integer")),("height",Type("integer")),("fps",Number()),
             ("passes",Items(Text())),("depth16Bit",Type("boolean")),("autoFitDepth",Type("boolean")),
             ("depthNear",Number()),("depthFar",Number()),("poseOcclusionTolerance",Number()),
             ("includeNativeRigs",Type("boolean")),("exportPng",Type("boolean")),("exportMp4",Type("boolean")),

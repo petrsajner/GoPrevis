@@ -7,7 +7,7 @@ public sealed class ProjectData
 {
     public const int CurrentVersion=14;
     public int Version { get; set; } = CurrentVersion;
-    public int Fps { get; set; } = 24;
+    public double Fps { get; set; } = 24;
     public double Duration { get; set; } = 8;
     public List<ObjectData> Objects { get; set; } = new();
     public List<CameraData> CameraKeys { get; set; } = new();
@@ -115,6 +115,7 @@ public sealed class CameraTrackData
     public PropertyAnimationData PropertyAnimation { get; set; } = new();
     public CameraMovementData Movement {get;set;}=new();
     public CameraTrackingData Tracking { get; set; } = new();
+    public CameraOpticsData Optics { get; set; } = new();
     public CameraReferenceData Reference { get; set; } = new();
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Name { get; set; } = "Camera A";

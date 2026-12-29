@@ -34,7 +34,7 @@ internal sealed class GoPrevisMcpHttpServer : IDisposable
 
     private const int MaxHeaderBytes = 64 * 1024;
     private const int MaxHeaderCount = 128;
-    private const int MaxRequestBytes = 4 * 1024 * 1024;
+    private const int MaxRequestBytes = 0x7FFFFFC7; // the largest array .NET can hold
     private const int MaxSessions = 256;
     private const int MaxInFlightCalls = 8;
     private static readonly TimeSpan IdleKeepAliveTimeout = TimeSpan.FromSeconds(60);

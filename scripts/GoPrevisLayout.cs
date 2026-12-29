@@ -181,7 +181,7 @@ public partial class GoPrevisApp
         _cameraInfo=Text("Active camera",11,true);_cameraInfo.ClipText=true;right.AddChild(_cameraInfo);
         _cameraQuickControls=new VBoxContainer();_cameraQuickControls.AddThemeConstantOverride("separation",4);right.AddChild(_cameraQuickControls);
         _pilotButton=Button("Camera view",TogglePilot,true);_pilotButton.AddThemeFontSizeOverride("font_size",11);_pilotButton.TooltipText="Enter or exit the active shot camera (Numpad 0).";
-        _lens=Spin(8,300,.1,35);_lens.CustomMinimumSize=new Vector2(58,0);_lens.ValueChanged+=ChangeCameraLens;
+        _lens=Spin(1,300,.1,35,true);_lens.CustomMinimumSize=new Vector2(58,0);_lens.ValueChanged+=ChangeCameraLens;
         var keyCam=Button("◆",CaptureCameraKey);keyCam.TooltipText="Key active camera transform and focal length";keyCam.AddThemeFontSizeOverride("font_size",11);
         var quickRow=Row(_pilotButton,Text("Lens",11,true),_lens,Text("mm",10,true),keyCam);quickRow.AddThemeConstantOverride("separation",4);
         _cameraQuickControls.AddChild(quickRow);
@@ -213,8 +213,8 @@ public partial class GoPrevisApp
         _timeDisplayButton=TransportBtn("00:00:00","Click to switch between Timecode (MM:SS:FF) and Frame counter",ToggleTimeDisplayFormat);
         _timeDisplayButton.CustomMinimumSize=new Vector2(62,0);
         _scrub=new HSlider{MinValue=0,MaxValue=_duration,Step=1.0/_fps,SizeFlagsHorizontal=SizeFlags.ExpandFill};_scrub.ValueChanged+=v=>{if(!_refreshing)SetTime(v);};
-        _durationField=Spin(1,MaxSceneDuration,.1,_duration);_durationField.CustomMinimumSize=new Vector2(52,0);_durationField.SizeFlagsHorizontal=SizeFlags.ShrinkEnd;_durationField.TooltipText="Scene duration in seconds";_durationField.ValueChanged+=v=>{if(_refreshing||IsBusy)return;PushUndo();_duration=v;_scrub.MaxValue=v;_animationTimeRange.SetDocument(_duration,_fps);SetTime(Math.Min(_time,v));};
-        _fpsChoice=new OptionButton();foreach(int f in ProjectFrameRates)_fpsChoice.AddItem(f.ToString(),f);_fpsChoice.Select(Array.IndexOf(ProjectFrameRates,_fps));_fpsChoice.TooltipText="Scene frame rate · more options in Project setup";_fpsChoice.ItemSelected+=i=>{if(!_refreshing)ChangeProjectFps(_fpsChoice.GetItemId((int)i));};
+        _durationField=Spin(.1,600,.1,_duration,true);_durationField.CustomMinimumSize=new Vector2(52,0);_durationField.SizeFlagsHorizontal=SizeFlags.ShrinkEnd;_durationField.TooltipText="Scene duration in seconds";_durationField.ValueChanged+=v=>{if(_refreshing||IsBusy)return;PushUndo();_duration=v;_scrub.MaxValue=v;_animationTimeRange.SetDocument(_duration,_fps);SetTime(Math.Min(_time,v));};
+        _fpsChoice=new OptionButton();FillFrameRates(_fpsChoice,"");SelectFps(_fpsChoice,_fps);_fpsChoice.TooltipText="Scene frame rate · more options in Project setup";_fpsChoice.ItemSelected+=i=>{if(!_refreshing)ChangeProjectFps(SelectedFps(_fpsChoice));};
         var transport=Row(toStart,prevFrame,_play,nextFrame,prevKey,nextKey,_autoKeyButton,_timeDisplayButton,_timeLabel,_scrub,Text("Len",10,true),_durationField,Text("fps",10,true),_fpsChoice,_shotsToggle=TransportBtn("Shots","Show or hide the shot strip: arrange the shots of the film, play the cut and export it",ToggleShotStrip,true));transport.AddThemeConstantOverride("separation",3);timelinePane.AddChild(CompactPanel(transport,5,2));
         timelinePane.AddChild(BuildShotStrip());
         _timeline=new TimelineView{App=this,CustomMinimumSize=new Vector2(0,150),SizeFlagsHorizontal=SizeFlags.ExpandFill};

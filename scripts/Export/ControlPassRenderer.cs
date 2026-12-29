@@ -243,7 +243,7 @@ public sealed class ControlPassRenderer : IDisposable
             for(int index=0;index<18;index++)
             {
                 var position=world[index];var view=inverse*position;float z=-view.Z;bool inDepth=z>=_camera.Near&&z<=_camera.Far;
-                var projected=inDepth?_camera.UnprojectPosition(position):Vector2.Zero;bool inside=inDepth&&projected.X>=0&&projected.Y>=0&&projected.X<width&&projected.Y<height;
+                var projected=inDepth?_camera.ScreenPoint(position):Vector2.Zero;bool inside=inDepth&&projected.X>=0&&projected.Y>=0&&projected.X<width&&projected.Y<height;
                 bool visible=inside&&DepthVisible(projected,z,depth,width,height,tolerance);bool derived=index is 0 or 14 or 15 or 16 or 17;float confidence=visible?(derived?.5f:1):0;
                 points[index]=new ProjectedJoint(position,view,projected,inDepth,inside,visible,derived,confidence);
                 person.PoseKeypoints2D[index*3]=visible?projected.X:0;person.PoseKeypoints2D[index*3+1]=visible?projected.Y:0;person.PoseKeypoints2D[index*3+2]=confidence;
@@ -278,7 +278,7 @@ public sealed class ControlPassRenderer : IDisposable
                 float tolerance=Math.Max(Math.Max(0,occlusionTolerance),WorldMeshHeight(sample.ModelRoot)*.12f)+quantization;
                 for(int index=0;index<count;index++)
                 {
-                    var world=skeleton.GlobalTransform*skeleton.GetBoneGlobalPose(index).Origin;var view=inverse*world;float z=-view.Z;bool inDepth=z>=_camera.Near&&z<=_camera.Far;var pixel=inDepth?_camera.UnprojectPosition(world):Vector2.Zero;
+                    var world=skeleton.GlobalTransform*skeleton.GetBoneGlobalPose(index).Origin;var view=inverse*world;float z=-view.Z;bool inDepth=z>=_camera.Near&&z<=_camera.Far;var pixel=inDepth?_camera.ScreenPoint(world):Vector2.Zero;
                     bool inside=inDepth&&pixel.X>=0&&pixel.Y>=0&&pixel.X<width&&pixel.Y<height;bool visible=inside&&DepthVisible(pixel,z,depth,width,height,tolerance);
                     points[index]=new ProjectedJoint(world,view,pixel,inDepth,inside,visible,false,visible?1:0);
                     rig.Joints.Add(new PosePassJoint{Name=names[index],World=new[]{world.X,world.Y,world.Z},Pixel=new[]{pixel.X,pixel.Y},Normalized=new[]{pixel.X/width,pixel.Y/height},CameraDepthMetres=z,InsideFrame=inside,Visible=visible,Derived=false,Confidence=visible?1:0});
@@ -320,7 +320,7 @@ public sealed class ControlPassRenderer : IDisposable
     {
         float za=-a.View.Z,zb=-b.View.Z,t0=0,t1=1;
         if(!ClipInterval(za,zb,_camera.Near,_camera.Far,ref t0,ref t1))return false;
-        var worldA=a.World.Lerp(b.World,t0);var worldB=a.World.Lerp(b.World,t1);a=a with{World=worldA,View=inverse*worldA,Pixel=_camera.UnprojectPosition(worldA)};b=b with{World=worldB,View=inverse*worldB,Pixel=_camera.UnprojectPosition(worldB)};return true;
+        var worldA=a.World.Lerp(b.World,t0);var worldB=a.World.Lerp(b.World,t1);a=a with{World=worldA,View=inverse*worldA,Pixel=_camera.ScreenPoint(worldA)};b=b with{World=worldB,View=inverse*worldB,Pixel=_camera.ScreenPoint(worldB)};return true;
     }
     static bool ClipInterval(float from,float to,float minimum,float maximum,ref float t0,ref float t1)
     {

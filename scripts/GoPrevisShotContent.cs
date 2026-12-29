@@ -64,7 +64,7 @@ public partial class GoPrevisApp
         for(int i=0;i<8;i++)
         {
             var point=box.GetEndpoint(i);if(camera.IsPositionBehind(point))continue;front=true;
-            var screen=camera.UnprojectPosition(point);minX=Math.Min(minX,screen.X);minY=Math.Min(minY,screen.Y);maxX=Math.Max(maxX,screen.X);maxY=Math.Max(maxY,screen.Y);
+            var screen=camera.ScreenPoint(point);minX=Math.Min(minX,screen.X);minY=Math.Min(minY,screen.Y);maxX=Math.Max(maxX,screen.X);maxY=Math.Max(maxY,screen.Y);
         }
         return front&&maxX>=0&&minX<=size.X&&maxY>=0&&minY<=size.Y;
     }
@@ -129,7 +129,7 @@ public partial class GoPrevisApp
             }).ToArray(),
             cameras=document.Cameras.Select(c=>new
             {
-                id=c.Id,name=c.Name,exported=c.Id==cameraId,focalLengthMm=c.FocalLength,propertyAnimation=c.PropertyAnimation,
+                id=c.Id,name=c.Name,exported=c.Id==cameraId,focalLengthMm=c.FocalLength,optics=c.Optics,propertyAnimation=c.PropertyAnimation,
                 lensKeys=c.LensKeys.Select(k=>new{time=R(k.Time),mm=k.Value}).ToArray(),
                 movement=c.Movement.Mode=="None"?null:new{mode=c.Movement.Mode,start=R(c.Movement.Start),end=R(c.Movement.Start+c.Movement.Duration),targetId=c.Movement.TargetId,target=NameOf(c.Movement.TargetId),orbitDegrees=c.Movement.OrbitDegrees,radius=c.Movement.Radius,startHeight=c.Movement.StartHeight,endHeight=c.Movement.EndHeight,easing=c.Movement.Easing,aimPath=c.Movement.AimPathEnabled},
                 follow=c.Tracking.FollowEnabled?NameOf(c.Tracking.FollowTargetId):null,

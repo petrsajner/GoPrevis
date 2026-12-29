@@ -110,7 +110,7 @@ public partial class GoPrevisApp
             bool centerInFront = !_editorCamera.IsPositionBehind(worldCenter);
             if (centerInFront)
             {
-                var center2D = _editorCamera.UnprojectPosition(worldCenter);
+                var center2D = _editorCamera.ScreenPoint(worldCenter);
                 if (center2D.IsFinite() && vpRect.HasPoint(center2D))
                 {
                     matches.Add(entry);
@@ -127,7 +127,7 @@ public partial class GoPrevisApp
                     (i & 2) != 0 ? bounds.Size.Y : 0,
                     (i & 4) != 0 ? bounds.Size.Z : 0));
                 if (_editorCamera.IsPositionBehind(corners[i])) continue;
-                var p = _editorCamera.UnprojectPosition(corners[i]);
+                var p = _editorCamera.ScreenPoint(corners[i]);
                 if (!p.IsFinite()) continue;
                 if (vpRect.HasPoint(p)) cornersInside++;
                 if (!anyInFront) { min2D = max2D = p; anyInFront = true; }
@@ -225,7 +225,7 @@ public partial class GoPrevisApp
                 var vpRect = new Rect2(vpMin.Min(vpMax), (vpMax - vpMin).Abs());
                 var cam = _cameras.FirstOrDefault(c => c.Rig.IsVisibleInTree() && !c.Locked
                     && !_editorCamera.IsPositionBehind(c.Rig.GlobalPosition)
-                    && vpRect.HasPoint(_editorCamera.UnprojectPosition(c.Rig.GlobalPosition)));
+                    && vpRect.HasPoint(_editorCamera.ScreenPoint(c.Rig.GlobalPosition)));
                 if (cam != null) SelectCamera(cam);
                 else Select(null);
             }

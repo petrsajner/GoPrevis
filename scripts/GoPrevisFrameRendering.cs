@@ -52,6 +52,7 @@ public partial class GoPrevisApp
         SubViewport? _surface, _data;
         Camera3D? _surfaceCamera, _dataCamera;
         ControlPassRenderer? _surfacePasses, _dataPasses;
+        LensFocusEffect? _focus;
         bool _disposed;
 
         public Camera3D Camera => (_surfaceCamera ?? _dataCamera)!;
@@ -84,10 +85,17 @@ public partial class GoPrevisApp
             return (view, camera, new ControlPassRenderer(_app._world, camera, _plan.DepthNear, _plan.DepthFar) { SceneIsFixed = true });
         }
 
+        void OpenSurface()
+        {
+            (_surface, _surfaceCamera, _surfacePasses) = OpenView(true);
+            _surfaceCamera.CullMask |= LensFocusEffect.CaptureLayer; _focus = new(_surface.FindWorld3D(), LensFocusEffect.CaptureLayer, 420);
+        }
+
         static byte[] Pixels(SubViewport view)
         {
             using var image = view.GetTexture().GetImage();
             if (image == null || image.IsEmpty()) throw new IOException("The renderer returned an empty frame.");
+            if (image.GetSize() != view.Size) throw new IOException($"The graphics card rendered {image.GetWidth()} × {image.GetHeight()} instead of {view.Size.X} × {view.Size.Y} pixels. Choose a smaller resolution.");
             image.Convert(Image.Format.Rgb8);
             return image.GetData();
         }
@@ -98,9 +106,9 @@ public partial class GoPrevisApp
         {
             cancellation.ThrowIfCancellationRequested();
             var app = _app; app.SetTime(time);
-            Setup = CameraProjectionMath.ResolveCameraSetup(shot.Rig.ShotCamera, shot.Rig.FocalLengthMm, _plan.Width, _plan.Height, app.ProjectAspect, _plan.AspectFit);
+            Setup = CameraProjectionMath.ResolveCameraSetup(shot.Rig.ShotCamera, shot.Rig.FocalLengthMm, _plan.Width, _plan.Height, app.ProjectAspect, _plan.AspectFit, shot.Rig.SensorWidthMm, shot.Rig.Shift);
             bool surface = Has("color") || Has("normal"), data = Has("segmentation") || Has("depth") || Has("pose");
-            if (surface && _surface == null) (_surface, _surfaceCamera, _surfacePasses) = OpenView(true);
+            if (surface && _surface == null) OpenSurface();
             if (data && _data == null) (_data, _dataCamera, _dataPasses) = OpenView(false);
             if (_surfaceCamera != null) CameraProjectionMath.ApplyToCaptureCamera(_surfaceCamera, Setup);
             if (_dataCamera != null) CameraProjectionMath.ApplyToCaptureCamera(_dataCamera, Setup);
@@ -139,7 +147,7 @@ public partial class GoPrevisApp
                 }
             }
 
-            if (Has("color")) await Save("color", await Draw(_surface!, null, null));
+            if (Has("color")) await Save("color", await Draw(_surface!, () => _focus!.Update(shot.Rig), () => _focus!.Update(shot.Rig, false)));
             if (Has("normal")) await Save("normal", await Draw(_surface!, _surfacePasses!.BeginNormalPass, _surfacePasses!.EndNormalPass));
             if (Has("segmentation")) await Save("segmentation", await Draw(_data!, () => _dataPasses!.BeginSegmentationPass(_plan.MaskObjects), _dataPasses!.EndSegmentationPass));
             if (Has("depth") || Has("pose"))
@@ -175,10 +183,11 @@ public partial class GoPrevisApp
         {
             cancellation.ThrowIfCancellationRequested();
             _app.SetTime(time);
-            Setup = CameraProjectionMath.ResolveCameraSetup(shot.Rig.ShotCamera, shot.Rig.FocalLengthMm, _plan.Width, _plan.Height, _app.ProjectAspect, _plan.AspectFit);
-            if (_surface == null) (_surface, _surfaceCamera, _surfacePasses) = OpenView(true);
+            Setup = CameraProjectionMath.ResolveCameraSetup(shot.Rig.ShotCamera, shot.Rig.FocalLengthMm, _plan.Width, _plan.Height, _app.ProjectAspect, _plan.AspectFit, shot.Rig.SensorWidthMm, shot.Rig.Shift);
+            if (_surface == null) OpenSurface();
             CameraProjectionMath.ApplyToCaptureCamera(_surfaceCamera!, Setup);
-            _surface.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+            _focus!.Update(shot.Rig);
+            _surface!.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
             await _app.ToSignal(_app.GetTree(), SceneTree.SignalName.ProcessFrame); await _app.DrawnFrame();
             return CameraProjectionMath.ApplyLetterboxIfNeeded(Pixels(_surface), Setup);
         }
@@ -199,7 +208,7 @@ public partial class GoPrevisApp
         public async ValueTask DisposeAsync()
         {
             if (_disposed) return; _disposed = true;
-            _surfacePasses?.Dispose(); _dataPasses?.Dispose(); _surface?.QueueFree(); _data?.QueueFree();
+            _focus?.Dispose(); _surfacePasses?.Dispose(); _dataPasses?.Dispose(); _surface?.QueueFree(); _data?.QueueFree();
             _app._renderingFrames = false;
             if (IsInstanceValid(_app._sceneViewport)) { _app._sceneViewport.RenderTargetUpdateMode = _sceneMode; _app._previewViewport.RenderTargetUpdateMode = _previewMode; }
             DisplayServer.WindowSetVsyncMode(_vsync);

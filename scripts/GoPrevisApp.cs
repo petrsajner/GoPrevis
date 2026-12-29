@@ -92,7 +92,7 @@ public partial class GoPrevisApp : Control
         }
     }
     double _time, _duration = 8;
-    int _fps = 24;
+    double _fps = 24;
     int _loadingVersion=ProjectData.CurrentVersion;
     Vector3 _orbitTarget = new(0, .9f, 0);
     float _yaw = .65f, _pitch = .42f, _distance = 12;
@@ -121,7 +121,7 @@ public partial class GoPrevisApp : Control
     bool TryRunTestArguments() => false;
 #endif
 
-    public override void _ExitTree(){CloseMcpWithEditor();if(!_projectDirty)ClearRecoverySnapshot();ReleaseRecovery();_aiShuttingDown=true;_aiCancellation?.Cancel();_aiService?.Dispose();DisposeCameraReference();AssetRuntimeCache.ClearAll();}
+    public override void _ExitTree(){_previewFocus?.Dispose();_pilotFocus?.Dispose();CloseMcpWithEditor();if(!_projectDirty)ClearRecoverySnapshot();ReleaseRecovery();_aiShuttingDown=true;_aiCancellation?.Cancel();_aiService?.Dispose();DisposeCameraReference();AssetRuntimeCache.ClearAll();}
 
     void BuildTheme()
     {
@@ -174,9 +174,10 @@ public partial class GoPrevisApp : Control
 
     void BuildUi() => BuildResponsiveUi();
 
-    SpinBox Spin(double min, double max, double step, double value)
+    /// <param name="open">The end of the range only guides dragging; higher values can be entered.</param>
+    SpinBox Spin(double min, double max, double step, double value, bool open = false)
         {
-        var field=new PrecisionSpinBox{MinValue=min,MaxValue=max,Step=step,Value=value,DragUnitsPerPixel=step<=.01?step:Math.Min(step*.5,.05),CustomMinimumSize=new Vector2(70,0),SizeFlagsHorizontal=SizeFlags.ExpandFill};
+        var field=new PrecisionSpinBox{MinValue=min,MaxValue=max,AllowGreater=open,Step=step,Value=value,DragUnitsPerPixel=step<=.01?step:Math.Min(step*.5,.05),CustomMinimumSize=new Vector2(70,0),SizeFlagsHorizontal=SizeFlags.ExpandFill};
         field.GestureStarted+=BeginNumericGesture;field.GestureEnded+=EndNumericGesture;return field;
     }
 
@@ -185,6 +186,7 @@ public partial class GoPrevisApp : Control
         _inspectorBack=Button("‹ Properties",()=>{StopPoseEditing();ShowInspectorSection("Object");});_inspectorContext=Text("PROPERTIES",11,true);_inspectorTabs=Row(_inspectorBack,Space(),_inspectorContext);_inspector.AddChild(_inspectorTabs);
         _name = new LineEdit { PlaceholderText = "Select an object" }; _name.TextSubmitted += value => { if(string.IsNullOrWhiteSpace(value))return;PushUndo();if(_selectedCamera!=null){_selectedCamera.Name=value.Trim();foreach(var label in _selectedCamera.Rig.GetChildren().OfType<Label3D>())label.Text=_selectedCamera.Name;RefreshCameraChoices();}else if(_selected!=null)_selected.Data.Name=value.Trim();RefreshObjects();RefreshAllObjectLabels(); }; _inspector.AddChild(_name);
         BuildCameraBackgroundInspector();
+        BuildCameraOpticsInspector();
         BuildCameraTrackingInspector();
         BuildCameraMovementInspector();
         var tinyBtn=CompactStyle(new Color("222228"),3,2);
@@ -415,7 +417,7 @@ public partial class GoPrevisApp : Control
     void CaptureCameraKey() { var camera=_cameras.First(c=>c.Rig==_shot);_selected=null;_selectedCamera=camera;CaptureSelectedTransformKey("All");SelectCamera(camera); }
     void UseCurrentView() { PushUndo();var camera=_cameras.First(c=>c.Rig==_shot);StoreCameraView(camera,_editorCamera.GlobalPosition,_editorCamera.GlobalRotationDegrees,true);SelectCamera(camera); }
 
-    void TogglePilot() { _pilot = !_pilot; _editorCamera.CullMask=_pilot?1u:3u; _pilotButton.ButtonPressed = _pilot; _pilotButton.Text = _pilot ? "Exit cam" : "Camera view"; if (_pilot) { _editorCamera.Projection=Camera3D.ProjectionType.Perspective; _editorCamera.GlobalTransform = _shot.GlobalTransform; } else { _editorCamera.Projection=Camera3D.ProjectionType.Perspective; _editorCamera.KeepAspect=Camera3D.KeepAspectEnum.Height; _editorCamera.Fov=50; ResetEditorView(); } UpdatePreview(); RefreshViewportViewMenu(); Status(_pilot ? "Camera view: RMB look + WASD/QE move. Add key at the desired frame." : "Working perspective view."); }
+    void TogglePilot() { _pilot = !_pilot; _editorCamera.CullMask=_pilot?1u|LensFocusEffect.PilotLayer:3u; _pilotButton.ButtonPressed = _pilot; _pilotButton.Text = _pilot ? "Exit cam" : "Camera view"; if (_pilot) { _editorCamera.Projection=Camera3D.ProjectionType.Perspective; _editorCamera.GlobalTransform = _shot.GlobalTransform; } else { _editorCamera.Projection=Camera3D.ProjectionType.Perspective; _editorCamera.KeepAspect=Camera3D.KeepAspectEnum.Height; _editorCamera.Fov=50; ResetEditorView(); } UpdatePreview(); RefreshViewportViewMenu(); Status(_pilot ? "Camera view: RMB look + WASD/QE move. Add key at the desired frame." : "Working perspective view."); }
     void ApplyShot(string shot)=>ApplyCameraFraming(shot);
     void ResetEditorView() { _editorViewPreset="Perspective"; if(_editorCamera!=null)_editorCamera.Projection=Camera3D.ProjectionType.Perspective; _orbitTarget = new Vector3(0, .9f, 0); _yaw = .65f; _pitch = .42f; _distance = 12; UpdateOrbit(); }
     void UpdateOrbit() { if (_editorCamera == null) return; if(_editorCamera.Projection==Camera3D.ProjectionType.Orthogonal)_editorCamera.Size=Math.Clamp(_distance*.95f,1.5f,140f); _editorCamera.Position = _orbitTarget + new Vector3(Mathf.Sin(_yaw) * Mathf.Cos(_pitch), Mathf.Sin(_pitch), Mathf.Cos(_yaw) * Mathf.Cos(_pitch)) * _distance; _editorCamera.LookAt(_orbitTarget); }
@@ -458,7 +460,7 @@ public partial class GoPrevisApp : Control
     void UpdatePreviewCore()
     {
         if(_previewCamera==null||_shot==null)return;
-        _previewCamera.GlobalTransform=_shot.ShotCamera.GlobalTransform;_previewCamera.Fov=_shot.ShotCamera.Fov;
+        _previewCamera.GlobalTransform=_shot.ShotCamera.GlobalTransform;_shot.CopyLensTo(_previewCamera);
         foreach(var camera in _cameras)
         {
             camera.Rig.Visible=camera.Rig.GlobalPosition.DistanceTo(_editorCamera.GlobalPosition)>.55f;
@@ -522,7 +524,8 @@ public partial class GoPrevisApp : Control
         if(_shotStrip?.IsVisibleInTree()==true)_shotStrip.QueueRedraw();
         int frame = (int)Math.Floor(_time * _fps + .00001);
         int totalFrames = Math.Max(1, (int)Math.Round(_duration * _fps));
-        _timeLabel.Text=$"{frame / _fps / 60:00}:{frame / _fps % 60:00}:{frame % _fps:00}";
+        int timebase = FrameRates.Timebase(_fps);
+        _timeLabel.Text=$"{frame / timebase / 60:00}:{frame / timebase % 60:00}:{frame % timebase:00}";
         if(_timeDisplayButton!=null)_timeDisplayButton.Text=_showFrameCounter?$"F {frame:000}/{totalFrames}":_timeLabel.Text;
         _timeline.QueueRedraw();UpdateTransformFields();UpdateSelection();UpdatePreview();DrawPaths();UpdatePoseInspector();RefreshAllObjectLabels();RefreshLightInspector();UpdateObjectAppearanceInspector();RefreshCameraTrackingInspector();RefreshCameraMovementInspector();RefreshCameraBackgroundControls();animatedState.Dispose();RefreshAnimatedProperties(_time!=previousTime);
     }
@@ -644,7 +647,7 @@ public partial class GoPrevisApp : Control
     }
     Entry? Pick(Vector2 point)
     {
-        var origin = _editorCamera.ProjectRayOrigin(point); var ray = _editorCamera.ProjectRayNormal(point);
+        var origin = _editorCamera.PickRayOrigin(point); var ray = _editorCamera.PickRayNormal(point);
         var hit = IntersectSceneRay(ScenePickQuery(origin, origin + ray * _editorCamera.Far));
         if (hit.Count == 0) return null; Node? n = hit["collider"].AsGodotObject() as Node;
         while (n != null) { if (n.HasMeta("scene_root") && n.GetMeta("scene_root").AsGodotObject() is Node3D r) return _entries.FirstOrDefault(e => e.Node == r); var e = _entries.FirstOrDefault(e => e.Node == n); if (e != null) return e; n = n.GetParent(); } return null;
@@ -832,7 +835,7 @@ public partial class GoPrevisApp : Control
         _restoringEntries = true;
         try
         {
-            _loadingVersion=data.Version;ClearObjects(retained.Values.ToHashSet()); _fps = Math.Clamp(data.Fps, 1, 120); _duration = Math.Clamp(data.Duration, 1, MaxSceneDuration); _scrub.MaxValue = _duration; _scrub.Step = 1.0 / _fps; _refreshing=true;_durationField.Value=_duration;for(int i=0;i<_fpsChoice.ItemCount;i++)if(_fpsChoice.GetItemId(i)==_fps)_fpsChoice.Select(i);_refreshing=false;
+            _loadingVersion=data.Version;ClearObjects(retained.Values.ToHashSet()); _fps = data.Fps > 0 ? FrameRates.Exact(data.Fps) : 24; _duration = Math.Max(data.Duration, 1 / _fps); _scrub.MaxValue = _duration; _scrub.Step = 1.0 / _fps; _refreshing=true;_durationField.Value=_duration;SelectFps(_fpsChoice,_fps);_refreshing=false;
             foreach (var obj in data.Objects)
             {
                 retained.TryGetValue(obj.Id, out var existing);
@@ -926,7 +929,8 @@ public partial class GoPrevisApp : Control
     {
         if (!path.EndsWith(".png",StringComparison.OrdinalIgnoreCase))path+=".png";
         var view = new SubViewport { Size = ProjectResolution, World3D = _sceneViewport.World3D, RenderTargetUpdateMode = SubViewport.UpdateMode.Once, PositionalShadowAtlasSize = 2048, Msaa3D = Viewport.Msaa.Msaa4X };
-        AddChild(view); var camera = new Camera3D { Current=true,CullMask=1,Near=.05f,Far=StudioCameraRig.FarClipMeters,KeepAspect=Camera3D.KeepAspectEnum.Width,Fov=_shot.ShotCamera.Fov };view.AddChild(camera);camera.GlobalTransform=_shot.ShotCamera.GlobalTransform;
+        AddChild(view); var camera = new Camera3D { Current=true,CullMask=1 };_shot.CopyLensTo(camera);view.AddChild(camera);camera.GlobalTransform=_shot.ShotCamera.GlobalTransform;
+        using var focus=CaptureFocus(view,camera,_shot);
         try { for(int i=0;i<2;i++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);await DrawnFrame();var image=view.GetTexture().GetImage();var error=image.SavePng(path);if(error!=Godot.Error.Ok)throw new IOException("The frame could not be saved: "+error); File.WriteAllText(FrameDataPath(path),JsonSerializer.Serialize(new {application="GoPrevis",version=AppVersion,frame=(int)Math.Round(_time*_fps),timeSeconds=_time,fps=_fps,width=ProjectResolution.X,height=ProjectResolution.Y,activeCameraId=ActiveCameraId,camera=Snapshot()},_json)); }
         finally { view.QueueFree(); }
     }

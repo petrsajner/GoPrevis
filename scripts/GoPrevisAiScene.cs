@@ -139,8 +139,8 @@ public partial class GoPrevisApp
         if(plan.Summary==null)throw new ArgumentException("The plan needs a summary text (it may be empty).");
         var document=stagedDocument??AiClone(Snapshot());
         if(replace){document.Objects.Clear();document.Cameras.Clear();document.CameraKeys.Clear();document.DirectionalLightEnabled=false;document.SceneSettings=new();document.PropertyAnimation=new();}
-        if(plan.Duration!=0){if(!double.IsFinite(plan.Duration)||plan.Duration<1||plan.Duration>MaxSceneDuration)throw new ArgumentException("Shot duration must be 1–600 seconds, or zero to keep it.");document.Duration=plan.Duration;}
-        if(plan.Fps!=0){if(plan.Fps<1||plan.Fps>120)throw new ArgumentException("FPS must be 1–120, or zero to keep it.");document.Fps=plan.Fps;}
+        if(plan.Duration!=0){if(!double.IsFinite(plan.Duration)||plan.Duration<0)throw new ArgumentException("Shot duration must be positive, or zero to keep it.");document.Duration=plan.Duration;}
+        if(plan.Fps!=0){if(!(plan.Fps>0))throw new ArgumentException("FPS must be positive, or zero to keep it.");document.Fps=FrameRates.Exact(plan.Fps);}
         if(plan.Width!=0||plan.Height!=0){document.Setup.Width=plan.Width;document.Setup.Height=plan.Height;document.Setup=document.Setup.ValidatedCopy();}
         if(plan.SceneSettings!=null){var settings=AiClone(plan.SceneSettings);if(settings.BackgroundColor is{Length:3})settings.BackgroundColor=settings.BackgroundColor.Concat(new[]{1f}).ToArray();document.SceneSettings=settings.ValidatedCopy();}
         foreach(string id in plan.RemoveIds.Where(_=>!replace)){if(!document.Objects.Any(o=>o.Id==id)&&!document.Cameras.Any(c=>c.Id==id))throw new ArgumentException("Cannot remove unknown item: "+id);document.Objects.RemoveAll(o=>o.Id==id);document.Cameras.RemoveAll(c=>c.Id==id);}
@@ -214,7 +214,7 @@ public partial class GoPrevisApp
                 if(source.ActorFamily!=data.ActorFamily||data.Kind!="actor"&&data.Kind!="imported")throw new ArgumentException("Motion "+source.Name+" is incompatible with "+data.Name+". Choose the exact actor family.");
                 AiTime(motion.Start,document.Duration,"Clip start");
                 if(!double.IsFinite(motion.Duration)||motion.Duration<1.0/document.Fps||motion.Start+motion.Duration>document.Duration+1e-6)throw new ArgumentException("Clip duration must fit inside the shot.");
-                if(!double.IsFinite(motion.Speed)||motion.Speed<.1||motion.Speed>4||!double.IsFinite(motion.SourceIn)||motion.SourceIn<0||motion.SourceIn>=source.Duration||!double.IsFinite(motion.BlendIn)||motion.BlendIn<0||motion.BlendIn>motion.Duration)throw new ArgumentException("Invalid clip speed, source IN or blend. Speed must be 0.1–4 and IN must be inside the source.");
+                if(!double.IsFinite(motion.Speed)||motion.Speed<=0||!double.IsFinite(motion.SourceIn)||motion.SourceIn<0||motion.SourceIn>=source.Duration||!double.IsFinite(motion.BlendIn)||motion.BlendIn<0||motion.BlendIn>motion.Duration)throw new ArgumentException("Invalid clip speed, source IN or blend. Speed must be positive and IN must be inside the source.");
                 if(!motion.Loop&&motion.Duration*motion.Speed>source.Duration-motion.SourceIn+.05)throw new ArgumentException("A one-shot clip cannot exceed its source duration. Shorten it or enable Loop.");
                 data.MotionClips.Add(new(){MotionPath=data.Kind=="actor"?MotionCatalog.MaterializeSource(source):data.ModelPath!,Name=source.Name,SourceAnimation=source.SourceAnimation,SourceScale=source.SourceScale,SourceOffset=source.SourceOffset+motion.SourceIn,Start=motion.Start,Duration=motion.Duration,Speed=motion.Speed,BlendIn=motion.BlendIn,Loop=motion.Loop,InPlace=motion.InPlace});
             }
@@ -262,7 +262,7 @@ public partial class GoPrevisApp
                 var direction=Vector(item.LookAtPoint)-Vector(camera.Position);if(direction.LengthSquared()<.00001f||Math.Abs(direction.Normalized().Dot(Vector3.Up))>.9999f)throw new ArgumentException("Camera look-at point must differ from its position and avoid a vertical singularity.");
                 camera.Rotation=Array3(Basis.LookingAt(direction,Vector3.Up).GetEuler()*180/Mathf.Pi);
             }
-            if(!float.IsFinite(item.FocalLength)||item.FocalLength<8||item.FocalLength>300)throw new ArgumentException("Camera lens must be 8–300 mm.");camera.FocalLength=item.FocalLength;
+            if(!float.IsFinite(item.FocalLength)||item.FocalLength<=0)throw new ArgumentException("Camera lens must be a positive number of millimetres.");camera.FocalLength=item.FocalLength;
             if((item.Follow||item.LookAt)&&!document.Objects.Any(o=>o.Id==item.TargetId))throw new ArgumentException("Camera tracking target is missing: "+item.TargetId);
             camera.Tracking=new CameraTrackingData{FollowEnabled=item.Follow,LookAtEnabled=item.LookAt,FollowTargetId=item.Follow?item.TargetId:"",LookAtTargetId=item.LookAt?item.TargetId:"",FollowOffset=item.FollowOffset,LookAtOffset=item.LookAtOffset,FollowSmoothness=item.Smoothness,LookAtSmoothness=item.Smoothness,TargetRelativeOffsets=item.RelativeOffsets}.ValidatedCopy();
             if(item.Keys==null)throw new ArgumentException("Camera "+item.Id+" needs its keys list (it may be empty).");

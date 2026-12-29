@@ -77,7 +77,7 @@ public partial class GoPrevisApp
 
         var lighting=SceneSettingsFoldout(content,"Global lighting",true);
         _sceneBrightnessSlider=new HSlider{MinValue=0,MaxValue=400,Step=1,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(60,0)};
-        _sceneBrightnessNumber=Spin(0,400,1,100);_sceneBrightnessNumber.CustomMinimumSize=new Vector2(66,0);
+        _sceneBrightnessNumber=Spin(0,400,1,100,true);_sceneBrightnessNumber.CustomMinimumSize=new Vector2(66,0);
         lighting.AddChild(Text("Brightness",11,true));lighting.AddChild(Row(_sceneBrightnessSlider,_sceneBrightnessNumber,Text("%",11,true),AnimatedParameterKey("Scene.Brightness",scene:true)));
         _sceneBrightnessSlider.DragStarted+=BeginNumericGesture;_sceneBrightnessSlider.DragEnded+=_=>EndNumericGesture();
         _sceneBrightnessSlider.ValueChanged+=value=>ChangeSceneSetting(data=>data.Brightness=(float)value/100);

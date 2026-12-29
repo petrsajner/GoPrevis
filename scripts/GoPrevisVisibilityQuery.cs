@@ -642,7 +642,7 @@ public partial class GoPrevisApp
                 {
                     cancellation.ThrowIfCancellationRequested();
                     var setup = CameraProjectionMath.ResolveCameraSetup(
-                        cam.Rig.ShotCamera, cam.Rig.FocalLengthMm, width, height, ProjectAspect, aspectFit);
+                        cam.Rig.ShotCamera, cam.Rig.FocalLengthMm, width, height, ProjectAspect, aspectFit, cam.Rig.SensorWidthMm, cam.Rig.Shift);
                     Vector3 camOrigin = setup.CameraWorld.Origin;
 
                     // Point projections & raycast occlusion

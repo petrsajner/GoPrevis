@@ -30,7 +30,60 @@ public sealed class ShotCameraKey
 public partial class StudioCameraRig : Node3D
 {
     public const uint EditorLayer = 1u << 1;
-    public const float SensorWidthMm = 36f;
+    public const float FullFrameWidthMm = 36f;
+    private float _sensorWidthMm = FullFrameWidthMm;
+    /// <summary>Width of the picture on the sensor. Together with the focal length it gives the angle of view.</summary>
+    public float SensorWidthMm
+    {
+        get => _sensorWidthMm;
+        set
+        {
+            if (!float.IsFinite(value) || value <= 0 || Mathf.IsEqualApprox(value, _sensorWidthMm)) return;
+            _sensorWidthMm = value;
+            UpdateLens();
+            if (_frustumMesh != null) UpdateFrustum();
+        }
+    }
+    private Vector2 _shift;
+    /// <summary>Lens shift as a part of the picture width; see <see cref="CameraOpticsData.ShiftX"/>.</summary>
+    public Vector2 Shift
+    {
+        get => _shift;
+        set
+        {
+            if (!value.IsFinite() || value == _shift) return;
+            _shift = value; UpdateLens(); if (_frustumMesh != null) UpdateFrustum();
+        }
+    }
+    private void UpdateLens()
+    {
+        if (ShotCamera == null) return;
+        float fov = HorizontalFovDegrees(_focalLengthMm);
+        SetLens(ShotCamera, fov, _shift * (2 * Mathf.Tan(Mathf.DegToRad(fov) * .5f)));
+    }
+
+    /// <summary>Sets the angle of view and the centre of the picture. Near must already have its value.</summary>
+    /// <param name="fov">Angle along the axis given by KeepAspect.</param>
+    /// <param name="center">Centre of the picture one metre in front of the camera, in metres from its axis.</param>
+    public static void SetLens(Camera3D camera, float fov, Vector2 center)
+    {
+        camera.Fov = fov;
+        if (center == Vector2.Zero) { camera.Projection = Camera3D.ProjectionType.Perspective; return; }
+        camera.SetFrustum(2 * camera.Near * Mathf.Tan(Mathf.DegToRad(fov) * .5f), center * camera.Near, camera.Near, camera.Far);
+    }
+
+    /// <summary>Gives another camera the lens of this one: angle, shift and clip distances.</summary>
+    public void CopyLensTo(Camera3D camera)
+    {
+        camera.KeepAspect = ShotCamera.KeepAspect; camera.Near = ShotCamera.Near; camera.Far = ShotCamera.Far;
+        SetLens(camera, ShotCamera.Fov, PictureCenter);
+    }
+    public Vector2 PictureCenter => _shift * (2 * Mathf.Tan(Mathf.DegToRad(ShotCamera.Fov) * .5f));
+
+    /// <summary>Focus at the evaluated time, taken over by the pictures of this camera.</summary>
+    public bool DepthOfField { get; set; }
+    public float Aperture { get; set; } = 2.8f;
+    public float FocusDistance { get; set; } = 5;
     public const float FarClipMeters = 4000f;
     private float _aspectRatio = 16f / 9f;
     public float AspectRatio
@@ -47,17 +100,16 @@ public partial class StudioCameraRig : Node3D
     public Camera3D ShotCamera { get; private set; } = null!;
     public List<ShotCameraKey> Keys { get; } = new();
 
-    /// <summary>Horizontal field of view uses a 36 mm full-frame sensor width.</summary>
+    /// <summary>Horizontal field of view follows from the focal length and the sensor width.</summary>
     public float FocalLengthMm
     {
         get => _focalLengthMm;
         set
         {
-            float next = float.IsFinite(value) ? Mathf.Clamp(value, 8f, 300f) : 35f;
+            float next = float.IsFinite(value) && value > 0 ? value : 35f;
             bool changed = !Mathf.IsEqualApprox(_focalLengthMm, next);
             _focalLengthMm = next;
-            if (ShotCamera != null)
-                ShotCamera.Fov = HorizontalFovDegrees(next);
+            UpdateLens();
             if (changed && _frustumMesh != null)
                 UpdateFrustum();
         }
@@ -233,8 +285,9 @@ public partial class StudioCameraRig : Node3D
 
     private static double SafeTime(double seconds) => double.IsFinite(seconds) ? Math.Max(0.0, seconds) : 0.0;
 
-    private static float HorizontalFovDegrees(float focalLengthMm) =>
-        Mathf.RadToDeg(2f * Mathf.Atan(SensorWidthMm / (2f * focalLengthMm)));
+    // The renderer can draw angles from 1 to 179 degrees.
+    private float HorizontalFovDegrees(float focalLengthMm) =>
+        Mathf.Clamp(Mathf.RadToDeg(2f * Mathf.Atan(_sensorWidthMm / (2f * focalLengthMm))), 1f, 179f);
 
     private void BuildEditorRepresentation()
     {
@@ -287,12 +340,13 @@ public partial class StudioCameraRig : Node3D
         _frustumMesh.ClearSurfaces();
         float halfWidth = FrustumLength * SensorWidthMm / (2f * _focalLengthMm);
         float halfHeight = halfWidth / AspectRatio;
+        Vector2 middle = _shift * (2 * halfWidth);
         Vector3[] corners =
         {
-            new(-halfWidth, -halfHeight, -FrustumLength),
-            new(halfWidth, -halfHeight, -FrustumLength),
-            new(halfWidth, halfHeight, -FrustumLength),
-            new(-halfWidth, halfHeight, -FrustumLength)
+            new(middle.X - halfWidth, middle.Y - halfHeight, -FrustumLength),
+            new(middle.X + halfWidth, middle.Y - halfHeight, -FrustumLength),
+            new(middle.X + halfWidth, middle.Y + halfHeight, -FrustumLength),
+            new(middle.X - halfWidth, middle.Y + halfHeight, -FrustumLength)
         };
         _frustumMesh.SurfaceBegin(Mesh.PrimitiveType.Lines);
         for (int index = 0; index < corners.Length; index++)
@@ -303,10 +357,10 @@ public partial class StudioCameraRig : Node3D
             _frustumMesh.SurfaceAddVertex(corners[(index + 1) % corners.Length]);
         }
         // A short upper tick makes the camera's roll visible from the editor.
-        _frustumMesh.SurfaceAddVertex(new Vector3(-halfWidth * 0.15f, halfHeight, -FrustumLength));
-        _frustumMesh.SurfaceAddVertex(new Vector3(0f, halfHeight * 1.22f, -FrustumLength));
-        _frustumMesh.SurfaceAddVertex(new Vector3(0f, halfHeight * 1.22f, -FrustumLength));
-        _frustumMesh.SurfaceAddVertex(new Vector3(halfWidth * 0.15f, halfHeight, -FrustumLength));
+        _frustumMesh.SurfaceAddVertex(new Vector3(middle.X - halfWidth * 0.15f, middle.Y + halfHeight, -FrustumLength));
+        _frustumMesh.SurfaceAddVertex(new Vector3(middle.X, middle.Y + halfHeight * 1.22f, -FrustumLength));
+        _frustumMesh.SurfaceAddVertex(new Vector3(middle.X, middle.Y + halfHeight * 1.22f, -FrustumLength));
+        _frustumMesh.SurfaceAddVertex(new Vector3(middle.X + halfWidth * 0.15f, middle.Y + halfHeight, -FrustumLength));
         _frustumMesh.SurfaceEnd();
     }
 }

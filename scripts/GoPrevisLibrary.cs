@@ -158,14 +158,14 @@ public partial class GoPrevisApp
     Vector3 GroundPoint(Vector2 screen)
     {
         if(!screen.IsFinite())return new Vector3(_orbitTarget.X,SceneGroundHeight,_orbitTarget.Z);
-        var origin=_editorCamera.ProjectRayOrigin(screen);var direction=_editorCamera.ProjectRayNormal(screen);
+        var origin=_editorCamera.PickRayOrigin(screen);var direction=_editorCamera.PickRayNormal(screen);
         if(Math.Abs(direction.Y)<.0001f)return new Vector3(_orbitTarget.X,SceneGroundHeight,_orbitTarget.Z);
         float distance=(SceneGroundHeight-origin.Y)/direction.Y;
         return distance>0&&distance<=120f?origin+direction*distance:new Vector3(_orbitTarget.X,SceneGroundHeight,_orbitTarget.Z);
     }
     CameraEntry? PickCamera(Vector2 point)
     {
-        var start=_editorCamera.ProjectRayOrigin(point);var hit=IntersectSceneRay(PhysicsRayQueryParameters3D.Create(start,start+_editorCamera.ProjectRayNormal(point)*_editorCamera.Far,1));
+        var start=_editorCamera.PickRayOrigin(point);var hit=IntersectSceneRay(PhysicsRayQueryParameters3D.Create(start,start+_editorCamera.PickRayNormal(point)*_editorCamera.Far,1));
         if(hit.Count>0&&hit["collider"].AsGodotObject() is Node n&&n.HasMeta("camera_id")){string id=n.GetMeta("camera_id").AsString();return _cameras.FirstOrDefault(c=>c.Id==id);}return null;
     }
     Entry? PickMotionTarget(Vector2 point)
@@ -181,10 +181,10 @@ public partial class GoPrevisApp
     {
         bool found=false;Vector2 min=Vector2.Zero,max=Vector2.Zero;
         if(entry.NativeTrack!=null&&entry.Data.ActorFamily.StartsWith("animal-common-",StringComparison.Ordinal))
-        {var bounds=PreparedEntryBounds(entry);for(int i=0;i<8;i++){var world=entry.Node.GlobalTransform*bounds.GetEndpoint(i);if(_editorCamera.IsPositionBehind(world))continue;var point=_editorCamera.UnprojectPosition(world);if(!found){min=max=point;found=true;}else{min=min.Min(point);max=max.Max(point);}}return found?new Rect2(min,max-min):new Rect2(new Vector2(-100000,-100000),Vector2.Zero);}
+        {var bounds=PreparedEntryBounds(entry);for(int i=0;i<8;i++){var world=entry.Node.GlobalTransform*bounds.GetEndpoint(i);if(_editorCamera.IsPositionBehind(world))continue;var point=_editorCamera.ScreenPoint(world);if(!found){min=max=point;found=true;}else{min=min.Min(point);max=max.Max(point);}}return found?new Rect2(min,max-min):new Rect2(new Vector2(-100000,-100000),Vector2.Zero);}
         foreach(var mesh in Descendants(entry.Node).OfType<MeshInstance3D>())
         {
-            if(mesh.Mesh==null)continue;var bounds=mesh.GetAabb();for(int i=0;i<8;i++){var world=mesh.GlobalTransform*bounds.GetEndpoint(i);if(_editorCamera.IsPositionBehind(world))continue;var p=_editorCamera.UnprojectPosition(world);if(!found){min=max=p;found=true;}else{min=min.Min(p);max=max.Max(p);}}
+            if(mesh.Mesh==null)continue;var bounds=mesh.GetAabb();for(int i=0;i<8;i++){var world=mesh.GlobalTransform*bounds.GetEndpoint(i);if(_editorCamera.IsPositionBehind(world))continue;var p=_editorCamera.ScreenPoint(world);if(!found){min=max=p;found=true;}else{min=min.Min(p);max=max.Max(p);}}
         }
         return found?new Rect2(min,max-min):new Rect2(new Vector2(-100000,-100000),Vector2.Zero);
     }

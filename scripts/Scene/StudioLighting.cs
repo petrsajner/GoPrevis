@@ -20,7 +20,7 @@ public partial class StudioLighting : Node3D
     /// <summary>Adjusts neutral sky fill and reflections without introducing a key light.</summary>
     public void SetBrightness(float brightness)
     {
-        if(!float.IsFinite(brightness)||brightness<0||brightness>4)throw new System.ArgumentOutOfRangeException(nameof(brightness),"Brightness must be between zero and four.");
+        if(!float.IsFinite(brightness)||brightness<0)throw new System.ArgumentOutOfRangeException(nameof(brightness),"Brightness must not be negative.");
         _brightness=brightness;
         if(Environment.Sky?.SkyMaterial is ProceduralSkyMaterial material)material.EnergyMultiplier=brightness;
         if(_directional!=null)_directional.LightEnergy=.2f*brightness;

@@ -12,15 +12,15 @@ public sealed class TimelineNavigationRange
     public double Minimum { get; private set; }
     public double Maximum { get; private set; } = 8;
     public double Duration { get; private set; } = 8;
-    public int Fps { get; private set; } = 24;
+    public double Fps { get; private set; } = 24;
     public double Span => End - Start;
-    public double MinimumSpan => Math.Min(Maximum-Minimum,1.0/Math.Max(1,Fps));
+    public double MinimumSpan => Math.Min(Maximum-Minimum,1.0/Fps);
     public bool IsShotRange => Math.Abs(Start)<1e-7&&Math.Abs(End-Duration)<1e-7&&Minimum==0&&Math.Abs(Maximum-Duration)<1e-7;
     public event Action? Changed;
 
-    public void SetDocument(double duration,int fps)
+    public void SetDocument(double duration,double fps)
     {
-        duration=double.IsFinite(duration)?Math.Clamp(duration,.001,600):8;fps=Math.Clamp(fps,1,120);
+        duration=double.IsFinite(duration)?Math.Max(duration,.001):8;fps=fps>0?fps:24;
         if(Math.Abs(Duration-duration)<1e-9&&fps==Fps)return;
         bool fit=IsShotRange;double oldDuration=Duration;Duration=duration;Fps=fps;
         if(fit){Minimum=0;Maximum=Duration;Start=0;End=Duration;Changed?.Invoke();return;}
@@ -32,7 +32,7 @@ public sealed class TimelineNavigationRange
     public void FitSource(double from,double to)
     {
         if(!double.IsFinite(from)||!double.IsFinite(to))return;
-        Minimum=Math.Min(0,Math.Clamp(from,-600,600));Maximum=Math.Max(Duration,Math.Clamp(to,0,600));
+        Minimum=Math.Min(0,from);Maximum=Math.Max(Duration,to);
         SetWindow(Minimum,Maximum,true);
     }
     public void SetWindow(double from,double to,bool force=false)

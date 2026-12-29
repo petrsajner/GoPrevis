@@ -22,7 +22,7 @@ public partial class PropertyGraphEditor : Control
     public List<AnimationChannelBinding> Channels { get; set; } = new();
     public double Duration { get; set; } = 8;
     public double Time { get; set; }
-    public int Fps { get; set; } = 24;
+    public double Fps { get; set; } = 24;
     public bool SpeedMode { get; set; }
     public Action? BeginEdit;
     public Action? CancelEdit;

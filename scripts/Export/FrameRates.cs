@@ -27,5 +27,6 @@ public static class FrameRates
         return d == 1 ? n.ToString(CultureInfo.InvariantCulture) : n.ToString(CultureInfo.InvariantCulture) + "/" + d.ToString(CultureInfo.InvariantCulture);
     }
 
-    public static string Label(double fps) => fps.ToString("0.###", CultureInfo.InvariantCulture) + " fps";
+    public static string Number(double fps) => fps.ToString("0.###", CultureInfo.InvariantCulture);
+    public static string Label(double fps) => Number(fps) + " fps";
 }

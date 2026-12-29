@@ -115,9 +115,10 @@ public partial class GoPrevisApp
         // Scale goes first: a rotation assigned after a position takes its scale from the previous basis, and the camera would then creep by a few bits on every evaluation.
         camera.Rig.Scale=AnimatedCameraVector(camera,"Scale",time,TransformLayerRuntime.EvaluateVector(camera.Animation.Scale,time,camera.BaseScale));
         camera.Rig.Quaternion=CameraBaseRotation(camera,time);
-        camera.Rig.FocalLengthMm=EvaluateLens(camera,time);
+        camera.Rig.SensorWidthMm=camera.Optics.SensorWidth;camera.Rig.Shift=new(camera.Optics.ShiftX,camera.Optics.ShiftY);camera.Rig.FocalLengthMm=EvaluateLens(camera,time);
         ApplyCameraTracking(camera,time);
         ApplyCameraPropertyCorrections(camera,time);
+        camera.Rig.DepthOfField=camera.Optics.DepthOfField;camera.Rig.Aperture=camera.Optics.Aperture;camera.Rig.FocusDistance=CameraFocusDistance(camera);
     }
     float EvaluateLens(CameraEntry camera,double time)
         =>(float)PropertyCurveRuntime.Evaluate(camera.PropertyAnimation.Channels.GetValueOrDefault("Lens"),time,camera.PropertyAnimation.Channels.ContainsKey("Lens")?camera.BaseLens:EvaluateLensLegacy(camera,time));

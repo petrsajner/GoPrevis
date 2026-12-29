@@ -171,6 +171,13 @@ public partial class GoPrevisApp
     }
     static string McpText(JsonObject args,string key) =>
         args[key]?.GetValue<string>() is { Length: >0 } text ? text : throw new ArgumentException(key+" is required.");
+    /// <summary>A frame rate, or null when it is not given. 23.976 means 24000/1001.</summary>
+    static double? McpRate(JsonNode args,string key)
+    {
+        if(args[key] is not {} node)return null;
+        if(node.GetValueKind()!=JsonValueKind.Number||!double.TryParse(node.ToJsonString(),System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out double fps)||fps<=0)throw new ArgumentException(key+" must be a positive number.");
+        return FrameRates.Exact(fps);
+    }
     static double McpNumber(JsonObject args,string key) =>
         args[key]?.GetValue<double>() is double n && double.IsFinite(n) ? n : throw new ArgumentException(key+" must be a finite number.");
     static JsonObject McpResult(object value) => new() { ["content"]= new JsonArray(new JsonObject {
@@ -254,7 +261,7 @@ public partial class GoPrevisApp
             activeCameraId=ActiveCameraId,time=_time,duration=_duration,fps=_fps,width=ProjectResolution.X,height=ProjectResolution.Y,totalObjects=matched.Length,offset,
             shots=PlacedShots().Select(s=>new{id=s.Shot.Id,name=s.Shot.Name,cameraId=s.Shot.CameraId,start=s.Shot.Start,end=s.Shot.End,cutStart=s.CutStart,notes=s.Shot.Notes}),
             coordinates="Y up; metres; Euler degrees; camera looks down local -Z",objects,
-            cameras=_cameras.Select(c=>new{id=c.Id,name=c.Name,position=Array3(c.Rig.GlobalPosition),rotation=Array3(c.Rig.GlobalRotationDegrees),forward=Array3(-c.Rig.ShotCamera.GlobalBasis.Z.Normalized()),lens=c.Rig.FocalLengthMm})});
+            cameras=_cameras.Select(c=>new{id=c.Id,name=c.Name,position=Array3(c.Rig.GlobalPosition),rotation=Array3(c.Rig.GlobalRotationDegrees),forward=Array3(-c.Rig.ShotCamera.GlobalBasis.Z.Normalized()),lens=c.Rig.FocalLengthMm,optics=c.Optics})});
     }
     JsonObject McpProperties(JsonObject args)
     {
@@ -326,9 +333,9 @@ public partial class GoPrevisApp
             StopHistoryPlayback();
             if(time!=previous)SetTime(time);
             AddChild(view);
-            var camera=new Camera3D {Current=true,CullMask=1,KeepAspect=Camera3D.KeepAspectEnum.Width,
-                Fov=source.Rig.ShotCamera.Fov,Near=source.Rig.ShotCamera.Near,Far=source.Rig.ShotCamera.Far};
+            var camera=new Camera3D {Current=true,CullMask=1};source.Rig.CopyLensTo(camera);
             view.AddChild(camera);camera.GlobalTransform=source.Rig.ShotCamera.GlobalTransform;
+            using var focus=CaptureFocus(view,camera,source.Rig);
             using var image=await CaptureShotImage(view,cancellation);
             return new JsonObject {["content"]=new JsonArray(new JsonObject {["type"]="image",["mimeType"]="image/png",
                 ["data"]=Convert.ToBase64String(image.SavePngToBuffer())})};

@@ -123,7 +123,7 @@ public partial class GoPrevisApp
                 if(id!="scene")throw new ArgumentException("Use id='scene' for shot settings.");
                 if(op.ContainsKey("width")!=op.ContainsKey("height"))throw new ArgumentException("Provide both width and height for the shot.");
                 plan.Duration=op.ContainsKey("duration")?McpNumber(op,"duration"):0;
-                plan.Fps=op["fps"]?.GetValue<int>()??0;
+                plan.Fps=McpRate(op,"fps")??0;
                 plan.Width=op["width"]?.GetValue<int>()??0;
                 plan.Height=op["height"]?.GetValue<int>()??0;
                 if(op.ContainsKey("duration") && plan.Duration<=0 || op.ContainsKey("fps") && plan.Fps<=0 ||
@@ -144,6 +144,22 @@ public partial class GoPrevisApp
                     shots.Add(shot);
                 }
                 doc.Shots=shots;
+                return;
+            case "set_camera_optics":
+                if(camera==null)throw new ArgumentException("Use the id of a camera for its optics.");
+                var optics=camera.Optics;
+                if(op.ContainsKey("sensorWidth"))optics.SensorWidth=(float)McpNumber(op,"sensorWidth");
+                if(op.ContainsKey("shiftX"))optics.ShiftX=(float)McpNumber(op,"shiftX");
+                if(op.ContainsKey("shiftY"))optics.ShiftY=(float)McpNumber(op,"shiftY");
+                if(op.ContainsKey("aperture"))optics.Aperture=(float)McpNumber(op,"aperture");
+                if(op.ContainsKey("focusDistance"))optics.FocusDistance=(float)McpNumber(op,"focusDistance");
+                if(optics.SensorWidth<=0||optics.Aperture<=0||optics.FocusDistance<=0)throw new ArgumentException("Sensor width, aperture and focus distance must be positive.");
+                optics.DepthOfField=op["depthOfField"]?.GetValue<bool>()??optics.DepthOfField;
+                if(op["focusTargetId"]?.GetValue<string>() is {} focusTarget)
+                {
+                    if(focusTarget!=""&&doc.Objects.All(o=>o.Id!=focusTarget))throw new ArgumentException("Unknown focus target: "+focusTarget);
+                    optics.FocusTargetId=focusTarget;
+                }
                 return;
             case "remove_item":
                 if(camera!=null && doc.Cameras.Count==1)throw new ArgumentException("The shot needs a camera. Add a replacement before removing this one.");

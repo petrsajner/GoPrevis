@@ -7,7 +7,6 @@ namespace GoPrevis;
 
 public partial class GoPrevisApp
 {
-    const double MaxSceneDuration=600;
     const int LibraryPageSize=12;
 
     Entry AddCatalogModel(LibraryModel model,Vector3 position,bool defaultMotion)

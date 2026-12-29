@@ -10,7 +10,7 @@ public readonly record struct KeyGroupPoint(string Channel,string Id,double Time
 public static class GroupKeyRetiming
 {
     public static double ResolveDelta(IEnumerable<KeyGroupPoint> selected,IEnumerable<KeyGroupPoint> all,
-        double desiredDelta,double duration,int fps,double minimumDelta=double.NegativeInfinity,double maximumDelta=double.PositiveInfinity)
+        double desiredDelta,double duration,double fps,double minimumDelta=double.NegativeInfinity,double maximumDelta=double.PositiveInfinity)
     {
         var moving=selected.Where(k=>double.IsFinite(k.Time)).ToArray();if(moving.Length==0||!double.IsFinite(desiredDelta))return 0;
         fps=Math.Max(1,fps);duration=Math.Max(0,duration);
@@ -22,7 +22,7 @@ public static class GroupKeyRetiming
             .GroupBy(k=>k.Channel).ToDictionary(g=>g.Key,g=>g.Select(k=>k.Time).OrderBy(t=>t).ToArray(),StringComparer.Ordinal);
         bool Free(long frame)
         {
-            double delta=frame/(double)fps;
+            double delta=frame/fps;
             foreach(var key in moving)
                 if(fixedTimes.TryGetValue(key.Channel,out var times))
                 {
@@ -32,15 +32,15 @@ public static class GroupKeyRetiming
                 }
             return true;
         }
-        if(Free(requested))return requested/(double)fps;
+        if(Free(requested))return requested/fps;
         // Prefer the nearest legal delta toward the original selection; try the
         // other side only if that candidate is outside the allowed interval.
         for(long distance=1;distance<=last-first;distance++)
         {
             long toward=requested+(requested>=0?-distance:distance);
-            if(toward>=first&&toward<=last&&Free(toward))return toward/(double)fps;
+            if(toward>=first&&toward<=last&&Free(toward))return toward/fps;
             long beyond=requested+(requested>=0?distance:-distance);
-            if(beyond>=first&&beyond<=last&&Free(beyond))return beyond/(double)fps;
+            if(beyond>=first&&beyond<=last&&Free(beyond))return beyond/fps;
         }
         return 0;
     }

@@ -39,7 +39,12 @@ public static class CameraProjectionMath
         double VerticalFovDegrees,
         double TanHalfX,
         double TanHalfY,
+        double CenterX,
+        double CenterY,
+        double ShiftX,
+        double ShiftY,
         float FocalLengthMm,
+        float SensorWidthMm,
         float Near,
         float Far,
         float ProjectAspect,
@@ -63,7 +68,9 @@ public static class CameraProjectionMath
         int outputWidth,
         int outputHeight,
         float projectAspect,
-        string? aspectFitRaw = null)
+        string? aspectFitRaw = null,
+        float sensorWidthMm = StudioCameraRig.FullFrameWidthMm,
+        Vector2 shift = default)
     {
         if (outputWidth < 1 || outputHeight < 1)
             throw new ArgumentOutOfRangeException(nameof(outputWidth), "Output dimensions must be positive.");
@@ -143,16 +150,17 @@ public static class CameraProjectionMath
         return new CameraSetup(
             outputWidth, outputHeight, renderWidth, renderHeight, offsetX, offsetY,
             aspectFit, keepAspect, godotFov, hFov, vFov, tanHalfX, tanHalfY,
-            focalLengthMm, shotCamera.Near, shotCamera.Far, projectAspect, outputAspect, world, view);
+            2 * shift.X * baseTanHalfX, 2 * shift.Y * baseTanHalfX, shift.X, shift.Y,
+            focalLengthMm, sensorWidthMm, shotCamera.Near, shotCamera.Far, projectAspect, outputAspect, world, view);
     }
 
     public static void ApplyToCaptureCamera(Camera3D captureCamera, in CameraSetup setup)
     {
         captureCamera.GlobalTransform = setup.CameraWorld;
         captureCamera.KeepAspect = setup.KeepAspect;
-        captureCamera.Fov = setup.GodotFovDegrees;
         captureCamera.Near = setup.Near;
         captureCamera.Far = setup.Far;
+        StudioCameraRig.SetLens(captureCamera, setup.GodotFovDegrees, new Vector2((float)setup.CenterX, (float)setup.CenterY));
     }
 
     public static Image ApplyLetterboxIfNeeded(Image rendered, in CameraSetup setup)
@@ -220,8 +228,8 @@ public static class CameraProjectionMath
         double b = -(2.0 * far * near) / (far - near);
         return new double[]
         {
-            fx, 0,  0,  0,
-            0,  fy, 0,  0,
+            fx, 0,  setup.CenterX * fx, 0,
+            0,  fy, setup.CenterY * fy, 0,
             0,  0,  a,  b,
             0,  0, -1,  0
         };
@@ -246,8 +254,8 @@ public static class CameraProjectionMath
         {
             return new ProjectedPoint(double.NaN, double.NaN, double.NaN, double.NaN, depth, true, false, false, view);
         }
-        double ndcX = view.X / (depth * setup.TanHalfX);
-        double ndcY = view.Y / (depth * setup.TanHalfY);
+        double ndcX = (view.X / depth - setup.CenterX) / setup.TanHalfX;
+        double ndcY = (view.Y / depth - setup.CenterY) / setup.TanHalfY;
         double px = setup.OffsetX + (ndcX * 0.5 + 0.5) * setup.RenderWidth;
         double py = setup.OffsetY + (0.5 - ndcY * 0.5) * setup.RenderHeight;
         bool inDepth = depth >= setup.Near - 1e-6 && depth <= setup.Far + 1e-4;
@@ -261,7 +269,7 @@ public static class CameraProjectionMath
     {
         double ndcX = ((pixelX - setup.OffsetX) / setup.RenderWidth) * 2.0 - 1.0;
         double ndcY = 1.0 - ((pixelY - setup.OffsetY) / setup.RenderHeight) * 2.0;
-        var localDir = new Vector3((float)(ndcX * setup.TanHalfX), (float)(ndcY * setup.TanHalfY), -1f).Normalized();
+        var localDir = new Vector3((float)(ndcX * setup.TanHalfX + setup.CenterX), (float)(ndcY * setup.TanHalfY + setup.CenterY), -1f).Normalized();
         return (setup.CameraWorld.Basis * localDir).Normalized();
     }
 
@@ -282,7 +290,9 @@ public static class CameraProjectionMath
             right = new double[] { right.X, right.Y, right.Z },
             up = new double[] { up.X, up.Y, up.Z },
             focalLengthMm = setup.FocalLengthMm,
-            sensorWidthMm = StudioCameraRig.SensorWidthMm,
+            sensorWidthMm = setup.SensorWidthMm,
+            shiftX = setup.ShiftX,
+            shiftY = setup.ShiftY,
             horizontalFovDegrees = setup.HorizontalFovDegrees,
             verticalFovDegrees = setup.VerticalFovDegrees,
             near = setup.Near,

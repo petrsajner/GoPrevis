@@ -18,7 +18,7 @@ public partial class GoPrevisApp
         public string Name="Camera";
         public bool ShowLabel=true;
         public bool Locked;
-        public CameraReferenceData Reference=new();
+        public CameraReferenceData Reference=new();public CameraOpticsData Optics=new();
         public CameraTrackingData Tracking=new();public CameraMovementData Movement=new();
         public StudioCameraRig Rig=null!;
         public TransformAnimationData Animation=new();
@@ -58,7 +58,7 @@ public partial class GoPrevisApp
 
     CameraEntry CreateCamera(string name,CameraTrackData? data,bool activate)
     {
-        var item=new CameraEntry {PropertyAnimation=data?.PropertyAnimation??new(),Name=name,Id=data?.Id??Guid.NewGuid().ToString("N"),ShowLabel=data?.ShowLabel??true,Locked=data?.Locked??false,Reference=(data?.Reference??new()).ValidatedCopy(),Movement=(data?.Movement??new()).ValidatedCopy(),Tracking=(data?.Tracking??new()).ValidatedCopy(),Rig=new StudioCameraRig()};
+        var item=new CameraEntry {PropertyAnimation=data?.PropertyAnimation??new(),Name=name,Id=data?.Id??Guid.NewGuid().ToString("N"),ShowLabel=data?.ShowLabel??true,Locked=data?.Locked??false,Reference=(data?.Reference??new()).ValidatedCopy(),Optics=(data?.Optics??new()).ValidatedCopy(),Movement=(data?.Movement??new()).ValidatedCopy(),Tracking=(data?.Tracking??new()).ValidatedCopy(),Rig=new StudioCameraRig()};
         _world.AddChild(item.Rig);item.Rig.ShotCamera.Current=false;
         item.PositionCorrection=Vector(data?.PositionCorrection??new float[3]);item.RotationCorrection=Vector(data?.RotationCorrection??new float[3]);
         item.BasePosition=item.Rig.GlobalPosition;item.BaseRotation=item.Rig.GlobalRotationDegrees;
@@ -98,7 +98,7 @@ public partial class GoPrevisApp
         if(_cameras.Count<=1){Status("A scene must keep at least one camera.");return;}PushUndo();var item=_cameras.First(c=>c.Rig==_shot);_cameras.Remove(item);_world.RemoveChild(item.Rig);item.Rig.QueueFree();RefreshObjects();SelectCamera(_cameras[0]);if(_category=="Cameras")ShowCategory("Cameras");Status(item.Name+" removed.");
     }
     void ClearCameras(){foreach(var c in _cameras){_world.RemoveChild(c.Rig);c.Rig.QueueFree();}_cameras.Clear();}
-    CameraTrackData SnapshotCamera(CameraEntry item){EnsureCameraAnimation(item);return JsonSerializer.Deserialize<CameraTrackData>(JsonSerializer.Serialize(new CameraTrackData{PositionCorrection=Array3(item.PositionCorrection),RotationCorrection=Array3(item.RotationCorrection),PropertyAnimation=item.PropertyAnimation,Id=item.Id,Name=item.Name,ShowLabel=item.ShowLabel,Locked=item.Locked,Reference=item.Reference.ValidatedCopy(),Tracking=item.Tracking.ValidatedCopy(),Movement=item.Movement.ValidatedCopy(),Position=Array3(item.BasePosition),Rotation=Array3(item.BaseRotation),Scale=Array3(item.BaseScale),FocalLength=item.BaseLens,TransformAnimation=item.Animation,LensKeys=item.LensKeys,Keys=new()}))!;}
+    CameraTrackData SnapshotCamera(CameraEntry item){EnsureCameraAnimation(item);return JsonSerializer.Deserialize<CameraTrackData>(JsonSerializer.Serialize(new CameraTrackData{PositionCorrection=Array3(item.PositionCorrection),RotationCorrection=Array3(item.RotationCorrection),PropertyAnimation=item.PropertyAnimation,Id=item.Id,Name=item.Name,ShowLabel=item.ShowLabel,Locked=item.Locked,Reference=item.Reference.ValidatedCopy(),Optics=item.Optics.ValidatedCopy(),Tracking=item.Tracking.ValidatedCopy(),Movement=item.Movement.ValidatedCopy(),Position=Array3(item.BasePosition),Rotation=Array3(item.BaseRotation),Scale=Array3(item.BaseScale),FocalLength=item.BaseLens,TransformAnimation=item.Animation,LensKeys=item.LensKeys,Keys=new()}))!;}
     void BuildCameraLibrary()=>BuildIllustratedCameraLibrary();
 
     void BuildSequenceInspector()
@@ -109,12 +109,12 @@ public partial class GoPrevisApp
         _clipChoice=new OptionButton{FitToLongestItem=false,ClipText=true};_clipChoice.ItemSelected+=i=>{if(_refreshing||_selected==null||i<0||i>=_selected.Data.MotionClips.Count)return;_timeline.SelectMotionClip(_selected,_selected.Data.MotionClips[(int)i]);};_inspector.AddChild(_clipChoice);
         _inspector.AddChild(Row(Button("Append BVH…",ImportMotion),Button("Remove clip",RemoveSelectedClip)));
         void Field(string name,SpinBox field){_inspector.AddChild(Row(Text(name,11,true),field));}
-        _clipStart=Spin(0,MaxSceneDuration,1.0/_fps,0);Field("Start (s)",_clipStart);
-        _clipLength=Spin(.04,MaxSceneDuration,1.0/_fps,3);Field("Duration (s)",_clipLength);
-        _clipOffset=Spin(0,3600,1.0/_fps,0);Field("Source offset (s)",_clipOffset);
-        _clipBlend=Spin(0,30,.05,.3);Field("Blend in (s)",_clipBlend);
-        _speed=Spin(.1,4,.01,1);Field("Speed",_speed);
-        _sourceScale=Spin(.0001,10,.001,.01);Field("Source metres/unit",_sourceScale);
+        _clipStart=Spin(0,600,1.0/_fps,0,true);Field("Start (s)",_clipStart);
+        _clipLength=Spin(.04,600,1.0/_fps,3,true);Field("Duration (s)",_clipLength);
+        _clipOffset=Spin(0,3600,1.0/_fps,0,true);Field("Source offset (s)",_clipOffset);
+        _clipBlend=Spin(0,30,.05,.3,true);Field("Blend in (s)",_clipBlend);
+        _speed=Spin(.01,4,.01,1,true);Field("Speed",_speed);
+        _sourceScale=Spin(.0001,10,.001,.01,true);Field("Source metres/unit",_sourceScale);
         _clipStart.ValueChanged+=v=>EditClip(c=>c.Start=v);_clipLength.ValueChanged+=v=>EditClip(c=>c.Duration=v);_clipOffset.ValueChanged+=v=>EditClip(c=>c.SourceOffset=v);
         _clipBlend.ValueChanged+=v=>EditClip(c=>{c.BlendIn=v;var prev=_selected!.Data.MotionClips.Where(p=>p.Id!=c.Id&&p.Start<=c.Start).OrderBy(p=>p.Start).LastOrDefault();if(prev!=null)c.Start=Math.Max(0,prev.Start+prev.Duration-Math.Min(v,Math.Min(prev.Duration,c.Duration)));});
         _speed.ValueChanged+=v=>{if(SelectedClip!=null)EditClip(c=>c.Speed=v);else if(!_refreshing&&_selected!=null){PushUndo();_selected.Data.Speed=v;SetTime(_time);}};
@@ -125,11 +125,11 @@ public partial class GoPrevisApp
         _pathInfo=Text("No path drawn.",11,true);_pathInfo.AutowrapMode=TextServer.AutowrapMode.WordSmart;_inspector.AddChild(_pathInfo);
         _usePath=new CheckButton{Text="Move along path"};_usePath.Toggled+=v=>{if(_refreshing||_selected==null)return;PushUndo();_selected.Data.Path.Enabled=v;SetTime(_time);RefreshSequenceInspector();};_inspector.AddChild(_usePath);
         _inspector.AddChild(Row(Button("Draw / replace",StartDrawingPath),Button("Clear",ClearSelectedPath)));
-        _pathStart=Spin(0,MaxSceneDuration,1.0/_fps,0);Field("Path start (s)",_pathStart);_pathDuration=Spin(.1,MaxSceneDuration,.1,8);Field("Travel time (s)",_pathDuration);
+        _pathStart=Spin(0,600,1.0/_fps,0,true);Field("Path start (s)",_pathStart);_pathDuration=Spin(.1,600,.1,8,true);Field("Travel time (s)",_pathDuration);
         _pathStart.ValueChanged+=v=>EditPath(p=>p.Start=v);_pathDuration.ValueChanged+=v=>EditPath(p=>{var times=ActorPathRuntime.PointTimes(p);double old=Math.Max(.0001,p.Duration);p.PointTimes=times.Select(t=>t*v/old).ToList();p.Duration=v;});
         _facePath=new CheckButton{Text="Face travel direction"};_facePath.Toggled+=v=>EditPath(p=>p.OrientToPath=v);_inspector.AddChild(_facePath);
         _inspector.AddChild(Text("PATH KEYFRAMES",12,true));_pathKeyChoice=new OptionButton{FitToLongestItem=false,ClipText=true};_pathKeyChoice.ItemSelected+=i=>{if(!_refreshing&&_selected!=null)SelectPathKey(_selected,(int)i);};_inspector.AddChild(_pathKeyChoice);
-        _pathKeyTime=Spin(0,MaxSceneDuration,1.0/_fps,0);Field("Arrival time (s)",_pathKeyTime);_pathKeyTime.ValueChanged+=v=>{if(!_refreshing&&_selected!=null)SetPathKeyTime(_selected,_selectedPathPoint,v,true);};
+        _pathKeyTime=Spin(0,600,1.0/_fps,0,true);Field("Arrival time (s)",_pathKeyTime);_pathKeyTime.ValueChanged+=v=>{if(!_refreshing&&_selected!=null)SetPathKeyTime(_selected,_selectedPathPoint,v,true);};
         _pathInsertPointButton=Button("+ Insert point",InsertPathWaypointAfterSelected);_pathInsertPointButton.TooltipText="Insert a midpoint waypoint after the selected point (or Alt+Click any path segment in 3D).";
         _pathDeletePointButton=Button("Remove point",DeleteSelectedPathWaypoint);_pathDeletePointButton.TooltipText="Delete the selected waypoint from the path (keeps at least 2 points).";
         _inspector.AddChild(Row(_pathInsertPointButton,_pathDeletePointButton));
@@ -149,7 +149,7 @@ public partial class GoPrevisApp
         _inspectorSection=section;string current="Object";
         foreach(var node in _inspector.GetChildren().OfType<Control>()){if(node==_inspectorTabs){node.Visible=true;continue;}if(node==_motionHeader)current="Motion";if(node==_pathHeader)current="Path";if(node==_posePanel)current="Pose";node.Visible=current==section;}
         if(_animationChoice!=null)_animationChoice.Visible=section=="Motion"&&_selected?.Player!=null;
-        if(_clipChoice!=null)_clipChoice.Visible=section=="Motion"&&(_selected?.Node is RiggedActor||_selected?.NativeTrack!=null);UpdatePoseInspector();RefreshUnifiedWorkflow();UpdateObjectAppearanceInspector();UpdatePlacementInspector();UpdateParentingInspector();RefreshKeyInterpolationInspector();RefreshCameraBackgroundControls();RefreshCameraTrackingInspector();RefreshLightInspector();RefreshCameraMovementInspector();
+        if(_clipChoice!=null)_clipChoice.Visible=section=="Motion"&&(_selected?.Node is RiggedActor||_selected?.NativeTrack!=null);UpdatePoseInspector();RefreshUnifiedWorkflow();UpdateObjectAppearanceInspector();UpdatePlacementInspector();UpdateParentingInspector();RefreshKeyInterpolationInspector();RefreshCameraBackgroundControls();RefreshCameraTrackingInspector();RefreshLightInspector();RefreshCameraMovementInspector();RefreshCameraOpticsInspector();
     }
     void RefreshSequenceInspector()
     {
@@ -189,7 +189,7 @@ public partial class GoPrevisApp
         var clip=new MotionClipData{MotionPath=System.IO.Path.GetFullPath(path),Name=System.IO.Path.GetFileNameWithoutExtension(path),Duration=duration,Start=previous==null?Math.Max(0,_time):Math.Max(0,previous.Start+previous.Duration-blend),BlendIn=blend,SourceScale=scale};
         var candidate=new List<MotionClipData>(entry.Data.MotionClips){clip};((RiggedActor)entry.Node).SetMotionClips(PlayableClips(entry,candidate));entry.Data.MotionClips=candidate;entry.Data.MotionPath=clip.MotionPath;entry.Data.MotionName=clip.Name;entry.Data.SourceScale=scale;_selectedClipId=clip.Id;EnsureDuration(clip.Start+clip.Duration);RefreshTimelineSize();
     }
-    void EnsureDuration(double end){if(end<=_duration)return;_duration=Math.Min(MaxSceneDuration,Math.Ceiling(end));_scrub.MaxValue=_duration;_animationTimeRange.SetDocument(_duration,_fps);bool old=_refreshing;_refreshing=true;_durationField.Value=_duration;_refreshing=old;}
+    void EnsureDuration(double end){if(end<=_duration)return;_duration=Math.Ceiling(end);_scrub.MaxValue=_duration;_animationTimeRange.SetDocument(_duration,_fps);bool old=_refreshing;_refreshing=true;_durationField.Value=_duration;_refreshing=old;}
     void SelectTimelineClip(Entry entry,MotionClipData clip){_selectedClipId=clip.Id;Select(entry);ShowInspectorSection("Motion");RefreshSequenceInspector();_timeline.MarkMotionSelected(entry,clip);}
     void RefreshTimelineSize(){if(!_restoringEntries&&_timeline!=null){_timeline.UpdateMinimumHeight();_timeline.QueueRedraw();}}
     void SelectPathKey(Entry entry,int index)
@@ -444,7 +444,7 @@ public partial class GoPrevisApp
         if(input is InputEventMouseButton{ButtonIndex:MouseButton.Left,Pressed:false})return true;
         if(input is InputEventMouseButton {Pressed:true,ButtonIndex:MouseButton.Left} button)
         {
-            Vector3 origin=_editorCamera.ProjectRayOrigin(button.Position),ray=_editorCamera.ProjectRayNormal(button.Position);if(Math.Abs(ray.Y)>.0001f){float t=(SceneGroundHeight-origin.Y)/ray.Y;if(t>0&&_pathEntry!=null){var p=origin+ray*t;p.Y=SceneGroundHeight;if(Input.IsPhysicalKeyPressed(Key.Ctrl)){p.X=Mathf.Snapped(p.X,.25f);p.Z=Mathf.Snapped(p.Z,.25f);}_pathEntry.Data.Path.Points.Add(Array3(p));RefreshTimelineSize();DrawPaths();RefreshSequenceInspector();if(button.DoubleClick&&_pathEntry.Data.Path.Points.Count>=2)FinishDrawingPath();}}return true;
+            Vector3 origin=_editorCamera.PickRayOrigin(button.Position),ray=_editorCamera.PickRayNormal(button.Position);if(Math.Abs(ray.Y)>.0001f){float t=(SceneGroundHeight-origin.Y)/ray.Y;if(t>0&&_pathEntry!=null){var p=origin+ray*t;p.Y=SceneGroundHeight;if(Input.IsPhysicalKeyPressed(Key.Ctrl)){p.X=Mathf.Snapped(p.X,.25f);p.Z=Mathf.Snapped(p.Z,.25f);}_pathEntry.Data.Path.Points.Add(Array3(p));RefreshTimelineSize();DrawPaths();RefreshSequenceInspector();if(button.DoubleClick&&_pathEntry.Data.Path.Points.Count>=2)FinishDrawingPath();}}return true;
         }
         return false;
     }

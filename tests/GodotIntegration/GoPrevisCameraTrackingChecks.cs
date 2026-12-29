@@ -48,7 +48,7 @@ public partial class GoPrevisApp
             Check(smooth.Origin.DistanceTo(exact.Origin)>.05f,"positive smoothness visibly eases behind the desired follow position");
             foreach(double t in new[]{.1,1.8,6.9,2.2,0,7.9})SetTime(t);SetTime(4.37);
             Check(camera.Rig.GlobalTransform.IsEqualApprox(smooth),"combined position and rotation smoothing depends only on absolute time, not prior playback frames");
-            int fps=_fps;bool frameIndependent=true;foreach(int rate in new[]{12,15,25,30,60}){_fps=rate;SetTime(4.37);frameIndependent&=camera.Rig.GlobalTransform.IsEqualApprox(smooth);}_fps=fps;
+            double fps=_fps;bool frameIndependent=true;foreach(int rate in new[]{12,15,25,30,60}){_fps=rate;SetTime(4.37);frameIndependent&=camera.Rig.GlobalTransform.IsEqualApprox(smooth);}_fps=fps;
             Check(frameIndependent,"smooth tracking uses the same absolute pose for animation and film frame rates");
             var small=CameraTrackingRuntime.Filter(t=>new TrackingTargetPose(new Vector3((float)t,0,0),Basis.Identity),4,.2).Position;
             var large=CameraTrackingRuntime.Filter(t=>new TrackingTargetPose(new Vector3((float)t,0,0),Basis.Identity),4,.8).Position;
