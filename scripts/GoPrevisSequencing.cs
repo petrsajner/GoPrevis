@@ -78,12 +78,12 @@ public partial class GoPrevisApp
     {
         if(_restoringEntries||_cameraChoice==null)return;bool old=_refreshing;_refreshing=true;_cameraChoice.Clear();
         for(int i=0;i<_cameras.Count;i++){_cameraChoice.AddItem(_cameras[i].Name);if(_cameras[i].Rig==_shot)_cameraChoice.Select(i);}
-        _refreshing=old;RefreshTimelineSize();
+        _refreshing=old;RefreshCameraStoryboardStrip();RefreshTimelineSize();
     }
     void SetActiveCamera(string id)
     {
         var camera=_cameras.FirstOrDefault(c=>c.Id==id);if(camera==null)return;
-        _shot=camera.Rig;RefreshCameraChoices();RefreshCameraStoryboardStrip();RefreshObjects();if(_previewCamera!=null){SetTime(_time);if(_pilot)_editorCamera.GlobalTransform=_shot.GlobalTransform;UpdatePreview();}
+        _shot=camera.Rig;RefreshCameraChoices();RefreshObjects();if(_previewCamera!=null){SetTime(_time);if(_pilot)_editorCamera.GlobalTransform=_shot.GlobalTransform;UpdatePreview();}
     }
     void AddCameraFromView(bool duplicate)
     {
@@ -117,9 +117,9 @@ public partial class GoPrevisApp
         _sourceScale=Spin(.0001,10,.001,.01);Field("Source metres/unit",_sourceScale);
         _clipStart.ValueChanged+=v=>EditClip(c=>c.Start=v);_clipLength.ValueChanged+=v=>EditClip(c=>c.Duration=v);_clipOffset.ValueChanged+=v=>EditClip(c=>c.SourceOffset=v);
         _clipBlend.ValueChanged+=v=>EditClip(c=>{c.BlendIn=v;var prev=_selected!.Data.MotionClips.Where(p=>p.Id!=c.Id&&p.Start<=c.Start).OrderBy(p=>p.Start).LastOrDefault();if(prev!=null)c.Start=Math.Max(0,prev.Start+prev.Duration-Math.Min(v,Math.Min(prev.Duration,c.Duration)));});
-        _speed.ValueChanged+=v=>{if(SelectedClip!=null)EditClip(c=>c.Speed=v);else if(!_refreshing&&_selected!=null){_selected.Data.Speed=v;SetTime(_time);}};
+        _speed.ValueChanged+=v=>{if(SelectedClip!=null)EditClip(c=>c.Speed=v);else if(!_refreshing&&_selected!=null){PushUndo();_selected.Data.Speed=v;SetTime(_time);}};
         _sourceScale.ValueChanged+=v=>EditClip(c=>c.SourceScale=(float)v);
-        _loop=new CheckButton {Text="Loop source"};_inPlace=new CheckButton {Text="In-place clip"};_loop.Toggled+=v=>{if(SelectedClip!=null)EditClip(c=>c.Loop=v);else if(!_refreshing&&_selected!=null){_selected.Data.Loop=v;SetTime(_time);}};_inPlace.Toggled+=v=>EditClip(c=>c.InPlace=v);_inspector.AddChild(_loop);_inspector.AddChild(_inPlace);
+        _loop=new CheckButton {Text="Loop source"};_inPlace=new CheckButton {Text="In-place clip"};_loop.Toggled+=v=>{if(SelectedClip!=null)EditClip(c=>c.Loop=v);else if(!_refreshing&&_selected!=null){PushUndo();_selected.Data.Loop=v;SetTime(_time);}};_inPlace.Toggled+=v=>EditClip(c=>c.InPlace=v);_inspector.AddChild(_loop);_inspector.AddChild(_inPlace);
         _animationChoice=new OptionButton();_animationChoice.ItemSelected+=i=>{if(_refreshing||_selected?.Player==null)return;PushUndo();_selected.Animation=_animationChoice.GetItemText((int)i);if(_selected.NativeTrack!=null){var clip=SelectedClip;if(clip!=null){clip.IsPlaceholder=false;clip.SourceAnimation=_selected.Animation;clip.Name=_selected.Animation;clip.SourceOffset=0;RebuildTrack(_selected);}else InitializeNativeClip(_selected);}else _selected.Player.Play(_selected.Animation);SetTime(_time);};_inspector.AddChild(_animationChoice);
         _pathHeader=Text("OBJECT PATH",12,true);_inspector.AddChild(_pathHeader);
         _pathInfo=Text("No path drawn.",11,true);_pathInfo.AutowrapMode=TextServer.AutowrapMode.WordSmart;_inspector.AddChild(_pathInfo);
@@ -135,6 +135,12 @@ public partial class GoPrevisApp
         _inspector.AddChild(Row(_pathInsertPointButton,_pathDeletePointButton));
         _inspector.AddChild(Text("3D viewport: drag waypoint circles to move (Shift = height, Ctrl = snap) · Alt+Click segment to insert.",10,true));
         ShowInspectorSection("Object");
+    }
+    void RefreshFrameSteps()
+    {
+        if(_clipStart==null)return;bool before=_refreshing;_refreshing=true;
+        foreach(var field in new[]{_clipStart,_clipLength,_clipOffset,_pathStart,_pathKeyTime})field.Step=1.0/_fps;
+        _refreshing=before;
     }
     void ShowInspectorSection(string section)
     {
@@ -172,13 +178,16 @@ public partial class GoPrevisApp
         try{edit(SelectedClip);SelectedClip.IsPlaceholder=false;RebuildTrack(_selected);EnsureDuration(_selected.Data.MotionClips.Max(c=>c.Start+c.Duration));SetTime(_time);RefreshSequenceInspector();}catch(Exception ex){_selected.Data.MotionClips=before;RebuildTrack(_selected);Error(ex.Message);RefreshSequenceInspector();}
     }
     void RemoveSelectedClip(){if(_selected==null||SelectedClip==null)return;_timeline.SelectMotionClip(_selected,SelectedClip);_timeline.DeleteSelectedItems();}
-    void RebuildTrack(Entry entry){if(entry.Node is RiggedActor actor)actor.SetMotionClips(entry.Data.MotionClips);else if(entry.NativeTrack!=null)entry.NativeTrack.SetClips(entry.Data.MotionClips);entry.Data.MotionPath=entry.Data.MotionClips.FirstOrDefault()?.MotionPath;entry.Data.MotionName=entry.Data.MotionClips.FirstOrDefault()?.Name;RefreshTimelineSize();}
+    // A clip whose BVH cannot be found stays in the project and on the timeline; the actor plays the others.
+    static MotionClipData[] PlayableClips(Entry entry,IEnumerable<MotionClipData> clips)=>
+        clips.Where(c=>string.IsNullOrWhiteSpace(c.MotionPath)||!entry.MotionProblems.ContainsKey(System.IO.Path.GetFullPath(c.MotionPath))&&(AssetLocator.Exists(c.MotionPath)||((RiggedActor)entry.Node).HasMotionSource(c.MotionPath))).ToArray();
+    void RebuildTrack(Entry entry){if(entry.Node is RiggedActor actor)actor.SetMotionClips(PlayableClips(entry,entry.Data.MotionClips));else if(entry.NativeTrack!=null)entry.NativeTrack.SetClips(entry.Data.MotionClips);entry.Data.MotionPath=entry.Data.MotionClips.FirstOrDefault()?.MotionPath;entry.Data.MotionName=entry.Data.MotionClips.FirstOrDefault()?.Name;RefreshTimelineSize();}
     void AppendMotion(Entry entry,string path,float scale)
     {
         var source=BvhMotion.FromFile(path);var previous=entry.Data.MotionClips.OrderBy(c=>c.Start).LastOrDefault();double duration=source.DurationSeconds;
         double blend=previous==null?0:Math.Min(.3,Math.Min(previous.Duration,duration)*.25);
         var clip=new MotionClipData{MotionPath=System.IO.Path.GetFullPath(path),Name=System.IO.Path.GetFileNameWithoutExtension(path),Duration=duration,Start=previous==null?Math.Max(0,_time):Math.Max(0,previous.Start+previous.Duration-blend),BlendIn=blend,SourceScale=scale};
-        var candidate=new List<MotionClipData>(entry.Data.MotionClips){clip};((RiggedActor)entry.Node).SetMotionClips(candidate);entry.Data.MotionClips=candidate;entry.Data.MotionPath=clip.MotionPath;entry.Data.MotionName=clip.Name;entry.Data.SourceScale=scale;_selectedClipId=clip.Id;EnsureDuration(clip.Start+clip.Duration);RefreshTimelineSize();
+        var candidate=new List<MotionClipData>(entry.Data.MotionClips){clip};((RiggedActor)entry.Node).SetMotionClips(PlayableClips(entry,candidate));entry.Data.MotionClips=candidate;entry.Data.MotionPath=clip.MotionPath;entry.Data.MotionName=clip.Name;entry.Data.SourceScale=scale;_selectedClipId=clip.Id;EnsureDuration(clip.Start+clip.Duration);RefreshTimelineSize();
     }
     void EnsureDuration(double end){if(end<=_duration)return;_duration=Math.Min(MaxSceneDuration,Math.Ceiling(end));_scrub.MaxValue=_duration;_animationTimeRange.SetDocument(_duration,_fps);bool old=_refreshing;_refreshing=true;_durationField.Value=_duration;_refreshing=old;}
     void SelectTimelineClip(Entry entry,MotionClipData clip){_selectedClipId=clip.Id;Select(entry);ShowInspectorSection("Motion");RefreshSequenceInspector();_timeline.MarkMotionSelected(entry,clip);}

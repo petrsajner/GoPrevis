@@ -60,7 +60,7 @@ public static class AssetRuntimeCache
         if (string.IsNullOrWhiteSpace(path)) throw new FormatException("Choose a BVH motion file.");
         try
         {
-            string fullPath = Path.GetFullPath(path);
+            string fullPath = AssetLocator.Locate(path);
             var info = new FileInfo(fullPath);
             if (!info.Exists) throw new FileNotFoundException("Could not find BVH file.", fullPath);
             if (info.Length > 256L * 1024 * 1024)
@@ -120,7 +120,7 @@ public static class AssetRuntimeCache
     public static Node InstantiateModel(string path, Node3D sceneRoot, bool deferStaticCollisions = false)
     {
         if (string.IsNullOrWhiteSpace(path)) throw new InvalidDataException("The model path is missing.");
-        string fullPath = Path.GetFullPath(path);
+        string fullPath = AssetLocator.Locate(path);
         var info = new FileInfo(fullPath);
         if (!info.Exists) throw new InvalidDataException("The model file could not be found: " + Path.GetFileName(fullPath));
 

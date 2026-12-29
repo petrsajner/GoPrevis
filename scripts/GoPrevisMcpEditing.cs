@@ -219,7 +219,12 @@ public partial class GoPrevisApp
                     item.Appearance.PartOverrides.Add(ov);
                 }
                 if (op["image"]?.GetValue<string>() is { Length: > 0 } relImg)
-                    ov.AlbedoTexturePath = FindMcpImage(relImg);
+                {
+                    string image = FindMcpImage(relImg);
+                    using var decoded = Image.LoadFromFile(image);
+                    if (decoded == null || decoded.IsEmpty()) throw new InvalidOperationException("Could not decode part override image: " + relImg);
+                    ov.AlbedoTexturePath = image;
+                }
                 if (op["color"] != null)
                 {
                     var col = op["color"]!.Deserialize<float[]>() ?? Array.Empty<float>();

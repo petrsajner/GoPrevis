@@ -17,7 +17,7 @@ public partial class GoPrevisApp
 
     void OpenCommandPalette()
     {
-        if (IsBusy) return;
+        if(OperationRunning())return;
         EnsureCommandPaletteBuilt();
         _commandPaletteAll = BuildCommandPaletteEntries();
         _commandPaletteInput!.Text = "";

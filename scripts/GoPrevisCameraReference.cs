@@ -48,17 +48,18 @@ public partial class GoPrevisApp
         try
         {
             if(string.IsNullOrEmpty(_referenceLoadedPath)||_referenceDisposed){previous?.Pause();return;}
-            if(!File.Exists(_referenceLoadedPath)){previous?.Pause();throw new FileNotFoundException("Camera reference is missing: "+Path.GetFileName(_referenceLoadedPath));}
-            string extension=Path.GetExtension(_referenceLoadedPath).ToLowerInvariant();_referenceIsVideo=extension is ".mp4" or ".mov" or ".mkv" or ".webm" or ".avi" or ".m4v" or ".ogv";
+            string source=AssetLocator.Locate(_referenceLoadedPath);
+            if(!File.Exists(source)){previous?.Pause();throw new FileNotFoundException("Camera reference is missing: "+Path.GetFileName(_referenceLoadedPath));}
+            string extension=Path.GetExtension(source).ToLowerInvariant();_referenceIsVideo=extension is ".mp4" or ".mov" or ".mkv" or ".webm" or ".avi" or ".m4v" or ".ogv";
             if(_referenceIsVideo)
             {
-                Status("Loading camera video · "+Path.GetFileName(_referenceLoadedPath)+"…");string key=ReferenceSourceKey(_referenceLoadedPath);
+                Status("Loading camera video · "+Path.GetFileName(_referenceLoadedPath)+"…");string key=ReferenceSourceKey(source);
                 ReferenceVideoStream stream;
                 if(_referenceVideos.TryGetValue(key,out var cached)&&cached.Stream.Error==null)stream=cached.Stream;
                 else
                 {
                     if(cached.Stream!=null){cached.Stream.Dispose();_referenceVideos.Remove(key);}
-                    previous?.Pause();stream=await ReferenceVideoStream.OpenAsync(ShotVideoEncoder.FindBinary("ffmpeg"),ShotVideoEncoder.FindBinary("ffprobe"),_referenceLoadedPath,cancellation);
+                    previous?.Pause();stream=await ReferenceVideoStream.OpenAsync(ShotVideoEncoder.FindBinary("ffmpeg"),ShotVideoEncoder.FindBinary("ffprobe"),source,cancellation);
                     if(generation!=_referenceGeneration||_referenceDisposed){stream.Dispose();return;}
                     _referenceVideos[key]=(stream,++_referenceVideoUse);
                     while(_referenceVideos.Count>2)
@@ -81,7 +82,7 @@ public partial class GoPrevisApp
             }
             else
             {
-                previous?.Pause();using var image=Image.LoadFromFile(_referenceLoadedPath);if(image==null||image.IsEmpty())throw new InvalidDataException("The reference image could not be read.");
+                previous?.Pause();using var image=Image.LoadFromFile(source);if(image==null||image.IsEmpty())throw new InvalidDataException("The reference image could not be read.");
                 _cameraReferenceTexture=ImageTexture.CreateFromImage(image);RedrawCameraReference();
             }
             if(generation==_referenceGeneration&&!_referenceDisposed)Status("Camera background loaded · "+Path.GetFileName(_referenceLoadedPath)+" · editor only.");

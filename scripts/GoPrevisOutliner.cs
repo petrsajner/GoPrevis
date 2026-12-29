@@ -228,7 +228,7 @@ public partial class GoPrevisApp
         lockPopup.AddItem("Exit Solo / Isolate", 4);
         lockPopup.IdPressed += id =>
         {
-            if (IsBusy) return;
+            if(OperationRunning())return;
             switch (id)
             {
                 case 0: LockEnvironmentObjects(); break;
@@ -645,7 +645,7 @@ public partial class GoPrevisApp
 
     void HandleOutlinerContextMenuAction(long id)
     {
-        if (IsBusy) return;
+        if(OperationRunning())return;
         switch (id)
         {
             case 1: FrameSelected(); break;

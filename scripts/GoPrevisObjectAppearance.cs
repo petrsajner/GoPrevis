@@ -84,19 +84,21 @@ public partial class GoPrevisApp
         !string.IsNullOrWhiteSpace(ov.AlbedoTexturePath) || ov.AlbedoColor != null || ov.Unshaded.HasValue ||
         ov.DoubleSided.HasValue || !string.IsNullOrWhiteSpace(ov.AlphaMode) || ov.Roughness.HasValue ||
         ov.Metallic.HasValue || ov.UvScale != null || ov.UvOffset != null;
-    static BaseMaterial3D BuildPartOverrideMaterial(Material? source, PartOverrideData ov)
+    BaseMaterial3D BuildPartOverrideMaterial(Material? source, PartOverrideData ov)
     {
         BaseMaterial3D mat = source is BaseMaterial3D existing ? (BaseMaterial3D)existing.Duplicate() : new StandardMaterial3D { Roughness = 0.85f };
         mat.ResourceName = "GoPrevis part override";
-        if (!string.IsNullOrWhiteSpace(ov.AlbedoTexturePath))
+        // The part keeps its other settings while its image is missing; the missing files dialog offers to find it.
+        if (AssetLocator.Exists(ov.AlbedoTexturePath))
         {
-            if (!System.IO.File.Exists(ov.AlbedoTexturePath))
-                throw new System.IO.FileNotFoundException("Part override texture not found: " + System.IO.Path.GetFileName(ov.AlbedoTexturePath), ov.AlbedoTexturePath);
-            using var img = Image.LoadFromFile(ov.AlbedoTexturePath);
-            if (img == null || img.IsEmpty())
-                throw new InvalidOperationException("Could not decode part override image: " + System.IO.Path.GetFileName(ov.AlbedoTexturePath));
-            mat.AlbedoTexture = ImageTexture.CreateFromImage(img);
-            if (ov.AlbedoColor == null) mat.AlbedoColor = Colors.White;
+            using var img = Image.LoadFromFile(AssetLocator.Locate(ov.AlbedoTexturePath!));
+            if (img == null || img.IsEmpty()) _unreadableImages.Add(ov.AlbedoTexturePath!);
+            else
+            {
+                _unreadableImages.Remove(ov.AlbedoTexturePath!);
+                mat.AlbedoTexture = ImageTexture.CreateFromImage(img);
+                if (ov.AlbedoColor == null) mat.AlbedoColor = Colors.White;
+            }
         }
         if (ov.AlbedoColor is { Length: >= 3 } col)
             mat.AlbedoColor = new Color(col[0], col[1], col[2], col.Length >= 4 ? col[3] : 1f);

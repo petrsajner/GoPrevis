@@ -32,6 +32,9 @@ public sealed class ProjectDocumentStore
 
     public int MaxUndoSteps { get; set; } = DefaultMaxUndoSteps;
     public long Revision { get; private set; }
+    /// <summary>Changes with every edit the dirty check notices, including edits without an Undo step.</summary>
+    public long ContentVersion { get; private set; }
+    string _lastContentHash = "";
     public bool IsDirty { get; private set; }
     public bool DirtyTrackingReady { get; private set; }
     public int DirtyTrackingSuspended { get; set; }
@@ -182,6 +185,7 @@ public sealed class ProjectDocumentStore
     {
         if (!DirtyTrackingReady || DirtyTrackingSuspended > 0) return;
         string hash = computeContentHash();
+        if (hash != _lastContentHash) { _lastContentHash = hash; ContentVersion++; }
         SetDirty(!IsCleanHash(projectPath, hash));
     }
 

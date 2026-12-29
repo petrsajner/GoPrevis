@@ -30,11 +30,11 @@ public partial class GoPrevisApp
 
         var fileMenu=new MenuButton{Text="File",FocusMode=FocusModeEnum.None};
         var filePopup=fileMenu.GetPopup();
-        foreach(var (id,title) in new[]{(0,"New scene"),(1,"Open project…"),(2,"Save project"),(8,"Save project as…"),(3,"Import motion…"),(4,"Import 3D model…"),(5,"Export shot…"),(6,"Export frame…"),(7,"Open car chase demo")})filePopup.AddItem(title,id);
-        filePopup.IdPressed+=id=>{if(IsBusy)return;switch(id){case 0:NewScene();break;case 1:OpenProject();break;case 2:SaveProject();break;case 3:ImportMotion();break;case 4:ImportModel();break;case 5:OpenShotExport();break;case 6:ExportFrame();break;case 7:OpenCarChaseDemo();break;case 8:SaveProjectAs();break;}};
+        foreach(var (id,title) in new[]{(0,"New scene"),(1,"Open project…"),(2,"Save project"),(8,"Save project as…"),(13,"Missing files…"),(3,"Import motion…"),(4,"Import 3D model…"),(5,"Export shot…"),(6,"Export frame…"),(7,"Open car chase demo")})filePopup.AddItem(title,id);
+        filePopup.IdPressed+=id=>{if(id==2){SaveProject();return;}if(OperationRunning())return;switch(id){case 0:NewScene();break;case 1:OpenProject();break;case 2:SaveProject();break;case 3:ImportMotion();break;case 4:ImportModel();break;case 5:OpenShotExport();break;case 6:ExportFrame();break;case 7:OpenCarChaseDemo();break;case 8:SaveProjectAs();break;case 13:ShowMissingFiles();break;}};
         var editMenu=new MenuButton{Text="Edit",FocusMode=FocusModeEnum.None};
         foreach(var item in new[]{"Undo","Redo","Duplicate selected","Group under Null (Ctrl+G)","Delete selected"})editMenu.GetPopup().AddItem(item);
-        editMenu.GetPopup().IdPressed+=id=>{if(IsBusy)return;switch(id){case 0:Undo();break;case 1:Redo();break;case 2:DuplicateSelected();break;case 3:GroupSelectedUnderNull();break;case 4:DeleteSelected();break;}};
+        editMenu.GetPopup().IdPressed+=id=>{if(OperationRunning())return;switch(id){case 0:Undo();break;case 1:Redo();break;case 2:DuplicateSelected();break;case 3:GroupSelectedUnderNull();break;case 4:DeleteSelected();break;}};
         ConfigureTimelineEditMenu(editMenu.GetPopup());
 
         var addMenu=new MenuButton{Text="Add",FocusMode=FocusModeEnum.None};
@@ -48,7 +48,7 @@ public partial class GoPrevisApp
         addPopup.AddItem("Duplicate active camera",3);
         addPopup.AddSeparator();
         addPopup.AddItem("Blockout box",4);
-        addPopup.IdPressed+=id=>{if(IsBusy)return;switch(id){case 0:AddSceneLight("point_light");break;case 1:AddSceneLight("directional_light");break;case 2:AddCameraFromView(false);break;case 3:AddCameraFromView(true);break;case 4:AddFromLibrary("box");break;case 5:AddNullHelper();break;}};
+        addPopup.IdPressed+=id=>{if(OperationRunning())return;switch(id){case 0:AddSceneLight("point_light");break;case 1:AddSceneLight("directional_light");break;case 2:AddCameraFromView(false);break;case 3:AddCameraFromView(true);break;case 4:AddFromLibrary("box");break;case 5:AddNullHelper();break;}};
 
         var viewMenu=new MenuButton{Text="View",FocusMode=FocusModeEnum.None};
         var viewPopup=viewMenu.GetPopup();
@@ -65,7 +65,7 @@ public partial class GoPrevisApp
         viewPopup.AddSeparator();
         viewPopup.AddItem("Toggle Rule of thirds",9);
         viewPopup.AddItem("Toggle Safe frames",10);
-        viewPopup.IdPressed+=id=>{if(IsBusy)return;switch(id){case 0:SetEditorAxisView("Perspective");break;case 1:SetEditorAxisView("Top");break;case 2:SetEditorAxisView("Front");break;case 3:SetEditorAxisView("Right");break;case 4:SetEditorAxisView("Back");break;case 5:SetEditorAxisView("Left");break;case 6:TogglePilot();break;case 7:FrameSelected();break;case 8:if(_pilot)TogglePilot();ResetEditorView();RefreshViewportViewMenu();break;case 9:ChangeSceneSetting(s=>s.ShowRuleOfThirds=!s.ShowRuleOfThirds);break;case 10:ChangeSceneSetting(s=>s.ShowSafeFrames=!s.ShowSafeFrames);break;}};
+        viewPopup.IdPressed+=id=>{if(OperationRunning())return;switch(id){case 0:SetEditorAxisView("Perspective");break;case 1:SetEditorAxisView("Top");break;case 2:SetEditorAxisView("Front");break;case 3:SetEditorAxisView("Right");break;case 4:SetEditorAxisView("Back");break;case 5:SetEditorAxisView("Left");break;case 6:TogglePilot();break;case 7:FrameSelected();break;case 8:if(_pilot)TogglePilot();ResetEditorView();RefreshViewportViewMenu();break;case 9:ChangeSceneSetting(s=>s.ShowRuleOfThirds=!s.ShowRuleOfThirds);break;case 10:ChangeSceneSetting(s=>s.ShowSafeFrames=!s.ShowSafeFrames);break;}};
 
         var toolsMenu=new MenuButton{Text="Tools",FocusMode=FocusModeEnum.None};
         var toolsPopup=toolsMenu.GetPopup();
@@ -76,7 +76,7 @@ public partial class GoPrevisApp
         toolsPopup.AddItem("Python environment…",952);
         toolsPopup.IdPressed+=id=>
         {
-            if(IsBusy)return;
+            if(OperationRunning())return;
             if(id==949){OpenCommandPalette();return;}
             if(id==950){OpenPreferencesDialog();return;}
             if(id!=952)return;
@@ -221,7 +221,7 @@ public partial class GoPrevisApp
         InstallAnimationWorkspace(timelinePane,tracksPanel);BuildAnimatedPropertyInspector();
         _status=Text("Ready",11,true);_status.ClipText=true;_status.SizeFlagsHorizontal=SizeFlags.ExpandFill;_status.TooltipText="RMB orbit · MMB pan · Alt+MMB zoom · Shift: 3D transforms · F frame selection";_layoutRoot.AddChild(CompactPanel(Row(_status,Text(AppCopyright,10,true)),6,1));
 
-        _fileDialog=new FileDialog{Access=FileDialog.AccessEnum.Filesystem,UseNativeDialog=false};_fileDialog.FileSelected+=path=>{var action=_fileAction;_fileAction=null;_fileCancelled=null;_fileDialog.Hide();try{action?.Invoke(path);}catch(Exception ex){Error(ex.Message);}};_fileDialog.Canceled+=()=>{var cancelled=_fileCancelled;_fileCancelled=null;_fileAction=null;cancelled?.Invoke();};AddChild(_fileDialog);
+        _fileDialog=new FileDialog{Access=FileDialog.AccessEnum.Filesystem,UseNativeDialog=false};void Chosen(string path){var action=_fileAction;_fileAction=null;_fileCancelled=null;_fileDialog.Hide();try{action?.Invoke(path);}catch(Exception ex){Error(ex.Message);}}_fileDialog.FileSelected+=Chosen;_fileDialog.DirSelected+=Chosen;_fileDialog.Canceled+=()=>{var cancelled=_fileCancelled;_fileCancelled=null;_fileAction=null;cancelled?.Invoke();};AddChild(_fileDialog);
         _message=new AcceptDialog{Title="GoPrevis"};AddChild(_message);
         Resized+=ApplyResponsiveLayout;ApplyResponsiveLayout();Callable.From(ApplyResponsiveLayout).CallDeferred();
     }

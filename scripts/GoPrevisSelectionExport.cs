@@ -364,7 +364,7 @@ public partial class GoPrevisApp
             }
             else
             {
-                WritePlainProjectDocument(subset, stagedFile);
+                WritePlainProjectDocument(subset, stagedFile, out _);
                 string stagedAssets = Path.ChangeExtension(stagedFile, ".assets");
                 if (overwrite && Directory.Exists(targetAssets)) Directory.Delete(targetAssets, true);
                 Directory.Move(stagedAssets, targetAssets);

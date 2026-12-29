@@ -36,7 +36,7 @@ public partial class GoPrevisApp
     void ApplyProjectSetup(ProjectSetupData? setup)
     {
         var next=new ProjectSetupData{Width=setup?.Width??1920,Height=setup?.Height??1080}.ValidatedCopy();
-        _projectSetup=next;
+        _projectSetup=next;RefreshFrameSteps();
         if(_fpsChoice!=null){bool before=_refreshing;_refreshing=true;EnsureOptionId(_fpsChoice,_fps,_fps.ToString(CultureInfo.InvariantCulture));_fpsChoice.Select(Enumerable.Range(0,_fpsChoice.ItemCount).First(i=>_fpsChoice.GetItemId(i)==_fps));_refreshing=before;}
         if(_projectSetupButton!=null)_projectSetupButton.Text="Project · "+ProjectAspectLabel+" · "+_fps+" fps";
         if(_previewAspect!=null)_previewAspect.Ratio=ProjectAspect;

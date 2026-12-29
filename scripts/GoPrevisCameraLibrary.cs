@@ -10,43 +10,47 @@ public partial class GoPrevisApp
 {
     string _framingSubjectId="";
     readonly List<(string Id,Button Card)> _cameraStripButtons=new();
+    VBoxContainer? _cameraStrip;
+    Label? _cameraStripTitle;
     void RefreshCameraStoryboardStrip()
     {
-        for(int i=_cameraStripButtons.Count-1;i>=0;i--)
+        if(!GodotObject.IsInstanceValid(_cameraStrip))return;
+        if(!_cameraStripButtons.Select(item=>item.Id).SequenceEqual(_cameras.Select(cam=>cam.Id)))FillCameraStoryboardStrip();
+        foreach(var (id,card) in _cameraStripButtons)
         {
-            var (id,card)=_cameraStripButtons[i];
-            if(!GodotObject.IsInstanceValid(card)){_cameraStripButtons.RemoveAt(i);continue;}
-            var cam=_cameras.FirstOrDefault(c=>c.Id==id);
-            if(cam==null)continue;
+            var cam=_cameras.First(c=>c.Id==id);
             bool active=cam.Rig==_shot;
             card.ButtonPressed=active;
             card.Text=$"{(active?"● ":"○ ")}{cam.Name}  ·  {cam.Rig.FocalLengthMm:0.#} mm";
             card.Icon=UiIcon("camera",active?new Color("c3aeff"):new Color("8a869e"),13);
+            card.TooltipText=$"Activate {cam.Name} ({cam.Rig.FocalLengthMm:0.#} mm)";
+        }
+    }
+    void FillCameraStoryboardStrip()
+    {
+        // Queued for deletion rather than freed: the click that changed the cameras may come from one of these cards.
+        foreach(Node child in _cameraStrip!.GetChildren()){_cameraStrip.RemoveChild(child);child.QueueFree();}
+        _cameraStripButtons.Clear();_cameraStripTitle!.Text=$"SCENE CAMERAS · {_cameras.Count}";
+        foreach(var cam in _cameras)
+        {
+            string id=cam.Id;
+            var card=Button(cam.Name,()=>{if(_cameras.FirstOrDefault(c=>c.Id==id) is {} camera)SelectCamera(camera);RefreshCameraStoryboardStrip();},true);
+            card.Alignment=HorizontalAlignment.Left;card.ClipText=true;card.AddThemeFontSizeOverride("font_size",11);
+            var pressed=CompactStyle(new Color("322a44"),6,4);pressed.BorderColor=new Color("8973c7");pressed.SetBorderWidthAll(1);
+            card.AddThemeStyleboxOverride("normal",CompactStyle(new Color("1e1e25"),6,4));
+            card.AddThemeStyleboxOverride("hover",CompactStyle(new Color("2a2835"),6,4));
+            card.AddThemeStyleboxOverride("pressed",pressed);
+            _cameraStrip.AddChild(card);_cameraStripButtons.Add((id,card));
         }
     }
     void BuildIllustratedCameraLibrary()
     {
-        _cameraStripButtons.Clear();
-        var stripHeader=Row(Text($"SCENE CAMERAS · {_cameras.Count}",10,true),Space(),Button("+ New",()=>AddCameraFromView(false)),Button("Dup",()=>AddCameraFromView(true)));
+        _cameraStripTitle=Text("",10,true);var stripHeader=Row(_cameraStripTitle,Space(),Button("+ New",()=>AddCameraFromView(false)),Button("Dup",()=>AddCameraFromView(true)));
         foreach(var b in stripHeader.GetChildren().OfType<Button>()){b.AddThemeFontSizeOverride("font_size",10);b.AddThemeStyleboxOverride("normal",CompactStyle(new Color("24232b"),5,2));}
         _library.AddChild(stripHeader);
-        var camStrip=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};camStrip.AddThemeConstantOverride("separation",3);
-        foreach(var cam in _cameras)
-        {
-            var captured=cam;bool active=captured.Rig==_shot;
-            var card=Button($"{(active?"● ":"○ ")}{captured.Name}  ·  {captured.Rig.FocalLengthMm:0.#} mm",()=>{SelectCamera(captured);RefreshCameraStoryboardStrip();},true);
-            card.ButtonPressed=active;card.Alignment=HorizontalAlignment.Left;card.ClipText=true;card.AddThemeFontSizeOverride("font_size",11);
-            card.Icon=UiIcon("camera",active?new Color("c3aeff"):new Color("8a869e"),13);
-            var cNormal=CompactStyle(new Color("1e1e25"),6,4);
-            var cActive=CompactStyle(new Color("322a44"),6,4);cActive.BorderColor=new Color("8973c7");cActive.SetBorderWidthAll(1);
-            card.AddThemeStyleboxOverride("normal",cNormal);
-            card.AddThemeStyleboxOverride("hover",CompactStyle(new Color("2a2835"),6,4));
-            card.AddThemeStyleboxOverride("pressed",cActive);
-            card.TooltipText=$"Activate {captured.Name} ({captured.Rig.FocalLengthMm:0.#} mm)";
-            camStrip.AddChild(card);
-            _cameraStripButtons.Add((captured.Id,card));
-        }
-        _library.AddChild(camStrip);
+        _cameraStrip=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};_cameraStrip.AddThemeConstantOverride("separation",3);
+        FillCameraStoryboardStrip();RefreshCameraStoryboardStrip();
+        _library.AddChild(_cameraStrip);
         _library.AddChild(new HSeparator());
         var filter=new OptionButton{FitToLongestItem=false};foreach(string choice in new[]{"All camera presets","Framing","Basic movements","Aerial movements"})filter.AddItem(choice);_library.AddChild(filter);
         var search=new LineEdit{PlaceholderText="Search camera presets…",ClearButtonEnabled=true};_library.AddChild(search);

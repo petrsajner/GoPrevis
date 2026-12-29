@@ -145,7 +145,7 @@ public partial class GoPrevisApp
             }
             foreach(var clip in source.MotionClips)
             {
-                if(preset.RigKind=="Human"&&!File.Exists(clip.MotionPath)){reason="The saved motion source is unavailable. Restore the animation library's sources folder.";return false;}
+                if(preset.RigKind=="Human"&&!AssetLocator.Exists(clip.MotionPath)){reason="The saved motion source is unavailable. Restore the animation library's sources folder.";return false;}
                 if(preset.RigKind=="Native"&&target.Player?.HasAnimation(clip.SourceAnimation??clip.Name)!=true){reason="The selected rig does not contain the saved source motion.";return false;}
             }
             if(source.PropertyAnimation.Channels.Keys.Any(k=>k.StartsWith("Light.",StringComparison.Ordinal))&&target.Data.Light==null){reason="This action contains animated light settings. Select a light object.";return false;}

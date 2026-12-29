@@ -25,7 +25,7 @@ public partial class GoPrevisApp
         if(copy.Human)
         {
             if(target.Node is not RiggedActor){reason="This human motion requires a prepared human character.";return false;}
-            if(string.IsNullOrWhiteSpace(copy.Clip.MotionPath)||!File.Exists(copy.Clip.MotionPath)){reason="The copied BVH source is no longer available. Restore its source file before pasting.";return false;}
+            if(string.IsNullOrWhiteSpace(copy.Clip.MotionPath)||!AssetLocator.Exists(copy.Clip.MotionPath)){reason="The copied BVH source is no longer available. Restore its source file before pasting.";return false;}
         }
         else
         {

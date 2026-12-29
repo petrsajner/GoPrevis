@@ -299,7 +299,7 @@ public partial class GoPrevisApp
         popup.AddItem("Camera (Dual view)", 2);
         popup.IdPressed += id =>
         {
-            if (IsBusy) return;
+            if(OperationRunning())return;
             ApplyWorkspacePreset(id switch { 1 => "Animate", 2 => "Camera", _ => "Layout" });
         };
         return _workspaceMenu;
@@ -607,7 +607,7 @@ public partial class GoPrevisApp
         _viewportContextMenu = new PopupMenu();
         _viewportContextMenu.IdPressed += id =>
         {
-            if (IsBusy) return;
+            if(OperationRunning())return;
             switch (id)
             {
                 case 1: FrameSelected(); break;

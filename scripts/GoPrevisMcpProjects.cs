@@ -1,6 +1,7 @@
 using Godot;
 using System;
 using System.IO;
+using System.Linq;
 using System.Text.Json.Nodes;
 
 namespace GoPrevis;
@@ -27,7 +28,8 @@ public partial class GoPrevisApp
 
     JsonObject McpProjectResult() => McpResult(new {
         project=ProjectDisplayName, projectPath=_projectPath, editorPid=System.Environment.ProcessId,
-        revision=McpDocumentRevision(),unsaved=_projectDirty,selectedId=McpSelection,time=_time
+        revision=McpDocumentRevision(),unsaved=_projectDirty,selectedId=McpSelection,time=_time,
+        missingFiles=MissingFiles().Select(file=>new{path=file.Path,usedBy=file.UsedBy,problem=file.Problem})
     });
 
     JsonObject McpOpenProject(JsonObject args)
@@ -75,7 +77,7 @@ public partial class GoPrevisApp
         if (File.Exists(target)||Directory.Exists(target)||!archive && (Directory.Exists(targetAssets)||File.Exists(targetAssets)))
             throw new IOException("Save As requires an unused project name and asset folder.");
         if (!Directory.Exists(folder)) throw new DirectoryNotFoundException("Choose an existing folder for Save As.");
-        // Write beside the destination. A missing model or texture leaves the new name available to retry.
+        // Write beside the destination. A failed save leaves the new name available to retry.
         string stage=Path.Combine(folder,".goprevis-save-"+Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(stage);
         string stagedFile=Path.Combine(stage,Path.GetFileName(target));
@@ -84,17 +86,17 @@ public partial class GoPrevisApp
         {
             if (archive)
             {
-                string baseDir=string.IsNullOrEmpty(_projectPath)?Directory.GetCurrentDirectory():Path.GetDirectoryName(Path.GetFullPath(_projectPath))!;
-                text=SceneArchive.Write(stagedFile,Snapshot(),baseDir,_time,WriteSceneInterchange,ConvertFbxToPortableModel);
-                File.Move(stagedFile,target);
+                text=WriteSceneArchive(stagedFile,new(),out var packed);
+                File.Move(stagedFile,target);RememberPackedAssets(target,packed);
             }
             else
             {
-                text=WritePlainProject(stagedFile);
+                text=WritePlainProjectDocument(Snapshot(),stagedFile,out var bundle);
                 string stagedAssets=Path.ChangeExtension(stagedFile,".assets");
                 Directory.Move(stagedAssets,targetAssets);
                 try { File.Move(stagedFile,target); }
                 catch { Directory.Move(targetAssets,stagedAssets); throw; }
+                bundle.Remember(target);
             }
         }
         finally { Directory.Delete(stage,true); }

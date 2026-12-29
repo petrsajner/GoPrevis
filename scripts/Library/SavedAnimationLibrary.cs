@@ -75,7 +75,7 @@ public static class SavedAnimationLibrary
         root??=StoragePath;var value=Copy(preset);value.Name=ValidName(value.Name);Validate(value);string file=FilePath(value.Id,root);Directory.CreateDirectory(root);
         if(value.Object!=null)foreach(var clip in value.Object.MotionClips.Where(c=>string.IsNullOrEmpty(c.SourceAnimation)&&!string.IsNullOrWhiteSpace(c.MotionPath)))
         {
-            string original=Path.IsPathRooted(clip.MotionPath)?clip.MotionPath:Path.Combine(root,clip.MotionPath);
+            string original=AssetLocator.Locate(Path.IsPathRooted(clip.MotionPath)?clip.MotionPath:Path.Combine(root,clip.MotionPath));
             if(!File.Exists(original))throw new FileNotFoundException("The motion source must be available before saving the animation.",original);
             using var input=File.OpenRead(original);
             string hash=Convert.ToHexString(SHA256.HashData(input)).ToLowerInvariant(),directory=Path.Combine(root,"sources"),target=Path.Combine(directory,hash+".bvh");Directory.CreateDirectory(directory);

@@ -37,7 +37,7 @@ public partial class GoPrevisApp
         formats.AddItem("Locate Blender…",3);
         formats.IdPressed+=id=>
         {
-            if(IsBusy)return;
+            if(OperationRunning())return;
             if(id==3){ChooseBlenderExecutable(path=>Status("Blender executable saved: "+path));return;}
             string ext=id switch {0=>".blend",1=>".glb",_=>".gltf"};
             if(ext==".blend" && ConfiguredBlender()==null)
