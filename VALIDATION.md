@@ -1,3 +1,10 @@
+# Development after 0.34.5 — a second paid run of AI Director
+
+- The same request, model and limit as before 0.34.5 (`--ai-grouping-live-test`, Gemini 4 Neon), now with reaches: 14 provider requests instead of 24, 0.63 instead of 1.98 million input tokens, three drafts instead of nine, 0.79 instead of 1.70 USD. One run each; the first one also came before two corrections it led to (`inspect_view` with `cameraId`, the summary), so not all of the difference is due to reaches.
+- The person grasps the mug at 2 s and holds it at the chest to the end. The model wrote two reaches and no arm rotations.
+- Found, not corrected: with the hand close to the chest and near the middle of the body the elbow goes behind the torso. The third draft was made to avoid it.
+- Found, not corrected: **left and right of prepared people are swapped.** A figure faces −Z, but its bones named Left are at +X, which is its right side; a figure facing the camera reaches with its left arm when told `RightHand`. Recordings that face +Z are reflected to match, so a right-handed movement is seen as left-handed, and the pose export names the joints by these bones.
+
 # GoPrevis 0.34.5 Alpha — reach for an object
 
 - One request with Gemini 4 Neon (`--ai-grouping-live-test`): a gazebo as a group with a dome, a finial that follows its top and four columns, a table, and a person who takes a mug at 2 s. All of it was made with the new fields: the finial goes from 3.7 to 4.3 m with a dome 0.6 m higher, and the mug keeps its distance from the hand from 2 s on. 24 provider requests, about 1.70 USD.
