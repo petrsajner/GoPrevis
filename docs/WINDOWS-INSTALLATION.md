@@ -71,4 +71,4 @@ To remove the application, open **Settings → Apps → Installed apps**, find *
 
 ## Build the installer from source
 
-Run `.\build.ps1 -Test` to export the application. On the build machine, run `.\build-installer.ps1` with Inno Setup and Python available. The packaging step fetches the locked CPython distribution and wheels, checks their hashes and builds the offline component installer. Subsequent builds can use the local download cache. The Windows installer and its SHA-256 checksum appear in **build**. If ISCC is installed in a custom folder, pass its full path using `-Compiler`.
+Run `.\build.ps1` to export the application. On the build machine, run `.\build-installer.ps1` with Inno Setup and Python available. The packaging step fetches the locked CPython distribution and wheels, checks their hashes and builds the offline component installer. Subsequent builds can use the local download cache. The Windows installer and its SHA-256 checksum appear in **build**. If ISCC is installed in a custom folder, pass its full path using `-Compiler`.

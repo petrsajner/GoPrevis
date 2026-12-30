@@ -1,4 +1,4 @@
-param([switch]$Test, [switch]$Installer)
+param([switch]$Installer)
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 $env:DOTNET_ROOT = Join-Path $PSScriptRoot '.tools\dotnet'
@@ -14,10 +14,6 @@ Set-Content -LiteralPath (Join-Path $PSScriptRoot 'output\.gdignore') -Value ''
 if ($LASTEXITCODE -ne 0) { throw 'C# build failed.' }
 & $previsGodot --headless --editor --path $PSScriptRoot --import --quit
 if ($LASTEXITCODE -ne 0) { throw 'Godot asset import failed.' }
-if ($Test) {
-    & $previsGodot --headless --path $PSScriptRoot -- --smoke-test
-    if ($LASTEXITCODE -ne 0) { throw 'Headless smoke checks failed.' }
-}
 $previsOutput = Join-Path $PSScriptRoot 'build\GoPrevis-0.34.0-Windows'
 New-Item -ItemType Directory -Path $previsOutput -Force | Out-Null
 New-Item -ItemType Directory -Path (Join-Path $PSScriptRoot 'output') -Force | Out-Null

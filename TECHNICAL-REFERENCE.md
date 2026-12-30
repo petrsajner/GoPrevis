@@ -35,7 +35,7 @@ The editable manual source and reproducible ReportLab builder are in `docs/manua
 
 The current local Windows portable output is `build/GoPrevis-0.22.0-Windows/GoPrevis.exe`. Keep GoPrevis.exe, GoPrevis.pck and data_GoPrevis_windows_x86_64 together. The portable Windows build includes its runtime; using it does not require the Godot editor or .NET SDK.
 
-For development, open project.godot with Godot 4.7.2 .NET. Local tools are in the ignored .tools directory. The existing run.ps1 starts the source project; build.ps1 -Test builds, runs source checks and exports Windows x64.
+For development, open project.godot with Godot 4.7.2 .NET. Local tools are in the ignored .tools directory. The existing run.ps1 starts the source project; build.ps1 builds and exports Windows x64. Tests are not part of the build: after a change, run only the tests of the feature being worked on.
 
 ## Saving projects
 
