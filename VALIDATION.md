@@ -1,4 +1,4 @@
-# Development after 0.34.2 — followed points that move in time (GP-021)
+# GoPrevis 0.34.3 Alpha — places at the playhead (GP-021)
 
 Verified on Windows x64 from source, with the tests of this correction and of the edits of agents only.
 
