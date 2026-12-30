@@ -16,7 +16,7 @@ public partial class GoPrevisApp
     bool CopyMotionClip(Entry source,MotionClipData clip)
     {
         if(source.Node is not RiggedActor&&source.NativeTrack==null){Status("Choose a prepared character motion clip to copy.");return false;}
-        _motionClipboard=new(CopyMotionClipData(clip),source.Node is RiggedActor,source.Data.ActorFamily,source.Data.ModelPath,source.Data.LibraryModelId);
+        _keysWhenMotionCopied=PropertyKeyClipboard.Items.FirstOrDefault();_motionClipboard=new(CopyMotionClipData(clip),source.Node is RiggedActor,source.Data.ActorFamily,source.Data.ModelPath,source.Data.LibraryModelId);
         Status("Copied motion clip: "+clip.Name+". Paste places it at the playhead.");return true;
     }
     bool MotionPasteCompatible(MotionClipboardData copy,Entry target,out string reason)

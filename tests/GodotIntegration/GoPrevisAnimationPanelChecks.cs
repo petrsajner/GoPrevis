@@ -22,7 +22,7 @@ public partial class GoPrevisApp
         var expanded=_animationExpanded.ToArray();var selectedChannels=_animationSelectedChannels.ToArray();
         var window=GetWindow();var windowSize=window.Size;var windowMode=window.Mode;float windowScale=window.ContentScaleFactor;
         async Task Settle(){for(int i=0;i<5;i++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);}
-        void Expand(){ShowAnimationExpandMenu();_animationExpandMenu!.EmitSignal(PopupMenu.SignalName.IdPressed,0L);_animationExpandMenu.Hide();}
+        void Expand()=>ExpandAnimationRows(0);
         AnimationChannelBinding Binding(string id,string path)=>AnimationBindings(id).Single(b=>b.Path==path);
         void Click(AnimationTrackCanvas canvas,Vector2 at,bool ctrl=false,bool shift=false)
         {

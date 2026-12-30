@@ -13,11 +13,11 @@ public partial class GoPrevisApp
     {
         public GoPrevisApp App = null!;
         private const float RowHeight = 24;
-        /// <summary>Above the dope sheet the view shows only the motion clips, in the same columns as the keys below.</summary>
+        /// <summary>Lies over the keys and draws the motion, path, hand-over or camera move of each row; otherwise it lists every track on its own row.</summary>
         internal bool MotionOnly;
-        private Rect2 KeyColumn => App._animationDope is { Size.X: > 1 } keys ? keys.TimeColumn : new Rect2(180, 0, Math.Max(1, Size.X - 198), 0);
-        private float Left => MotionOnly ? KeyColumn.Position.X : 180;
-        private float Top => MotionOnly ? 1 : 24;
+        internal Rect2 TimeColumn => new(Left, 0, TrackWidth, Size.Y);
+        private float Left => LaneLabelWidth(Size.X);
+        private float Top => MotionOnly ? 0 : 2;
         private const double KeyTolerance = .00001;
         private readonly HashSet<string> _expanded = new();
         private Entry? _dragEntry, _dragPathEntry, _dragKeyEntry;
@@ -34,7 +34,7 @@ public partial class GoPrevisApp
         private string _dragKeyChannel = "All";
         private string _selectedKeyTarget = "", _selectedKeyChannel = "";
         private double _selectedKeyTime = double.NaN;
-        private float TrackWidth => MotionOnly ? KeyColumn.Size.X : Math.Max(1, Size.X - Left - 18);
+        private float TrackWidth => Math.Max(1, Size.X - Left - 12);
         private float X(double seconds) => Left + TrackWidth * (float)((seconds-ViewStart) / ViewDuration);
         private double Seconds(float x) => Math.Clamp(ViewStart+(x - Left) / TrackWidth * ViewDuration, 0, App._duration);
         private double Snap(double seconds) => Math.Clamp(Math.Round(seconds * App._fps) / App._fps, 0, App._duration);
@@ -42,7 +42,7 @@ public partial class GoPrevisApp
         private sealed record TrackRow(string Kind, string Label, Entry? Object = null,
             CameraEntry? Camera = null, string Channel = "All", bool Child = false)
         {
-            public string Target => Kind=="Pose"?"pose:"+Object!.Data.Id:Camera != null ? "camera:" + Camera.Id : "object:" + Object!.Data.Id;
+            public string Target => Kind=="None"?"":Kind=="Pose"?"pose:"+Object!.Data.Id:Camera != null ? "camera:" + Camera.Id : "object:" + Object!.Data.Id;
         }
 
         private List<TrackRow> Rows
@@ -52,12 +52,13 @@ public partial class GoPrevisApp
                 var rows = new List<TrackRow>();
                 if (MotionOnly)
                 {
-                    foreach (Entry entry in App._entries)
-                        if ((entry.Data.MotionClips.Count > 0 || entry.NativeTrack == null && entry.Player != null && entry.Animation != "") && (App._animationSelectedOnly?.ButtonPressed != true || App._selected == entry))
-                            rows.Add(new TrackRow("Motion", entry.Data.Name, Object: entry));
-                    foreach (Entry entry in App._entries)
-                        if (entry.Data.Attachments.Count > 0 && (App._animationSelectedOnly?.ButtonPressed != true || App._selected == entry))
-                            rows.Add(new TrackRow("HandOver", entry.Data.Name + " · held by", Object: entry));
+                    // One entry per row of the keys, so both have the same index.
+                    var entries = new Dictionary<string, Entry>(StringComparer.Ordinal); foreach (var entry in App._entries) entries[entry.Data.Id] = entry;
+                    foreach (var shown in App._animationRows)
+                    {
+                        var entry = shown.Lane is "" or "CameraMove" ? null : entries.GetValueOrDefault(shown.TargetId); var camera = shown.Lane == "CameraMove" ? App._cameras.FirstOrDefault(c => c.Id == shown.TargetId) : null;
+                        rows.Add(entry == null && camera == null ? new TrackRow("None", "") : new TrackRow(shown.Lane, shown.Label, entry, camera));
+                    }
                     return rows;
                 }
                 foreach (CameraEntry camera in App._cameras)
@@ -100,9 +101,8 @@ public partial class GoPrevisApp
         public void UpdateMinimumHeight()
         {
             if (App == null) return;
-            int count = Rows.Count;
-            CustomMinimumSize = new Vector2(0, Top + count * RowHeight + (MotionOnly ? 0 : 14));
-            App.FitMotionLane(count);
+            if (MotionOnly) { CustomMinimumSize = Vector2.Zero; if (App._animationContentStamp != App.AnimationContentStamp()) App.RefreshAnimationWorkspace(); }
+            else CustomMinimumSize = new Vector2(0, Top + Rows.Count * RowHeight + 14);
             QueueRedraw();
         }
         public void ExpandObject(string id)
@@ -127,15 +127,32 @@ public partial class GoPrevisApp
             UpdateMinimumHeight();
         }
 
+        bool Dragging => _dragClip != null || _dragPathEntry != null || _dragKey || _scrubbing || _marquee || _navigationPanning || _handOverDrag != null;
+        /// <summary>Over the keys only the bars take the mouse. Everything else belongs to the keys below.</summary>
+        public override bool _HasPoint(Vector2 point)
+        {
+            if (!new Rect2(Vector2.Zero, Size).HasPoint(point)) return false; if (!MotionOnly || Dragging) return true;
+            if (point.X < Left || App._animationDope?.KeyUnder(point) == true) return false;
+            int index = (int)Math.Floor(point.Y / RowHeight); return index >= 0 && index < App._animationRows.Count && App._animationRows[index].Lane != "" && HitTimelineItem(Rows, index, point.X);
+        }
+        internal void SelectLane(int index, bool menu, Vector2 at)
+        {
+            var rows = Rows; if (index < 0 || index >= rows.Count || rows[index].Kind == "None") return;
+            GrabFocus(); if (rows[index].Kind == "HandOver") { App.Select(rows[index].Object); App.ShowInspectorSection("Object"); return; }
+            if (rows[index].Kind == "CameraMove") SelectCameraMove(rows[index].Camera!); else SelectTrack(rows[index]);
+            if (menu) ShowItemMenu(at);
+        }
+        internal void DeleteAllMotion(Entry entry) { SelectItem(new("TrackMotion", entry.Data.Id)); DeleteSelectedItems(); }
+
         public override void _Input(InputEvent input)
         {
             if(UpdateTimelineNavigation(input))return;
             if(DragHandOver(input)){GetViewport().SetInputAsHandled();return;}
-            if(_marquee&&input is InputEventMouseMotion){UpdateMarquee(GetLocalMousePosition());GetViewport().SetInputAsHandled();return;}
+            if(_marquee&&input is InputEventMouseMotion){UpdateMarquee(((InputEventMouse)MakeInputLocal(input)).Position);GetViewport().SetInputAsHandled();return;}
             if (_dragClip == null && _dragPathEntry == null && !_dragKey && !_scrubbing&&!_marquee) return;
             if (input is InputEventMouseMotion)
             {
-                UpdatePointer(GetLocalMousePosition().X);
+                UpdatePointer(((InputEventMouse)MakeInputLocal(input)).Position.X);
                 GetViewport().SetInputAsHandled();
             }
             else if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: false })
@@ -325,16 +342,8 @@ public partial class GoPrevisApp
         {
             if (App == null || App._shot == null) return;
             var rows = Rows; var font = ThemeDB.FallbackFont;
-            float end = Top + rows.Count * RowHeight;
-            int ticks = Size.X < 900 ? 4 : 8;
-            for (int i = 0; i <= ticks; i++)
-            {
-                float x = Left + TrackWidth * i / ticks;
-                DrawLine(new Vector2(x, Top - 6), new Vector2(x, end), App._line);
-                if (MotionOnly) continue;
-                string label=TimelineTimeText.Label(ViewStart+ViewDuration*i/ticks,ViewDuration);
-                DrawString(font, new Vector2(Math.Min(x, Size.X - 34), 15), label, fontSize: 11, modulate: App._muted);
-            }
+            float end = MotionOnly ? Size.Y : Top + rows.Count * RowHeight;
+            if (!MotionOnly) foreach (var (time, _) in App.TimeMarks(TrackWidth)) DrawLine(new Vector2(X(time), 0), new Vector2(X(time), end), App._line);
             if(ViewEnd>App._duration+.01){float endX=X(App._duration);DrawLine(new(endX,Top),new(endX,end),new Color("b89b6d"));DrawString(font,new(endX+4,Top+13),"Shot end",fontSize:9,modulate:new Color("b89b6d"));}
             if(App._workArea.Enabled)
             {
@@ -345,10 +354,12 @@ public partial class GoPrevisApp
                 if(X(App._workArea.Start)>=Left&&X(App._workArea.Start)<=Left+TrackWidth)DrawLine(new Vector2(inX,Top-4),new Vector2(inX,end),new Color("e3b963"),1.2f);
                 if(X(App._workArea.End)>=Left&&X(App._workArea.End)<=Left+TrackWidth)DrawLine(new Vector2(outX,Top-4),new Vector2(outX,end),new Color("e3b963"),1.2f);
             }
-            for (int index = 0; index < rows.Count; index++)
+            var visible = MotionOnly ? App._animationDope!.VisibleRows() : (First: 0, Last: rows.Count);
+            for (int index = visible.First; index < Math.Min(rows.Count, visible.Last); index++)
             {
-                TrackRow row = rows[index]; float y = Top + index * RowHeight;
+                TrackRow row = rows[index]; float y = Top + index * RowHeight; if (row.Kind == "None") continue;
                 bool selected = Selected(row);
+                if (MotionOnly) { DrawLane(row, y, selected); App._animationDope!.DrawSummaryKeys(this, index); continue; }
                 Color text = row.Kind is "Pose" or "HandOver" ? new Color("dec99b") : row.Kind == "Path" ? new Color("9ed8df") : row.Child ? App._muted : App._text;
                 DrawRect(new Rect2(0, y, Left - 3, RowHeight - 1), selected ? new Color("30293c") : new Color("1b1b20"));
                 if(_selectedItem is {} track&&track.Kind=="Track"+row.Kind&&track.Target==(row.Camera?.Id??row.Object?.Data.Id)&&track.Channel==row.Channel)DrawRect(new Rect2(1,y+1,Left-5,RowHeight-3),App._accent,false,1);
@@ -370,20 +381,31 @@ public partial class GoPrevisApp
             }
             float head = X(App._time);
             if(head>=Left&&head<=Left+TrackWidth)
-            {DrawLine(new Vector2(head, Top - 5), new Vector2(head, end), new Color("e8dcff"), 1.5f);
-            DrawColoredPolygon(new[] { new Vector2(head - 4, Top - 6), new Vector2(head + 4, Top - 6), new Vector2(head, Top) }, new Color("e8dcff"));}
+                DrawLine(new Vector2(head, 0), new Vector2(head, Math.Max(end, Size.Y)), new Color("f2ecff"), 1.5f);
             DrawMarquee();
+        }
+
+        void DrawLane(TrackRow row, float y, bool selected)
+        {
+            if (row.Kind == "Motion") DrawMotionRow(row.Object!, y, selected);
+            else if (row.Kind == "Path") DrawPathRow(row.Object!, y, selected);
+            else if (row.Kind == "HandOver") DrawHandOverRow(row.Object!, y);
+            else DrawCameraMove(row, y);
+        }
+        void DrawCameraMove(TrackRow row, float y)
+        {
+            if(row.Camera is {} moving&&!row.Child&&App.CameraMovementActive(moving)&&moving.Movement.Start<ViewEnd&&moving.Movement.Start+moving.Movement.Duration>ViewStart)
+            {
+                var movement=moving.Movement;float from=X(Math.Max(ViewStart,movement.Start)),to=X(Math.Min(ViewEnd,movement.Start+movement.Duration));DrawRect(new Rect2(from,y+2,Math.Max(2,to-from),19),new Color("38565d"));
+                DrawString(ThemeDB.FallbackFont,new Vector2(from+6,y+16),Fit((MotionOnly?"Camera move · ":"")+movement.Mode+(movement.Mode=="Orbit"?" · "+movement.OrbitDegrees.ToString("0.#")+"°":""),to-from-12),fontSize:11,modulate:new Color("bde5ec"));
+                if(_selectedItem is {} item&&item.Target==moving.Id&&(item.Kind=="CameraMove"||item.Kind=="TrackTransform"&&item.Channel=="All"))DrawRect(new Rect2(from,y+2,Math.Max(2,to-from),19),new Color("bde5ec"),false,1.5f);
+            }
         }
 
         private void DrawTransformRow(TrackRow row, float y, bool selected)
         {
             DrawRect(new Rect2(Left, y + 2, TrackWidth, RowHeight - 5), row.Child ? new Color("202027") : new Color("28232f"));
-            if(row.Camera is {} moving&&!row.Child&&App.CameraMovementActive(moving)&&moving.Movement.Start<ViewEnd&&moving.Movement.Start+moving.Movement.Duration>ViewStart)
-            {
-                var movement=moving.Movement;float from=X(Math.Max(ViewStart,movement.Start)),to=X(Math.Min(ViewEnd,movement.Start+movement.Duration));DrawRect(new Rect2(from,y+2,Math.Max(2,to-from),19),new Color("38565d"));
-                DrawString(ThemeDB.FallbackFont,new Vector2(from+6,y+16),Fit(movement.Mode+(movement.Mode=="Orbit"?" · "+movement.OrbitDegrees.ToString("0.#")+"°":""),to-from-12),fontSize:11,modulate:new Color("bde5ec"));
-                if(_selectedItem is {} item&&item.Target==moving.Id&&(item.Kind=="CameraMove"||item.Kind=="TrackTransform"&&item.Channel=="All"))DrawRect(new Rect2(from,y+2,Math.Max(2,to-from),19),new Color("bde5ec"),false,1.5f);
-            }
+            DrawCameraMove(row, y);
             double[] times = KeyTimes(row);
             foreach (double time in times.Where(t=>t>=ViewStart&&t<=ViewEnd))
             {
@@ -437,7 +459,7 @@ public partial class GoPrevisApp
                 DrawMotionSourceStatus(actor,clip,rect,y);
                 DrawLine(new Vector2(start + 3, y + 5), new Vector2(start + 3, y + 18), new Color("d3c2df"), 2);
                 DrawLine(new Vector2(finish - 3, y + 5), new Vector2(finish - 3, y + 18), new Color("d3c2df"), 2);
-                DrawString(font, new Vector2(start + 9, y + 16), Fit(clip.Name+(clip.Loop?" ↻":"")+" · source "+App.MotionSourceLength(actor,clip).ToString("0.##")+" s"+(clip.SourceOffset>1.0/App._fps?$" · IN {clip.SourceOffset:0.##} s":""), rect.Size.X - 24), fontSize: 11, modulate: App._text);
+                DrawString(font, new Vector2(start + 9, y + 16), MotionOnly?Fit(clip.Name+(clip.Loop?" ↻":""),rect.Size.X-24):Fit(clip.Name+(clip.Loop?" ↻":"")+" · source "+App.MotionSourceLength(actor,clip).ToString("0.##")+" s"+(clip.SourceOffset>1.0/App._fps?$" · IN {clip.SourceOffset:0.##} s":""), rect.Size.X - 24), fontSize: 11, modulate: App._text);
             }
             // Selected trim handles remain visible and reachable when an
             // overlapping incoming clip is drawn above the outgoing clip.
@@ -457,7 +479,7 @@ public partial class GoPrevisApp
             if (times.Length > 0)
             {
                 double start=Math.Max(ViewStart,actor.Data.Path.Start+times[0]),end=Math.Min(ViewEnd,actor.Data.Path.Start+times[^1]);
-                if(end>=start){float begin=X(start),finish=X(end);DrawRect(new Rect2(begin,y+9,Math.Max(2,finish-begin),4),new Color("3b6570"));}
+                if(end>=start){float begin=X(start),finish=X(end);DrawRect(MotionOnly?new Rect2(begin,y+2,Math.Max(2,finish-begin),19):new Rect2(begin,y+9,Math.Max(2,finish-begin),4),new Color(MotionOnly?actor.Data.Path.Enabled?"2b545d":"2e3a3d":"3b6570"));if(MotionOnly&&_selectedItem is{Kind:"TrackPath"} chosen&&chosen.Target==actor.Data.Id)DrawRect(new Rect2(begin,y+2,Math.Max(2,finish-begin),19),new Color("bde5ec"),false,1.5f);}
             }
             for (int i = 0; i < times.Length; i++)
             {
@@ -467,11 +489,18 @@ public partial class GoPrevisApp
                 Color color = actor.Data.Path.Enabled ? selected && i == App._selectedPathPoint
                     ? new Color("c2f5fc") : new Color("78c4d1") : new Color("62757a");
                 Diamond(x, y + 11, IsTimelineKeySelected(new TrackRow("Path","",Object:actor),absoluteTime)?new Color("ffdc62"):color);
-                if (times.Length < 12) DrawString(ThemeDB.FallbackFont, new Vector2(Math.Min(x + 7, Size.X - 24), y + 16), "P" + (i + 1), fontSize: 11, modulate: App._text);
+                if (!MotionOnly && times.Length < 12) DrawString(ThemeDB.FallbackFont, new Vector2(Math.Min(x + 7, Size.X - 24), y + 16), "P" + (i + 1), fontSize: 11, modulate: App._text);
             }
         }
 
         public override void _GuiInput(InputEvent input)
+        {
+            bool pressed=App._pressInTimeline;App._pressInTimeline=true;
+            try{HandleInput(input);App._animationLastSelected=App._selected?.Data.Id??App._selectedCamera?.Id??"";}finally{App._pressInTimeline=pressed;}
+        }
+        void SelectCameraMove(CameraEntry camera)
+        {App.SelectCamera(camera);App._movementExpanded=true;App.RefreshCameraMovementInspector();SelectItem(new("CameraMove",camera.Id));}
+        void HandleInput(InputEvent input)
         {
             if(BeginTimelineNavigation(input))return;
             if(_marquee&&input is InputEventMouseMotion marqueeMotion){UpdateMarquee(marqueeMotion.Position);AcceptEvent();return;}
@@ -491,6 +520,8 @@ public partial class GoPrevisApp
                 TrackRow row = rows[index];
                 if(row.Kind=="HandOver"){HandOverInput(row.Object!,button);AcceptEvent();return;}
                 if(button.ButtonIndex==MouseButton.Right&&button.Position.X<Left){SelectTrack(row);ShowItemMenu(button.Position);AcceptEvent();return;}
+                if(row.Kind=="None")return;
+                if(row.Kind=="CameraMove"){SelectCameraMove(row.Camera!);if(button.ButtonIndex==MouseButton.Right)ShowItemMenu(button.Position);AcceptEvent();return;}
                 if (row.Kind == "Transform") { TransformInput(row, button); return; }
                 if(row.Kind=="Pose"){PoseCorrectionInput(row,button);return;}
                 Entry actor = row.Object!;
@@ -531,6 +562,11 @@ public partial class GoPrevisApp
             }
             else if (input is InputEventMouseMotion motion && (_dragClip != null || _dragPathEntry != null || _dragKey || _scrubbing))
             { UpdatePointer(motion.Position.X); AcceptEvent(); }
+            else if (input is InputEventMouseMotion over && !App.AnimationNavigationSpaceHeld)
+            {
+                int index = (int)Math.Floor((over.Position.Y - Top) / RowHeight); var rows = Rows; var clips = index >= 0 && index < rows.Count && rows[index].Kind == "Motion" ? rows[index].Object!.Data.MotionClips : null;
+                MouseDefaultCursorShape = over.Position.X >= Left && clips?.Any(c => Math.Abs(X(c.Start) - over.Position.X) < 8 || Math.Abs(X(c.Start + c.Duration) - over.Position.X) < 8) == true ? CursorShape.Hsize : CursorShape.Arrow;
+            }
         }
 
         private void PoseCorrectionInput(TrackRow row,InputEventMouseButton button)
@@ -594,7 +630,7 @@ public partial class GoPrevisApp
             }
             if(HitCameraMove(row,button.Position.X))
             {
-                App.SelectCamera(row.Camera!);App._movementExpanded=true;App.RefreshCameraMovementInspector();SelectItem(new("CameraMove",row.Camera!.Id));
+                SelectCameraMove(row.Camera!);
                 if(button.ButtonIndex==MouseButton.Right)ShowItemMenu(button.Position);AcceptEvent();return;
             }
             if (button.ButtonIndex == MouseButton.Right) return;

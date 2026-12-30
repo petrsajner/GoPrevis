@@ -47,15 +47,15 @@ public partial class GoPrevisApp
     void FitSoundLane()
     {
         if (_soundPanel == null || _soundLane == null) return;
-        _soundPanel.Visible = _sounds.Count > 0 && _animationWorkspaceMode != "Graph";
+        _soundPanel.Visible = _sounds.Count > 0;
         int rows = _soundLane.ArrangeRows(); _soundLane.CustomMinimumSize = new Vector2(0, rows * SoundLaneView.RowHeight + 2);
-        _soundPanel.CustomMinimumSize = new Vector2(0, Math.Min(rows * SoundLaneView.RowHeight + 8, Math.Max(44, (_animationWorkspace?.Size.Y ?? 0) * .4f)));
+        _soundPanel.CustomMinimumSize = new Vector2(0, Math.Min(rows * SoundLaneView.RowHeight + 2, Math.Max(44, (_animationWorkspace?.Size.Y ?? 0) * .4f)));
     }
     Control BuildSoundLane()
     {
         _soundLane = new SoundLaneView { App = this, SizeFlagsHorizontal = SizeFlags.ExpandFill, FocusMode = FocusModeEnum.All, ClipContents = true };
-        var scroll = new ScrollContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled }; scroll.AddChild(_soundLane);
-        _soundPanel = CompactPanel(scroll, 2, 2); _soundPanel.Visible = false; return _soundPanel;
+        var scroll = new ScrollContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled }; scroll.AddChild(_soundLane);
+        _soundPanel = scroll; scroll.Visible = false; return scroll;
     }
 
     // ---- Editing ----
@@ -223,11 +223,11 @@ public partial class GoPrevisApp
         Drag _drag;
         SoundData? _sound;
         SoundData _before = new();
-        float _pressX;
+        float _pressX, _panFrom = float.NaN;
         bool _edited;
         readonly Dictionary<string, int> _rows = new(StringComparer.Ordinal);
 
-        Rect2 Column => App._animationDope is { Size.X: > 1 } keys && keys.IsVisibleInTree() ? keys.TimeColumn : new Rect2(180, 0, Math.Max(1, Size.X - 198), 0);
+        Rect2 Column => App.TimeColumnIn(this);
         double ViewStart => App._animationTimeRange.Start;
         double ViewLength => App._animationTimeRange.End - App._animationTimeRange.Start;
         float X(double time) { var column = Column; return column.Position.X + column.Size.X * (float)((time - ViewStart) / ViewLength); }
@@ -261,7 +261,7 @@ public partial class GoPrevisApp
             {
                 float y = row * RowHeight; DrawRect(new Rect2(0, y, left - 3, RowHeight - 1), new Color("1b1b20")); DrawRect(new Rect2(left, y + 1, column.Size.X, RowHeight - 2), new Color("1c2226"));
                 var names = App._sounds.Where(s => _rows.GetValueOrDefault(s.Id, -1) == row).ToList();
-                DrawString(font, new Vector2(8, y + 21), names.Count == 1 ? names[0].Name : "Sound " + (row + 1), HorizontalAlignment.Left, left - 14, 11, new Color("a9ccd6"));
+                DrawString(font, new Vector2(8, y + 21), "♪ " + (names.Count == 1 ? names[0].Name : "Sound " + (row + 1)), HorizontalAlignment.Left, left - 14, 11, new Color("a9ccd6"));
             }
             foreach (var sound in App._sounds)
             {
@@ -284,7 +284,7 @@ public partial class GoPrevisApp
                 string label = sound.Name + (file.Problem != null ? "  missing or unreadable" : !file.Loading.IsCompleted ? "  reading…" : "") + (sound.Muted ? "  muted" : "") + (sound.Volume != 0 ? "  " + sound.Volume.ToString("+0.#;-0.#") + " dB" : "");
                 if (to - from > 18) DrawString(font, new Vector2(from + 5, box.Position.Y + 11), label, HorizontalAlignment.Left, to - from - 8, 10, new Color(file.Problem != null ? "ffb3a8" : "e4f4f8"));
             }
-            float head = X(App._time); if (head >= left && head <= right) DrawLine(new Vector2(head, 0), new Vector2(head, rows * RowHeight), new Color("e8dcff"), 1.5f);
+            float head = X(App._time); if (head >= left && head <= right) DrawLine(new Vector2(head, 0), new Vector2(head, rows * RowHeight), new Color("f2ecff"), 1.5f);
         }
 
         (SoundData Sound, Drag Part)? Hit(Vector2 point)
@@ -302,6 +302,7 @@ public partial class GoPrevisApp
 
         public override void _GuiInput(InputEvent input)
         {
+            if (App.NavigateTime(this, input, ref _panFrom)) return;
             if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left } left)
             {
                 if (left.Pressed)

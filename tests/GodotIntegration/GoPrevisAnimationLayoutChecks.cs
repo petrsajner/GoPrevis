@@ -47,10 +47,10 @@ public partial class GoPrevisApp
                     screenshotSaved=image.SavePng(Path.Combine(folder,"animation-layout-"+size.X+"x"+size.Y+".png"))==Godot.Error.Ok;
                 }
                 check(Math.Abs(viewport.X-size.X)<=1&&Math.Abs(viewport.Y-size.Y)<=1,"Animation layout "+label+": viewport uses the requested 1x desktop size");
-                Control[] toolbar={_animationModes["Dope sheet"],_animationModes["Graph"],_animationModes["Clips"],_animationSearch!,_animationAnimatedOnly!,_animationSelectedOnly!,_animationPinnedOnly!,_animationExpandButton!,_animationKeyButton!,_animationGraphKind!,_animationPreset!,_animationFit!};
+                Control[] toolbar={_animationModes["Dope sheet"],_animationModes["Graph"],_animationSearch!,_animationShowMenu!,_animationKeyButton!,_animationGraphKind!,_animationPreset!,_animationFit!};
                 check(toolbar.All(c=>c.IsVisibleInTree()&&Fits(c,viewport)),"Animation layout "+label+": every mode, search, filter and graph toolbar control stays in the viewport");
                 check(_animationToolbarMain!=null&&RowHasNoOverlap(_animationToolbarMain)&&(_animationToolbarSecondary==null||!_animationToolbarSecondary.IsVisibleInTree()||RowHasNoOverlap(_animationToolbarSecondary)),"Animation layout "+label+": toolbar controls have no horizontal overlaps");
-                bool narrow=size.X<1450;
+                bool narrow=size.X<860;
                 check(_animationToolbarSecondary?.Visible==narrow,"Animation layout "+label+": toolbar uses "+(narrow?"two compact rows":"one compact row"));
                 if(_animationToolbarSecondary?.IsVisibleInTree()==true)
                     check(_animationToolbarMain!.GetGlobalRect().End.Y<=_animationToolbarSecondary.GetGlobalRect().Position.Y+1,"Animation layout "+label+": toolbar rows do not overlap vertically");
@@ -60,7 +60,7 @@ public partial class GoPrevisApp
                     check(_animationKeyControls?.IsVisibleInTree()==true&&Fits(_animationKeyControls,viewport)&&numeric.All(c=>c.IsVisibleInTree()&&Fits(c,viewport)),"Animation layout "+label+": selected-key Time, Value and Speed controls remain visible when keys are selected");
                     var numericRow=_animationSelectedTime?.GetParent() as HBoxContainer;
                     check(numericRow!=null&&RowHasNoOverlap(numericRow),"Animation layout "+label+": selected-key numeric fields do not overlap");
-                    check(_animationKeyControls!.GetGlobalRect().End.Y<=_animationGraphPanel!.GetGlobalRect().Position.Y+1,"Animation layout "+label+": numeric key controls do not cover the graph");
+                    check(_animationKeyControls!.GetGlobalRect().Position.Y>=_animationGraphPanel!.GetGlobalRect().End.Y-1,"Animation layout "+label+": numeric key controls do not cover the graph");
                 }
                 else
                 {
@@ -69,7 +69,7 @@ public partial class GoPrevisApp
                 check(_animationGraph!=null&&Fits(_animationGraph,viewport)&&_animationGraph.Size.X>=280&&_animationGraph.Size.Y>=100&&_animationGraph.PlotRect.Size.Y>=100,"Animation layout "+label+": graph keeps a visible usable drawing area");
                 var transportRow=_scrub.GetParent() as HBoxContainer;
                 check(_animationNavigator!=null&&_animationNavigationControls!=null&&Fits(_animationNavigator,viewport)&&Fits(_animationNavigationControls,viewport)&&RowHasNoOverlap(_animationNavigationControls)&&transportRow!=null&&RowHasNoOverlap(transportRow),"Animation layout "+label+": transport overview, time window and zoom controls fit without overlap");
-                check(_animationModes["Graph"].Text=="Graph"&&_animationGraphKind!.GetItemText(0)=="Value graph"&&_animationGraphKind.GetItemText(1)=="Speed graph"&&_animationAnimatedOnly!.Text=="Animated only","Animation layout "+label+": animation controls use English labels");
+                check(_animationModes["Graph"].Text=="Curves"&&_animationGraphKind!.GetItemText(0)=="Value graph"&&_animationGraphKind.GetItemText(1)=="Speed graph"&&_animationShowMenu!.Text.StartsWith("Show: "),"Animation layout "+label+": animation controls use English labels");
                 observations.Add(new{window=new[]{size.X,size.Y},viewport=new[]{viewport.X,viewport.Y},toolbarRows=narrow?2:1,
                     main=Rect(_animationToolbarMain!.GetGlobalRect()),secondary=_animationToolbarSecondary?.Visible==true?Rect(_animationToolbarSecondary.GetGlobalRect()):null,
                     numeric=_animationKeyControls?.Visible==true?Rect(_animationKeyControls.GetGlobalRect()):null,graph=Rect(_animationGraph!.GetGlobalRect()),

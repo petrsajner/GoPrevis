@@ -40,7 +40,7 @@ public partial class GoPrevisApp
         Rect2 CameraMoveRect(TrackRow row)
         {
             if(row.Camera is not {} camera||row.Child||!App.CameraMovementActive(camera))return new();
-            int index=Rows.FindIndex(r=>r.Kind=="Transform"&&!r.Child&&r.Camera?.Id==camera.Id);
+            int index=Rows.FindIndex(r=>r.Kind is "Transform" or "CameraMove"&&!r.Child&&r.Camera?.Id==camera.Id);
             float start=X(camera.Movement.Start),end=X(Math.Min(App._duration,camera.Movement.Start+camera.Movement.Duration));
             return new Rect2(start,Top+index*RowHeight+2,Math.Max(2,end-start),19);
         }

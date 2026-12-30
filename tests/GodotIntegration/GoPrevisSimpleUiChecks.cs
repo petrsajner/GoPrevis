@@ -37,7 +37,7 @@ public partial class GoPrevisApp
         LoadProjectFromPath(ProjectSettings.GlobalizePath("res://examples/city-street-15s.goprevis")); await Settle();
         SetAnimationWorkspaceMode("Dope sheet"); await Settle();
         var actor = _entries.First(e => e.Data.MotionClips.Count > 0); var clip = actor.Data.MotionClips[0];
-        Check(_animationLegacyPanel!.Visible && _animationDopePanel!.Visible && _timeline.MotionOnly, "the dope sheet shows motion clips above the keys");
+        Check(!_animationLegacyPanel!.Visible && _animationDopePanel!.Visible && _timeline.MotionOnly && _timeline.GetParent() == _animationDope, "motion clips lie on the rows of the keys");
         var rect = _timeline.MotionClipRect(actor.Data.Id, clip.Id); var keys = _animationDope!.TimeColumn;
         Check(rect.Size.X > 10 && Math.Abs(rect.Position.X - keys.Position.X - keys.Size.X * (clip.Start - _animationTimeRange.Start) / _animationTimeRange.Span) < 1.5, "clips and keys share one time scale");
         await Photo("clips.png");
@@ -54,9 +54,8 @@ public partial class GoPrevisApp
             _UnhandledInput(new InputEventKey { Pressed = true, Keycode = Key.Delete }); await Settle();
             Check(actor.Data.MotionClips.Count == count - 1, "Delete removes the selected clip, not the keys below"); Undo(); await Settle();
         }
-        SetAnimationWorkspaceMode("Graph"); Check(!_animationLegacyPanel.Visible, "the graph keeps its whole height");
-        SetAnimationWorkspaceMode("Clips"); Check(_animationLegacyPanel.Visible && !_timeline.MotionOnly, "the Clips tab still shows every track"); SetAnimationWorkspaceMode("Dope sheet");
-        NewSceneCore(); AddFromLibrary("box"); await Settle(); Check(!_animationLegacyPanel.Visible, "a scene without motion gives the space to the keys");
+                SetAnimationWorkspaceMode("Clips"); Check(_animationLegacyPanel.Visible && !_timeline.MotionOnly, "the separate tracks still show everything"); SetAnimationWorkspaceMode("Dope sheet");
+        NewSceneCore(); AddFromLibrary("box"); await Settle();
 
         // ---- Recent projects ----
         RecentProjects.Clear(); string first = Path.Combine(root, "first.goprevis"), second = Path.Combine(root, "second.goprevis"); SaveTo(first); SaveTo(second);

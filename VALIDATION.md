@@ -1,3 +1,14 @@
+# Development after 0.34.6 — one time axis
+
+- **Shots, sounds, motions and keys share one axis**: one ruler, one playhead and one zoom. Shots lie over the part of the scene they film instead of one after another; their order in the film is a number, changed in the right-click menu or in the shot's details. Motions, paths, hand-overs and camera moves are bars on the rows of their objects.
+- The rows list what moves and the selected object; the **Show** menu has the rest, also the former Clips view. A click in the timeline and Undo leave the rows where they are.
+- `--time-axis-test`, new, 112 checks with mouse events sent to the window: the same moment at the same place in every lane over keys, curves and separate tracks, zoomed, after opening a project and in three window sizes; ruler, In/Out, trimming and sliding of shots, sounds, a motion and a key on the same row, retiming, the rows shown, search, pasting a motion, Undo.
+- Found by it and corrected: a dragged motion followed the real mouse instead of the event, Undo opened the row of the selected object, and the head of the playhead in the ruler stayed behind.
+- `--shots-test`, `--sound-test`, `--simple-ui-test`, `--timeline-delete-test`, `--timeline-workflow-test`, `--property-animation-test`, `--animation-editing-test`, `--hand-over-test`, `--interaction-test`, `--history-test`, `--correction-test`, `--animal-pose-test` and `--ux-clickthrough` passed. Checks that described the shot strip, the former toolbar and the Clips lane above the keys were changed to the new layout.
+- `--editor-refinements-test` fails, and fails the same way in the commit before this work: with a shadow of a point light the exported depth picture is black. Not corrected here.
+- On a copy of a production project with 710 objects a step of the playhead takes 45 ms as before; the rows are 99 instead of 824.
+- The format of projects stays 14 and is not touched.
+
 # Development after 0.34.6 — the scene tree
 
 - **Sections and folders.** The tree lists Cameras, Characters, Set & props and Lights. Folders can be in one another and in any section, hide and lock what is in them and move nothing. **Sort into folders by name** makes them from names that begin alike.

@@ -47,7 +47,7 @@ public partial class GoPrevisApp
         }
         void ExpandAll()
         {
-            ShowAnimationExpandMenu(); _animationExpandMenu!.EmitSignal(PopupMenu.SignalName.IdPressed, 0L); _animationExpandMenu.Hide();
+            ExpandAnimationRows(0);
         }
         try
         {
@@ -134,7 +134,7 @@ public partial class GoPrevisApp
             Check(_animationDopePanel!.Visible && !_animationGraphPanel!.Visible && _animationRows.Any(r => !r.IsGroup && r.Channels.Contains(bx.Identity)) && _animationRows.Any(r => !r.IsGroup && r.Channels.Contains(by.Identity)), "the real dope sheet exposes independent animated XYZ property rows");
             Check(!_animationRows.Any(r => !r.IsGroup && r.Channels.Contains(Binding(boxId, "Transform.Position.Z").Identity)), "Animated only hides unkeyed axes");
             _animationSearch.Text = ""; int expandedRows = AnimationWorkspaceVisibleRowCount;
-            ShowAnimationExpandMenu(); _animationExpandMenu!.EmitSignal(PopupMenu.SignalName.IdPressed, 2L); _animationExpandMenu.Hide(); await Settle();
+            ExpandAnimationRows(2); await Settle();
             Check(AnimationWorkspaceVisibleRowCount < expandedRows, "the Expand menu's Collapse all action collapses the animation hierarchy");
             ExpandAll(); _animationSearch.Text = "Property box Transform Position"; await Settle();
             bx = Binding(boxId, "Transform.Position.X");

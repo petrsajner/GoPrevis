@@ -36,9 +36,9 @@ public partial class GoPrevisApp
         _shot.GlobalPosition = new Vector3(4, 2, 1); _shot.CaptureKey(4); SyncCameraFromRig(_cameras[1]); SetActiveCamera(cameraA);
 
         // ---- Making shots ----
-        Check(_shots.Count == 0 && !_shotStripPanel!.Visible, "a scene without shots keeps the timeline as it was");
+        Check(_shots.Count == 0 && _shotStripPanel!.CustomMinimumSize.Y < 30, "a scene without shots gives the lane one slim row");
         AddShot();
-        Check(_shots.Count == 1 && _shots[0].Name == "SH010" && _shots[0].CameraId == cameraA && Near(_shots[0].Start, 0) && Near(_shots[0].End, 4) && _shotStripPanel!.Visible, "the first shot covers the scene and opens the strip");
+        Check(_shots.Count == 1 && _shots[0].Name == "SH010" && _shots[0].CameraId == cameraA && Near(_shots[0].Start, 0) && Near(_shots[0].End, 4) && _shotStripPanel!.Visible && _shotStripPanel.CustomMinimumSize.Y > 40, "the first shot covers the scene and opens the lane");
         SetActiveCamera(cameraB); SetTime(1.5); SplitShotAtPlayhead();
         Check(_shots.Count == 2 && Near(_shots[0].End, 1.5) && _shots[1].Name == "SH020" && _shots[1].CameraId == cameraB && Near(_shots[1].Start, 1.5) && Near(_shots[1].End, 4), "a cut at the playhead continues with the active camera");
         ApplyWorkArea(new WorkAreaData { Enabled = true, Start = 1, End = 1.5 }); SetActiveCamera(cameraA); AddShot(); ApplyWorkArea(new WorkAreaData { Enabled = false, Start = 0, End = 4 });
@@ -49,19 +49,21 @@ public partial class GoPrevisApp
         await Settle(); await Photo("strip.png");
 
         // ---- Mouse in the strip ----
-        async Task Drag(double fromCut, double toCut, float nudge = 0)
+        async Task Drag(int shot, double fromTime, double toTime, float nudge = 0)
         {
-            float scale = _shotStrip!.Size.X / (float)ShotSequence.Length(PlacedShots()), from = (float)fromCut * scale + nudge, to = (float)toCut * scale + nudge;
-            _shotStrip._GuiInput(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true, Position = new Vector2(from, 30) });
-            for (int i = 1; i <= 4; i++) _shotStrip._GuiInput(new InputEventMouseMotion { Position = new Vector2(Mathf.Lerp(from, to, i / 4f), 30) });
-            _shotStrip._GuiInput(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = false, Position = new Vector2(to, 30) }); await Settle(1);
+            var column = TimeColumnIn(_shotStrip!); float from = TimeX(column, fromTime) + nudge, to = TimeX(column, toTime) + nudge, y = _shotStrip!.Box(PlacedShots().First(p => p.Shot == _shots[shot])).GetCenter().Y;
+            _shotStrip._GuiInput(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true, Position = new Vector2(from, y) });
+            for (int i = 1; i <= 4; i++) _shotStrip._GuiInput(new InputEventMouseMotion { Position = new Vector2(Mathf.Lerp(from, to, i / 4f), y) });
+            _shotStrip._GuiInput(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = false, Position = new Vector2(to, y) }); await Settle(1);
         }
-        await Drag(3, 3);
+        await Drag(1, 3, 3);
         Check(_currentShotId == _shots[1].Id && ActiveCameraId == cameraB && Near(_time, 3), "a click in the strip shows the shot's camera and time");
-        int undo = _documentStore.UndoCount; await Drag(4, 3.5, -2);
+        int undo = _documentStore.UndoCount; await Drag(1, 4, 3.5, -2);
         Check(Near(_shots[1].End, 3.5) && Near(_shots[1].Start, 1.5) && _documentStore.UndoCount == undo + 1 && Near(_time, 3.5 - 1.0 / 24), "dragging an edge trims the shot in one Undo step and shows its last frame");
-        var order = _shots.Select(s => s.Name).ToArray(); await Drag(3.75, .1);
-        Check(_shots[0].Name == "SH030" && _shots[1].Name == "SH010" && _shots[2].Name == "SH020", "dragging a shot changes the order of the cut"); Undo();
+        var order = _shots.Select(s => s.Name).ToArray(); undo = _documentStore.UndoCount; await Drag(2, 1.25, 2.5);
+        Check(Near(_shots[2].Start, 2.25) && Near(_shots[2].End, 2.75) && _shots.Select(s => s.Name).SequenceEqual(order) && _documentStore.UndoCount == undo + 1, "dragging a shot films another part of the scene and keeps its number"); Undo();
+        MoveShotInFilm(_shots[2], 0);
+        Check(_shots[0].Name == "SH030" && _shots[1].Name == "SH010" && _shots[2].Name == "SH020", "a shot can be moved earlier in the film"); Undo();
         Check(_shots.Select(s => s.Name).SequenceEqual(order), "Undo restores the order");
         _shots[1].Notes = "Příliš žluťoučký kůň. The kitten looks up, then runs behind the chair."; RefreshProjectDirtyState();
 

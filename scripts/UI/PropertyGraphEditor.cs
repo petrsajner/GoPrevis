@@ -34,6 +34,8 @@ public partial class PropertyGraphEditor : Control
     public Func<bool>? SpaceHeld;
     public Action? PanStarted;
     public Action<string>? StatusMessage;
+    /// <summary>Times of the vertical lines when a ruler above the graph already labels them.</summary>
+    public Func<float, IEnumerable<double>>? TimeGrid;
     TimelineNavigationRange? _navigation;
     public TimelineNavigationRange? Navigation
     {
@@ -124,13 +126,13 @@ public partial class PropertyGraphEditor : Control
         return h == BoxHandle.None ? new Vector2(float.NaN, float.NaN) : BoxHandleCenter(_cachedGroupRect, h);
     }
     Rect2 _cachedGroupRect;
-    Rect2 Plot => new(new Vector2(68, 28), new Vector2(Math.Max(30, Size.X - 84), Math.Max(30, Size.Y - 58)));
+    Rect2 Plot => new(new Vector2(68, 28), new Vector2(Math.Max(30, Size.X - 84), Math.Max(30, Size.Y - (TimeGrid == null ? 58 : 46))));
 
     public override void _Ready()
     {
         FocusMode = FocusModeEnum.All;
         MouseFilter = MouseFilterEnum.Stop;
-        CustomMinimumSize = new Vector2(280, 160);
+        CustomMinimumSize = new Vector2(280, 146);
         TooltipText = "Property curve graph · Alt+Click curve to add key · Drag selection box handles to scale group · Ctrl+C/V to copy/paste keys · Wheel zooms time · Ctrl+wheel zooms values · Space+drag pans · F fits";
         MouseEntered += () => { _mouseInside = true; QueueRedraw(); };
         MouseExited += () => { _mouseInside = false; _hoverChannelId = ""; _hoverBoxHandle = BoxHandle.None; MouseDefaultCursorShape = CursorShape.Arrow; QueueRedraw(); };
@@ -491,7 +493,9 @@ public partial class PropertyGraphEditor : Control
         double tRange = Math.Max(1e-9, _timeTo - _timeFrom);
         double tStep = NiceStep(tRange, Math.Clamp((int)(plot.Size.X / 95f), 4, 12));
         double tFirst = Math.Ceiling(_timeFrom / tStep) * tStep;
-        for (double t = tFirst; t <= _timeTo + tStep * 0.001; t += tStep)
+        if (TimeGrid != null)
+            foreach (double t in TimeGrid(plot.Size.X)) DrawLine(new Vector2(Point(t, 0).X, plot.Position.Y), new Vector2(Point(t, 0).X, plot.End.Y), _grid);
+        else for (double t = tFirst; t <= _timeTo + tStep * 0.001; t += tStep)
         {
             float x = Point(t, 0).X;
             if (x < plot.Position.X - 1 || x > plot.End.X + 1) continue;

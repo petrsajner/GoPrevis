@@ -96,29 +96,24 @@ public partial class GoPrevisApp
     void AnimationHandCursor(bool held)
     {foreach(var control in new Control?[]{_animationGraph,_animationDope,_timeline})if(control!=null)control.MouseDefaultCursorShape=held?Control.CursorShape.Drag:Control.CursorShape.Arrow;}
     internal TimelineNavigationRange AnimationTimeRange=>_animationTimeRange;
-    void BuildTimelineNavigationControls(VBoxContainer workspace)
+    /// <summary>The time window under the lanes: its ends zoom, its body moves, and the buttons stand in the label column.</summary>
+    Control BuildTimeNavigator()
     {
         _animationTimeRange.SetDocument(_duration,_fps);
-        _animationViewRangeLabel=Text("",10,true);_animationViewRangeLabel.CustomMinimumSize=new Vector2(64,0);
-        _animationNavigator=new TimelineNavigator{Range=_animationTimeRange,Playhead=()=>_time,WorkArea=()=>(_workArea.Enabled,_workArea.Start,_workArea.End),WorkAreaBeginEdit=()=>{StopHistoryPlayback();PushUndo();},WorkAreaChanged=UpdateWorkAreaFromNavigator,SizeFlagsHorizontal=SizeFlags.ExpandFill};
-        _workAreaToggle=Button("In/Out",ToggleWorkArea,true);_workAreaToggle.AddThemeFontSizeOverride("font_size",10);ApplyWorkArea(_workArea,false);
+        _animationViewRangeLabel=Text("",10,true);_animationViewRangeLabel.CustomMinimumSize=new Vector2(64,0);_animationViewRangeLabel.SizeFlagsHorizontal=SizeFlags.ExpandFill;_animationViewRangeLabel.ClipText=true;
+        _animationNavigator=new TimelineNavigator{Range=_animationTimeRange,Column=()=>TimeColumnIn(_animationNavigator!),Playhead=()=>_time,WorkArea=()=>(_workArea.Enabled,_workArea.Start,_workArea.End),WorkAreaBeginEdit=()=>{StopHistoryPlayback();PushUndo();},WorkAreaChanged=UpdateWorkAreaFromNavigator,SizeFlagsHorizontal=SizeFlags.ExpandFill};
+        _workAreaToggle=Button("In/Out",ToggleWorkArea,true);_workAreaToggle.AddThemeFontSizeOverride("font_size",10);_workAreaToggle.AddThemeStyleboxOverride("normal",CompactStyle(new Color("26262d"),6,1));ApplyWorkArea(_workArea,false);_timeRuler!.AddChild(_workAreaToggle);
         var outButton=Button("−",()=>ZoomAnimationTime(1.4));outButton.TooltipText="Zoom time out (-). Wheel over tracks also zooms time.";outButton.AddThemeFontSizeOverride("font_size",11);
         var inButton=Button("+",()=>ZoomAnimationTime(1/1.4));inButton.TooltipText="Zoom time in (=). The playhead stays anchored when it is visible.";inButton.AddThemeFontSizeOverride("font_size",11);
-        var row=Row(_animationViewRangeLabel,_animationNavigator,_workAreaToggle,outButton,inButton);row.AddThemeConstantOverride("separation",3);row.SizeFlagsHorizontal=SizeFlags.ExpandFill;_animationNavigationControls=row;
-        // The transport already reserves a horizontal full-shot scrub strip.
-        // Reuse it for the overview instead of taking another row from the graph.
-        // Keep the old slider's bindings as the programmatic transport model;
-        // users scrub through the track/graph ruler and see its playhead here.
-        if(_scrub.GetParent() is HBoxContainer transport)
-        {_scrub.Visible=false;transport.AddChild(row);transport.MoveChild(row,_scrub.GetIndex());}
-        else workspace.AddChild(CompactPanel(row,5,1));
+        foreach(var zoom in new[]{outButton,inButton}){zoom.CustomMinimumSize=new Vector2(24,20);foreach(string state in new[]{"normal","hover"})zoom.AddThemeStyleboxOverride(state,CompactStyle(new Color(state=="hover"?"33333d":"26262d"),5,0));}
+        var row=Row(_animationViewRangeLabel,outButton,inButton);row.AddThemeConstantOverride("separation",3);_animationNavigationControls=row;_animationNavigator.AddChild(row);
         _animationTimeRange.Changed+=()=>
         {
             if(_animationViewRangeLabel!=null)_animationViewRangeLabel.Text=AnimationTimeLabel(_animationTimeRange.Start)+" – "+AnimationTimeLabel(_animationTimeRange.End);
-            _animationDope?.QueueRedraw();_animationHierarchy?.QueueRedraw();_animationGraph?.RefreshView();_timeline?.QueueRedraw();_soundLane?.QueueRedraw();
+            RedrawTimeAxis();_animationHierarchy?.QueueRedraw();_animationGraph?.RefreshView();
             if(_motionSourceViewButton!=null)_motionSourceViewButton.Text=_animationTimeRange.Minimum<0||_animationTimeRange.Maximum>_duration+1e-6?"Shot range":"Fit source";
         };
-        _animationTimeRange.FitShot();
+        _animationTimeRange.FitShot();return _animationNavigator;
     }
     static string AnimationTimeLabel(double time)
     {

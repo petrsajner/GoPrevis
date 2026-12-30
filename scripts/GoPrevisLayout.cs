@@ -20,6 +20,7 @@ public partial class GoPrevisApp
     SubViewportContainer _layoutCameraPreview=null!;
     Button _finishPathButton=null!;
     Control _layoutHeader=null!,_layoutTimelinePane=null!;
+    HBoxContainer? _transportRow;
     PythonEnvironmentDialog? _pythonEnvironmentDialog;
     int _layoutBreakpoint=-1;
 
@@ -206,6 +207,7 @@ public partial class GoPrevisApp
         {
             var b=Button(text,onClick,toggle);b.TooltipText=tip;b.AddThemeFontSizeOverride("font_size",11);
             b.AddThemeStyleboxOverride("normal",tBtnStyle);b.AddThemeStyleboxOverride("hover",tBtnHover);
+            if(toggle){var on=CompactStyle(new Color("3a3150"),5,3);on.BorderColor=new Color("8f7cc9");on.SetBorderWidthAll(1);foreach(string state in new[]{"pressed","hover_pressed"})b.AddThemeStyleboxOverride(state,on);}
             return b;
         }
         _play=TransportBtn("▶","Play / pause (Space)",()=>SetPlaying(!_playing));_play.CustomMinimumSize=new Vector2(26,0);
@@ -222,11 +224,10 @@ public partial class GoPrevisApp
         _scrub=new HSlider{MinValue=0,MaxValue=_duration,Step=1.0/_fps,SizeFlagsHorizontal=SizeFlags.ExpandFill};_scrub.ValueChanged+=v=>{if(!_refreshing)SetTime(v);};
         _durationField=Spin(.1,600,.1,_duration,true);_durationField.CustomMinimumSize=new Vector2(52,0);_durationField.SizeFlagsHorizontal=SizeFlags.ShrinkEnd;_durationField.TooltipText="Scene duration in seconds";_durationField.ValueChanged+=v=>{if(_refreshing||IsBusy)return;PushUndo();_duration=v;_scrub.MaxValue=v;_animationTimeRange.SetDocument(_duration,_fps);SetTime(Math.Min(_time,v));};
         _fpsChoice=new OptionButton();FillFrameRates(_fpsChoice,"");SelectFps(_fpsChoice,_fps);_fpsChoice.TooltipText="Scene frame rate · more options in Project setup";_fpsChoice.ItemSelected+=i=>{if(!_refreshing)ChangeProjectFps(SelectedFps(_fpsChoice));};
-        var transport=Row(toStart,prevFrame,_play,nextFrame,prevKey,nextKey,_autoKeyButton,_timeDisplayButton,_timeLabel,_scrub,Text("Len",10,true),_durationField,Text("fps",10,true),_fpsChoice,_shotsToggle=TransportBtn("Shots","Show or hide the shot strip: arrange the shots of the film, play the cut and export it",ToggleShotStrip,true));transport.AddThemeConstantOverride("separation",3);timelinePane.AddChild(CompactPanel(transport,5,2));
-        timelinePane.AddChild(BuildShotStrip());
+        var transport=Row(toStart,prevFrame,_play,nextFrame,prevKey,nextKey,_autoKeyButton,_timeDisplayButton,_timeLabel,Text("Len",10,true),_durationField,Text("fps",10,true),_fpsChoice,_scrub,Space(),_shotsToggle=TransportBtn("Shots","Show or hide the shots of the film on the time axis",ToggleShotStrip,true));_scrub.Visible=false;_transportRow=transport;transport.AddThemeConstantOverride("separation",3);timelinePane.AddChild(CompactPanel(transport,5,2));
         _timeline=new TimelineView{App=this,CustomMinimumSize=new Vector2(0,150),SizeFlagsHorizontal=SizeFlags.ExpandFill};
-        var timelineScroll=new ScrollContainer{SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled};timelineScroll.AddChild(_timeline);var tracksPanel=CompactPanel(timelineScroll,2,2);tracksPanel.SizeFlagsVertical=SizeFlags.ExpandFill;timelinePane.AddChild(tracksPanel);
-        InstallAnimationWorkspace(timelinePane,tracksPanel);BuildAnimatedPropertyInspector();
+        var timelineScroll=new ScrollContainer{SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled};timelineScroll.AddChild(_timeline);
+        InstallAnimationWorkspace(timelinePane,timelineScroll);BuildAnimatedPropertyInspector();
         _status=Text("Ready",11,true);_status.ClipText=true;_status.SizeFlagsHorizontal=SizeFlags.ExpandFill;_status.TooltipText="RMB orbit · MMB pan · Alt+MMB zoom · Shift: 3D transforms · F frame selection";_layoutRoot.AddChild(CompactPanel(Row(_status,Text(AppCopyright,10,true)),6,1));
 
         _fileDialog=new FileDialog{Access=FileDialog.AccessEnum.Filesystem,UseNativeDialog=SystemFileWindows};void Chosen(string path){var action=_fileAction;_fileAction=null;_fileCancelled=null;_fileDialog.Hide();try{action?.Invoke(path);}catch(Exception ex){Error(ex.Message);}}_fileDialog.FileSelected+=Chosen;_fileDialog.DirSelected+=Chosen;_fileDialog.Canceled+=()=>{var cancelled=_fileCancelled;_fileCancelled=null;_fileAction=null;cancelled?.Invoke();};AddChild(_fileDialog);
@@ -265,7 +266,7 @@ public partial class GoPrevisApp
         {
             _layoutTimelinePane.CustomMinimumSize=new Vector2(0,Math.Clamp(height*.30f,250,430));
         }
-        if(_shotStripPanel?.Visible==true)_layoutTimelinePane.CustomMinimumSize+=new Vector2(0,74);
+        if(_shotStripPanel?.Visible==true&&_shots.Count>0)_layoutTimelinePane.CustomMinimumSize+=new Vector2(0,_shotStripPanel.CustomMinimumSize.Y);
         ShowLeftDocks();FitCompactPreview();UpdateViewportToolbarCompact(width);UpdateCompactChrome();FitLibraryDock();
     }
     const float TreeMinimumWidth=200;

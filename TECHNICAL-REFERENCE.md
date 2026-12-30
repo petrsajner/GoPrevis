@@ -275,6 +275,10 @@ The evaluation order is fixed:
 
 Mocap or native skeletal sources blend before the final object transform. Path heading is derived from the final blended pose. Static manual rotation and animated rotation corrections remain additive while the actor follows a path, including throughout a crossfade. Path translation is applied once: horizontal source root displacement is suppressed for supported path-driven tracks.
 
+### One time axis
+
+Ruler, shots, sounds and the rows of the scene share one time column, one playhead and one zoom; the bar at the bottom moves the time window. A motion, a path, a hand-over or a camera move lies as a bar on the row of its object, with the keys along its lower edge while the row is closed. **Keys** and **Curves** switch the rows. The **Show** menu lists animated things and the selection by default; **Separate track for every motion, path and pose** is the former Clips view.
+
 ### Clips
 
 Click a motion clip to open Motion. Drag its body to move it. Drag the **left edge to trim IN**, or the **right edge to trim OUT**. Trimming IN advances the source offset by the removed timeline interval multiplied by clip Speed, while retaining both its timeline OUT and source OUT. Extending the left edge stops at source time zero; IN cannot cross OUT or leave less than one scene frame. Moving the clip body leaves its source IN unchanged. Selected trim handles remain available through an overlapping crossfade. Hover a handle to see its source IN/OUT times. Overlap neighbouring clips to crossfade. Start, Duration, Source offset, Blend in, Speed, Loop source and In-place clip are available for detailed editing. Prepared animals' native clips can also be sequenced and blended within their compatible family. Scene duration can be extended to **600 seconds**.
@@ -331,7 +335,7 @@ Save creates a **version 14 .goprevis** project and neighbouring .assets folder 
 
 ### Shots, the cut and its exports
 
-Open the shot strip with **Shots** in the transport bar. **+ Shot** adds a shot: a camera and a part of the scene. The strip shows the shots in the order of the cut with a picture of each. Drag a shot to change the order, drag its edge to trim it, and use the right-click menu for the rest. **Play all** plays the cut, each shot through its own camera, and leaves the active camera as it was.
+The shots have the first lane of the time axis; **Shots** in the transport bar hides or shows it. **+ Shot** adds a shot: a camera and a part of the scene. Every shot lies over the part of the scene it films, with its place in the film in front of its name; shots of the same moment stand below each other. Drag a shot to film another part of the scene, drag its edge to trim it, and use **Earlier / Later in the film** in the right-click menu to change the order. **Play all** plays the cut, each shot through its own camera, and leaves the active camera as it was.
 
 **Export ⌄ > All shots and the cut…** writes every shot into its own folder and next to them a video of each shot, `cut.mp4` for the whole cut and `cut.edl`, a CMX 3600 edit list for DaVinci Resolve, Premiere Pro or Avid. **Storyboard PDF…** in the same menu makes a document with a picture, lens, length and notes of each shot, and a second picture where the camera moves.
 

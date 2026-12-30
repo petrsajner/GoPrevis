@@ -206,7 +206,7 @@ public partial class GoPrevisApp
 
             // Workspaces
             new("Workspace", "Layout workspace", "Balanced 3D + Library + Timeline", () => ApplyWorkspacePreset("Layout")),
-            new("Workspace", "Animate workspace", "Tall Dope Sheet / Graph", () => ApplyWorkspacePreset("Animate")),
+            new("Workspace", "Animate workspace", "Tall timeline with keys and curves", () => ApplyWorkspacePreset("Animate")),
             new("Workspace", "Camera workspace", "Expanded live camera preview", () => ApplyWorkspacePreset("Camera")),
 
             // Dialogs & File

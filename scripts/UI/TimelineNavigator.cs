@@ -15,13 +15,15 @@ public partial class TimelineNavigator : Control
     DragPart _drag;
     float _pointerStart;
     double _from,_to,_workStart,_workEnd,_lastPlayhead=double.NaN;
-    Rect2 Track=>new(8,7,Math.Max(1,Size.X-16),12);
+    /// <summary>Where time is shown. The lanes above use the same column.</summary>
+    public Func<Rect2>? Column;
+    Rect2 Track=>Column?.Invoke() is {} column?new(column.Position.X,7,Math.Max(1,column.Size.X),10):new(8,7,Math.Max(1,Size.X-16),10);
     float X(double t)=>Track.Position.X+(float)((t-Range.Minimum)/Math.Max(1e-9,Range.Maximum-Range.Minimum))*Track.Size.X;
     double Seconds(float x)=>Range.Minimum+(x-Track.Position.X)/Track.Size.X*(Range.Maximum-Range.Minimum);
-    internal Rect2 WindowRect=>new(X(Range.Start),4,Math.Max(2,X(Range.End)-X(Range.Start)),18);
+    internal Rect2 WindowRect=>new(X(Range.Start),4,Math.Max(2,X(Range.End)-X(Range.Start)),16);
     public override void _Ready()
     {
-        CustomMinimumSize=new Vector2(110,26);MouseFilter=MouseFilterEnum.Stop;FocusMode=FocusModeEnum.All;
+        CustomMinimumSize=new Vector2(110,24);MouseFilter=MouseFilterEnum.Stop;FocusMode=FocusModeEnum.All;
         TooltipText="Time navigator: drag the highlighted window to pan, or drag either end to zoom. When Work Area is enabled, drag the amber top brackets to trim In/Out (B / N).";
         Range.Changed+=QueueRedraw;
     }
@@ -34,7 +36,7 @@ public partial class TimelineNavigator : Control
         DrawRect(new Rect2(Vector2.Zero,Size),new Color("16171c"));
         DrawRect(Track,new Color("34333e"));
         var window=WindowRect;DrawRect(window,new Color("65527f"));DrawRect(window,new Color("a78bcf"),false,1);
-        foreach(float edge in new[]{window.Position.X,window.End.X})DrawRect(new Rect2(edge-2,5,4,16),new Color("c1a9e7"));
+        foreach(float edge in new[]{window.Position.X,window.End.X})DrawRect(new Rect2(edge-2,5,4,14),new Color("c1a9e7"));
         if(WorkArea?.Invoke() is {Enabled:true} area)
         {
             float inX=Math.Clamp(X(area.Start),Track.Position.X,Track.End.X);
@@ -46,7 +48,7 @@ public partial class TimelineNavigator : Control
                 DrawRect(new Rect2(outX-2,0,4,7),new Color("f4d282"));
             }
         }
-        float head=X(Playhead?.Invoke()??0);if(head>=Track.Position.X&&head<=Track.End.X)DrawLine(new(head,2),new(head,24),new Color("efe3ff"),1.5f);
+        float head=X(Playhead?.Invoke()??0);if(head>=Track.Position.X&&head<=Track.End.X)DrawLine(new(head,2),new(head,22),new Color("efe3ff"),1.5f);
     }
     public override void _GuiInput(InputEvent input)
     {
@@ -54,7 +56,7 @@ public partial class TimelineNavigator : Control
         GrabFocus();
         if(mouse.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown)
         {Range.Zoom(mouse.ButtonIndex==MouseButton.WheelUp?.8:1.25,Math.Clamp(Seconds(mouse.Position.X),Range.Start,Range.End));AcceptEvent();return;}
-        if(mouse.ButtonIndex!=MouseButton.Left)return;
+        if(mouse.ButtonIndex!=MouseButton.Left||mouse.Position.X<Track.Position.X-8)return;
         var window=WindowRect;_pointerStart=mouse.Position.X;_from=Range.Start;_to=Range.End;
         if(WorkArea?.Invoke() is {Enabled:true} area && mouse.Position.Y<=8)
         {
