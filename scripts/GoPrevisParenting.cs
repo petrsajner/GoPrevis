@@ -287,14 +287,8 @@ public partial class GoPrevisApp
         }
         if (child.Data.Parent == null) return;
         if (pushUndo) PushUndo();
-        if (keepWorldPose)
-        {
-            child.Data.Position = Array3(child.Node.GlobalPosition);
-            child.Data.Rotation = Array3(child.Node.GlobalRotationDegrees);
-            child.Data.Scale = Array3(child.Node.GlobalBasis.Scale);
-        }
-        child.Data.Parent = null;
-        if (keepWorldPose) KeepFollowedPlace(child);
+        if (keepWorldPose) { StandFree(child.Data, _stateChanges, FreePlaceNow(child)); KeepFollowedPlace(child); }
+        else child.Data.Parent = null;
         SetTime(_time);
         UpdateParentingInspector();
         RefreshObjects();
@@ -393,16 +387,17 @@ public partial class GoPrevisApp
     static void StandFree(ObjectData item, IEnumerable<StateChangeData> changes, FreePlace free)
     {
         item.Parent = null; var held = changes.Where(c => c.TargetId == item.Id && c.Part == "").ToList();
-        void Shift(string group, float[] stored, Vector3 by, bool scale)
+        ShiftOwn(item, held, "Position", item.Path.Enabled ? item.PathOffset : item.Position, free.Move); ShiftOwn(item, held, "Rotation", item.Rotation, free.Turn); ShiftOwn(item, held, "Scale", item.Scale, free.Grow);
+    }
+    static void ShiftOwn(ObjectData item, IReadOnlyList<StateChangeData> held, string group, float[] stored, Vector3 by)
+    {
+        bool scale = group == "Scale";
+        for (int a = 0; a < 3; a++)
         {
-            for (int a = 0; a < 3; a++)
-            {
-                float with = by[a]; stored[a] = scale ? stored[a] * with : stored[a] + with; string path = "Transform." + group + "." + "XYZ"[a];
-                if (item.PropertyAnimation.Channels.TryGetValue(path, out var curve)) foreach (var key in curve.Keys) if (scale) { key.Value *= with; key.InSlope *= with; key.OutSlope *= with; } else key.Value += with;
-                foreach (var change in held) if (change.Values.TryGetValue(path, out double value)) change.Values[path] = scale ? value * with : value + with;
-            }
+            float with = by[a]; stored[a] = scale ? stored[a] * with : stored[a] + with; string path = "Transform." + group + "." + "XYZ"[a];
+            if (item.PropertyAnimation.Channels.TryGetValue(path, out var curve)) foreach (var key in curve.Keys) if (scale) { key.Value *= with; key.InSlope *= with; key.OutSlope *= with; } else key.Value += with;
+            foreach (var change in held) if (change.Values.TryGetValue(path, out double value)) change.Values[path] = scale ? value * with : value + with;
         }
-        Shift("Position", item.Path.Enabled ? item.PathOffset : item.Position, free.Move, false); Shift("Rotation", item.Rotation, free.Turn, false); Shift("Scale", item.Scale, free.Grow, true);
     }
 
     void UpdateObjectParents()

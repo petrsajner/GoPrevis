@@ -41,10 +41,53 @@ public partial class GoPrevisApp
         return (item.Parent.InheritRotation ? place * new Transform3D(own.Basis, own.Origin * size) : new Transform3D(own.Basis, place.Origin + own.Origin * size), scale * size);
     }
 
+    /// <summary>Whether keys, a path, a hand-over, a bone or a state take part in where an object stands. Stored values do not tell that place.</summary>
+    static bool MovesInTime(ProjectData doc, string id)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal); var next = new Stack<string>(); next.Push(id);
+        while (next.Count > 0)
+        {
+            string current = next.Pop(); if (!seen.Add(current) || doc.Objects.FirstOrDefault(o => o.Id == current) is not { } item) continue;
+            if (item.Path.Enabled || item.Attachments.Count > 0 || item.Parent is { BoneName.Length: > 0 } || item.TransformAnimation.Position.Count + item.TransformAnimation.Rotation.Count + item.TransformAnimation.Scale.Count > 0
+                || item.PropertyAnimation.Channels.Any(c => c.Key.StartsWith("Transform.", StringComparison.Ordinal) && c.Value.Keys.Count > 0)
+                || doc.StateChanges.Any(c => c.TargetId == item.Id && c.Values.Keys.Any(k => k.StartsWith("Transform.", StringComparison.Ordinal)))) return true;
+            if (item.Parent != null) next.Push(item.Parent.TargetId); foreach (var follow in item.Follows) next.Push(follow.SourceId);
+        }
+        return false;
+    }
+
+    /// <summary>The object whose shown place counts when an operation puts one under another parent and something moves in time. Null: stored values say it.</summary>
+    static string? StandsLike(ProjectData doc, string kind, string id, JsonObject op)
+    {
+        if (op["parent"]?.GetValue<string>() is not { } parent || kind is not ("set_item" or "copy_object") || kind == "copy_object" && op.ContainsKey("position")) return null;
+        string like = kind == "copy_object" ? op["sourceId"]?.GetValue<string>() ?? "" : id;
+        if (doc.Objects.FirstOrDefault(o => o.Id == like) is not { Attachments.Count: 0 } item || parent == (item.Parent?.TargetId ?? "") && item.Parent?.BoneName is null or "") return null;
+        return MovesInTime(doc, like) || MovesInTime(doc, parent) ? like : null;
+    }
+
+    /// <summary>Puts an object under a parent, or into the world, where the shown one stands at the playhead. Its own motion goes on from there.</summary>
+    void StandIn(ProjectData doc, ObjectData item, string parentId, Entry shown)
+    {
+        var place = shown.Node.GlobalPosition; var points = item.Follows.Where(f => f.Index >= 0 && PointInWorld(f) != null).Select(f => (Follow: f, World: PointInWorld(f)!.Value)).ToList();
+        if (parentId == "") { StandFree(item, doc.StateChanges, FreePlaceNow(shown)); foreach (var (follow, world) in points) follow.Offset = Math.Round(place[follow.Index] - (double)world[follow.Index], 6); return; }
+        var target = _entries.First(e => e.Data.Id == parentId); var anchor = ParentAnchorTransform(target, ""); var size = target.Node.GlobalBasis.Scale; var into = anchor.AffineInverse();
+        var local = into * new Transform3D(shown.Node.GlobalBasis.Orthonormalized(), place); var stands = Divided(local.Origin, size);
+        // Keys and states of an object with a parent are differences from its stored values.
+        Vector3 moved = AnimatedObjectManual(shown, "Position", _time) - Vector(shown.Data.Position), turned = AnimatedObjectManual(shown, "Rotation", _time) - Vector(shown.Data.Rotation);
+        var turn = (local.Basis.Orthonormalized() * Basis.FromEuler(turned * Mathf.Pi / 180f).Inverse()).Orthonormalized().GetEuler() * 180f / Mathf.Pi;
+        item.Parent = new() { TargetId = parentId };
+        if (moved == Vector3.Zero && turned == Vector3.Zero) PlaceStored(item, Array3(stands), Array3(turn));
+        else { item.Parent.OffsetPosition = Array3(stands - moved); item.Parent.OffsetRotation = Array3(turn); }
+        ShiftOwn(item, doc.StateChanges.Where(c => c.TargetId == item.Id && c.Part == "").ToList(), "Scale", item.Scale, Divided(Divided(shown.Node.GlobalBasis.Scale, size), AnimatedObjectManual(shown, "Scale", _time)));
+        foreach (var (follow, world) in points) follow.Offset = Math.Round(stands[follow.Index] - (double)Divided(into * world, size)[follow.Index], 6);
+    }
+
     /// <summary>Puts an object under a parent, or into the world, where it stands now.</summary>
-    void StageParent(ProjectData doc, ObjectData item, string parentId, bool stay = true)
+    /// <param name="shown">The object in the shown scene when something moves in time; see <see cref="StandsLike"/>.</param>
+    void StageParent(ProjectData doc, ObjectData item, string parentId, bool stay = true, Entry? shown = null)
     {
         if (parentId == (item.Parent?.TargetId ?? "") && item.Parent?.BoneName is null or "") return;
+        if (parentId == "" && shown != null) { StandIn(doc, item, "", shown); return; }
         var (place, scale) = StoredWorld(doc, item);
         if (parentId == "") { item.Parent = null; item.Position = Array3(place.Origin); item.Rotation = Array3(place.Basis.GetEuler() * 180f / Mathf.Pi); item.Scale = Array3(scale); KeepFollowedPlace(doc, item); return; }
         var parent = doc.Objects.FirstOrDefault(o => o.Id == parentId) ?? throw new ArgumentException(doc.Cameras.Any(c => c.Id == parentId) ? "A camera cannot be a parent: " + parentId : "Unknown parent: " + parentId + ". Create it first.");
@@ -52,6 +95,7 @@ public partial class GoPrevisApp
             if (above == item) throw new ArgumentException($"{item.Name} cannot belong to {parent.Name}, which belongs to it.");
         if (Depends(doc.Objects, parentId, item.Id, throughPoint: true)) throw new ArgumentException($"{item.Name} cannot belong to {parent.Name}, which follows it.");
         if (!stay) { item.Parent = new() { TargetId = parentId, OffsetPosition = item.Position.ToArray(), OffsetRotation = item.Rotation.ToArray() }; return; }
+        if (shown != null) { StandIn(doc, item, parentId, shown); return; }
         var (anchor, size) = StoredWorld(doc, parent); var local = anchor.AffineInverse() * place;
         item.Parent = new() { TargetId = parentId }; PlaceStored(item, Array3(Divided(local.Origin, size)), Array3(local.Basis.Orthonormalized().GetEuler() * 180f / Mathf.Pi)); item.Scale = Array3(Divided(scale, size)); KeepFollowedPlace(doc, item);
     }
@@ -132,11 +176,11 @@ public partial class GoPrevisApp
     }
 
     /// <summary>The parent of a new item, the marks of a script and what the caller should know about the shape.</summary>
-    JsonObject? StageGrouping(ProjectData doc, string kind, string id, JsonObject op)
+    JsonObject? StageGrouping(ProjectData doc, string kind, string id, JsonObject op, Entry? shown = null)
     {
         if (kind != "set_item" && op["parent"]?.GetValue<string>() is { } parent && doc.Objects.FirstOrDefault(o => o.Id == id) is { } item)
         {
-            if (kind == "copy_object" && !op.ContainsKey("position")) StageParent(doc, item, parent);
+            if (kind == "copy_object" && !op.ContainsKey("position")) StageParent(doc, item, parent, true, shown);
             else { item.Parent = null; StageParent(doc, item, parent, false); }
         }
         MarkBuilt(doc, id, op);

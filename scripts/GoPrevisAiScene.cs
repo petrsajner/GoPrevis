@@ -307,6 +307,9 @@ public partial class GoPrevisApp
         string? objectId=_selected?.Data.Id,cameraId=_selectedCamera?.Id;var undo=_undo.ToArray();var redo=_redo.ToArray();
         try
         {
+            // What a removed object holds through a hand-over is released where it stands, as when the object is deleted by hand.
+            var holders=replace?new():plan.RemoveIds.Where(id=>_entries.Any(e=>e.Data.Attachments.Any(k=>k.TargetId==id))).ToList();
+            if(holders.Count>0){foreach(string id in holders)DetachChildrenOf(id);SetTime(time);document=CompileAiPlan(plan,replace);}
             Restore(document,"");_projectPath=replace?"":path;SetTime(0);
             await ToSignal(GetTree(),SceneTree.SignalName.PhysicsFrame);cancellation.ThrowIfCancellationRequested();
             foreach(var item in plan.Objects)

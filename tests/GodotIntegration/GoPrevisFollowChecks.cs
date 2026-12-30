@@ -149,13 +149,23 @@ public partial class GoPrevisApp
                 new { op = "create_shape", id = "cap", type = "dome", parent = "lift" }, new { op = "create_mesh", id = "tip", geometry = spike, parent = "lift" }, new { op = "add_object", id = "held", assetId = "box", position = new[] { 5, 0, 0 } }, new { op = "follow_point", id = "tip", sourceId = "cap", offset = -.05 },
                 Key("lift", "Position.Y", 0, 2), Key("lift", "Position.Y", 1, 4), Key("walker", "Position.Y", 0, 0), Key("walker", "Position.Y", 2, 1), Key("walker", "Scale.X", 0, 1), Key("walker", "Scale.X", 2, 2), new { op = "attach_object", id = "held", targetId = "lift", time = 0 });
             var parts = new[] { "still", "walker", "cap", "tip", "held" };
-            foreach (var (label, act) in new (string, Action)[] { ("an agent", () => Edit(new { op = "remove_item", id = "lift" })), ("hand", () => { Pick("lift"); DeleteSelected(true); }), ("AI Director", () => { ReplaceDocument(CompileAiPlan(new AiScenePlan { Summary = "", RemoveIds = { "lift" } }, false)); }) })
+            foreach (var (label, act) in new (string, Func<Task>)[] { ("an agent", () => { Edit(new { op = "remove_item", id = "lift" }); return Task.CompletedTask; }), ("hand", () => { Pick("lift"); DeleteSelected(true); return Task.CompletedTask; }), ("AI Director", () => ApplyAiPlan(new AiScenePlan { Summary = "", RemoveIds = { "lift" } }, false)) })
                 foreach (double time in new[] { 0, .5, 1, 1.37 })
                 {
-                    SetTime(time); var stood = parts.ToDictionary(id => id, id => Of(id).Node.GlobalTransform); act(); SetTime(time);
-                    foreach (string id in parts.Where(id => id != "held" || label != "AI Director")) Check(Of(id).Node.GlobalTransform.IsEqualApprox(stood[id]) || Of(id).Node.GlobalPosition.DistanceTo(stood[id].Origin) < .001f && Of(id).Node.GlobalBasis.X.DistanceTo(stood[id].Basis.X) < .001f && Of(id).Node.GlobalBasis.Z.DistanceTo(stood[id].Basis.Z) < .001f, $"group removed by {label} at {time} s, {id} stays: {stood[id].Origin} {Of(id).Node.GlobalPosition}");
+                    SetTime(time); var stood = parts.ToDictionary(id => id, id => Of(id).Node.GlobalTransform); await act(); SetTime(time);
+                    foreach (string id in parts) Check(Of(id).Node.GlobalTransform.IsEqualApprox(stood[id]) || Of(id).Node.GlobalPosition.DistanceTo(stood[id].Origin) < .001f && Of(id).Node.GlobalBasis.X.DistanceTo(stood[id].Basis.X) < .001f && Of(id).Node.GlobalBasis.Z.DistanceTo(stood[id].Basis.Z) < .001f, $"group removed by {label} at {time} s, {id} stays: {stood[id].Origin} {Of(id).Node.GlobalPosition}");
                     float from = Of("walker").Node.GlobalPosition.Y; SetTime(2); float to = Of("walker").Node.GlobalPosition.Y; Check(Near(to - from, (2 - time) / 2), "its own motion goes on"); Undo(); SetTime(time); Check(parts.All(id => Of(id).Node.GlobalPosition.DistanceTo(stood[id].Origin) < .001f), "Undo brings the group back");
                 }
+            // The same parts leave the moving group or go into another one that is turned, scaled and moves as well.
+            Edit(new { op = "create_group", id = "shelf", position = new[] { -3, 1, 0 }, rotation = new[] { 0, 30, 0 }, scale = new[] { 2, 2, 2 } }, Key("shelf", "Position.X", 0, -3), Key("shelf", "Position.X", 1, 5), Key("walker", "Rotation.Y", 0, 10), Key("walker", "Rotation.Y", 2, 90));
+            foreach (var (label, act) in new (string, Action<string>)[] { ("out of the group", id => Edit(new { op = "set_item", id, parent = "" })), ("into another", id => Edit(new { op = "set_item", id, parent = "shelf" })), ("into one of the same batch", id => Edit(new { op = "create_group", id = "fresh", parent = "shelf" }, new { op = "set_item", id, name = id, parent = "fresh" })), ("out by hand", id => DetachObjectParent(Of(id))) })
+                foreach (string id in new[] { "still", "walker", "cap", "tip" })
+                    foreach (double time in new[] { 0, .5, 1, 1.37 })
+                    {
+                        SetTime(time); var stood = Of(id).Node.GlobalTransform; int followed = Of(id).Data.Follows.Count; act(id); SetTime(time); var now = Of(id).Node.GlobalTransform;
+                        Check(now.Origin.DistanceTo(stood.Origin) < .001f && now.Basis.X.DistanceTo(stood.Basis.X) < .002f && now.Basis.Z.DistanceTo(stood.Basis.Z) < .002f && Of(id).Data.Follows.Count == followed, $"{id} {label} at {time} s stays: {stood} {now}"); Undo(); SetTime(time);
+                    }
+            SetTime(1); var twin = Of("walker").Node.GlobalPosition; Edit(new { op = "copy_object", id = "twin", sourceId = "walker", parent = "shelf" }); Check(Of("twin").Node.GlobalPosition.DistanceTo(twin) < .001f, "a copy for another group stands where its source does"); Undo();
             SetTime(1); var rest = Of("still").Node.GlobalPosition; string whole = McpDocumentRevision(); Dry(new { op = "set_item", id = "still", color = new[] { 1, 0, 0 } }, new { op = "remove_item", id = "lift" }); Check(McpDocumentRevision() == whole && Of("still").Data.Parent!.TargetId == "lift" && Of("still").Node.GlobalPosition.DistanceTo(rest) < .001f, "a dry run leaves the group");
             LoadProjectFromPath(file); Edit(new { op = "set_item", id = "dome", shape = new { height = 1.6 } });
 

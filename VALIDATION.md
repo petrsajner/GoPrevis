@@ -1,3 +1,12 @@
+# Development after 0.34.3 — parts of moving groups
+
+Verified on Windows x64 from source, with the tests of these corrections and of the parts they touch.
+
+- **`set_item` with `parent`** and `copy_object` into another group measure the shown scene when something moves in time. A part leaves a moving group, or goes into one that moves, is turned and scaled, and stays where it stands at the playhead; its own keys go on from there. Taking a part with keys out by hand kept its place only without keys and does now as well. Compared at four times for a still part, one with keys, a dome and what follows it.
+- **AI Director** releases what a removed object holds through a hand-over, as deleting by hand does. Its preview takes the same way.
+- `--follow-test`, now 272 checks; `--hand-over-test`, `--agent-construction-test`, `--ai-test` and `tests/sdk/live.py` passed.
+- Known: AI Director does not know groups yet. A position or rotation it gives to an object in a group, or to one held by a hand-over, changes nothing.
+
 # GoPrevis 0.34.3 Alpha — places at the playhead (GP-021)
 
 Verified on Windows x64 from source, with the tests of this correction and of the edits of agents only.
@@ -6,7 +15,6 @@ Verified on Windows x64 from source, with the tests of this correction and of th
 - **Following in place of keys** without an offset keeps the present place too: +0.26 m at 1 s, where it was −0.04 m.
 - Measured on copies of the two reported projects at 0, 0.5, 1 and 1.37 s: no movement, other axes unchanged at six times, the same after saving and opening, and Undo restores the whole movement. `--follow-test`, now 203 checks, repeats it with a source that also turns.
 - **Removing a group that moves in time.** `remove_item` put the parts where they stand without keys: at 1 s a box fell from 2 to 0 m. Parts, and objects the group holds through a hand-over, now stay where they stand at the playhead, as when the group is deleted by hand; a part with keys of its own goes on moving from there, which deleting by hand did not keep either. AI Director keeps the parts as well. The three ways are compared at four times with Undo, `--hand-over-test`, `--agent-construction-test` and `tests/sdk/live.py` passed.
-- Known: `set_item` with `parent` still counts with stored places, so taking a part out of a moving group moves it at times other than the stored one.
 
 # GoPrevis 0.34.2 Alpha — objects that follow a point (GP-021)
 

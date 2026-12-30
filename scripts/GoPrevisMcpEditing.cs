@@ -54,6 +54,8 @@ public partial class GoPrevisApp
                 {
                     ShowStaged();touched=ahead=true;DetachChildrenOf(id);staged=AiClone(Snapshot());
                 }
+                Entry? shown=null;
+                if(StandsLike(staged,kind,id,op) is {} like){ShowStaged();shown=_entries.FirstOrDefault(e=>e.Data.Id==like);}
                 try
                 {
                     if(kind=="replace_model")results.Add(StageModelReplacement(staged,id,op));
@@ -62,8 +64,8 @@ public partial class GoPrevisApp
                     else
                     {
                         if(kind=="remove_item")ForgetBuilt(staged,id,op);
-                        if(kind is "follow_point" or "unfollow_point"){if(StageFollowOperation(staged,kind,id,op,places) is {} ended)results.Add(ended);}else StageMcpOperation(staged,kind,id,op);
-                        if(StageGrouping(staged,kind,id,op) is {} note)results.Add(note);
+                        if(kind is "follow_point" or "unfollow_point"){if(StageFollowOperation(staged,kind,id,op,places) is {} ended)results.Add(ended);}else StageMcpOperation(staged,kind,id,op,shown);
+                        if(StageGrouping(staged,kind,id,op,shown) is {} note)results.Add(note);
                     }
                 }
                 // In a batch of many operations the message alone does not say which one it is about.
@@ -150,7 +152,7 @@ public partial class GoPrevisApp
         return McpResult(new {changes=operations.Count,revision=McpDocumentRevision(),selectedId=McpSelection,results=results.Count>0?results:null});
     }
 
-    void StageMcpOperation(ProjectData doc,string kind,string id,JsonObject op)
+    void StageMcpOperation(ProjectData doc,string kind,string id,JsonObject op,Entry? shown=null)
     {
         var item=doc.Objects.FirstOrDefault(e=>e.Id==id);
         var camera=doc.Cameras.FirstOrDefault(c=>c.Id==id);
@@ -251,7 +253,7 @@ public partial class GoPrevisApp
                 if(op.ContainsKey("focalLength"))throw new ArgumentException("Only a camera has a focal length.");
                 if(op.ContainsKey("name"))item!.Name=label;
                 var offsets=item!.Follows.Select(f=>f.Offset).ToArray();
-                if(op.ContainsKey("parent"))StageParent(doc,item!,op["parent"]?.GetValue<string>()??"");
+                if(op.ContainsKey("parent"))StageParent(doc,item!,op["parent"]?.GetValue<string>()??"",true,shown);
                 // A place given for the new parent is no "stay where you are", so what follows a point keeps its offset.
                 if(moveTo.Length==3)for(int i=0;i<offsets.Length;i++)item.Follows[i].Offset=offsets[i];
                 PlaceStored(item!,moveTo,rotationTo);if(scaleTo.Length==3)item!.Scale=scaleTo;
