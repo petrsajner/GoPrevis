@@ -1,5 +1,7 @@
 # GoPrevis 0.22.0 Alpha - Fast 3D previs for AI video
 
+Version **0.34.1** keeps the geometry of an independent copy when a script builds its set again, and a tooltip no longer stops the commands of an agent.
+
 The **0.34.0 development build** adds a [Python SDK](docs/PYTHON-SDK.md) for modelling sets directly in the open editor, with smooth surfaces and sharp edges, groups, shared copies and later runs that keep manual changes. A dome stays editable by numbers in Properties, and **Tools > Check the set…** finds flickering floors, broken surfaces, overlaps and parts in the air.
 
 Version **0.33.1** corrected the times of frames in out-of-date checks and the shadows of distant buildings.
