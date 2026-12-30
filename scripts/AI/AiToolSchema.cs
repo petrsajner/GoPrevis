@@ -43,6 +43,10 @@ public static class AiToolSchema
             string name=JsonNamingPolicy.CamelCase.ConvertName(property.Name);var schema=For(property.PropertyType);
             if(property.Name=="BackgroundColor"){schema["minItems"]=4;schema["maxItems"]=4;}
             if(property.Name=="Easing")schema["enum"]=new JsonArray(KeyInterpolation.Modes.Select(mode=>(JsonNode)JsonValue.Create(mode)!).ToArray());
+            if(type==typeof(AiFollow)&&property.Name=="Axis")schema["enum"]=new JsonArray("X","Y","Z");
+            if(type==typeof(AiHandOver)&&property.Name=="Action")schema["enum"]=new JsonArray("Attach","Release","Remove");
+            if(type==typeof(AiShape)&&property.Name=="Type")schema["enum"]=new JsonArray(ParametricShapes.Types.Select(name=>(JsonNode)JsonValue.Create(name)!).ToArray());
+            if(type==typeof(AiShapeValue)&&property.Name=="Name")schema["enum"]=new JsonArray(ParametricShapes.Types.SelectMany(ParametricShapes.Parameters).Select(p=>p.Key).Distinct().Select(name=>(JsonNode)JsonValue.Create(name)!).ToArray());
             if(property.Name=="Channel")schema["enum"]=new JsonArray("Position","Rotation","Scale","Lens");
             if(property.Name=="TravelFacing")schema["enum"]=new JsonArray("Forward","Backward","Left","Right","Fixed","InPlace","Manual");
             if(property.Name is "PathTiming" or "AimPathTiming")schema["enum"]=new JsonArray("Authored","Constant speed","Smooth authored");

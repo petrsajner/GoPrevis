@@ -32,6 +32,9 @@ public sealed class AiObject
     public string AssetId {get;set;}="";
     public string SourceObjectId {get;set;}="";
     public string SourcePart {get;set;}="";
+    /// <summary>A complete copy: values, keys and, for a group, everything in it.</summary>
+    public string CopyObjectId {get;set;}="";
+    public AiShape? Shape {get;set;}
     public AiExtrusionProfile? Profile {get;set;}
     public AiMeshGeometry? Geometry {get;set;}
     public string Name {get;set;}="";
@@ -54,7 +57,44 @@ public sealed class AiObject
     public SceneLightData? Light {get;set;}
     public ObjectLinkData? Link {get;set;}
     public ObjectParentData? Parent {get;set;}
+    /// <summary>Null keeps what the object belongs to, empty takes it out into the world.</summary>
+    public string? ParentId {get;set;}
+    public List<AiFollow> Follows {get;set;}=new();
+    public List<AiHandOver> HandOvers {get;set;}=new();
     public List<AiPropertyKey> PropertyKeys {get;set;}=new();
+}
+public sealed class AiShape
+{
+    public string Type {get;set;}="dome";
+    public List<AiShapeValue> Values {get;set;}=new();
+}
+public sealed class AiShapeValue
+{
+    public string Name {get;set;}="";
+    public double Value {get;set;}
+}
+public sealed class AiFollow
+{
+    public string Axis {get;set;}="Y";
+    /// <summary>Empty disconnects the axis.</summary>
+    public string SourceId {get;set;}="";
+    public string Point {get;set;}="top";
+    /// <summary>Null keeps the object where it stands.</summary>
+    public double? Offset {get;set;}
+    public bool Overwrite {get;set;}
+}
+public sealed class AiHandOver
+{
+    public string Action {get;set;}="Attach";
+    public double Time {get;set;}
+    public string TargetId {get;set;}="";
+    public string Bone {get;set;}="";
+    public string Part {get;set;}="";
+    public double? Until {get;set;}
+    public float[] Position {get;set;}=Array.Empty<float>();
+    public float[] Rotation {get;set;}=Array.Empty<float>();
+    public bool InheritRotation {get;set;}=true;
+    public bool KeepMotion {get;set;}
 }
 public sealed class AiPathPoint
 {

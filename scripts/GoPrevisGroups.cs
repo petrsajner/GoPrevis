@@ -166,9 +166,12 @@ public partial class GoPrevisApp
 
     void StageShape(ObjectData item, JsonObject op)
     {
-        string type = op["type"]?.GetValue<string>() ?? item.Shape?.Type ?? throw new ArgumentException(item.Name + " is an ordinary model without values. Give a type as well to make it a shape.");
+        StageShape(item, op["type"]?.GetValue<string>() ?? item.Shape?.Type ?? throw new ArgumentException(item.Name + " is an ordinary model without values. Give a type as well to make it a shape."), ShapeValues(op));
+    }
+    void StageShape(ObjectData item, string type, Dictionary<string, double> values)
+    {
         if (item.Kind != "imported") throw new ArgumentException(item.Name + " cannot become a shape. Make a new object with create_shape.");
-        SetShape(item, ParametricShapes.With(type, item.Shape?.Type == type ? item.Shape : null, ShapeValues(op)));
+        SetShape(item, ParametricShapes.With(type, item.Shape?.Type == type ? item.Shape : null, values));
     }
     void SetShape(ObjectData item, ShapeData shape)
     {
@@ -186,9 +189,8 @@ public partial class GoPrevisApp
         MarkBuilt(doc, id, op);
         if (kind == "copy_object" && doc.Objects.Where(o => o.Parent?.TargetId == id).Select(o => o.Id).ToArray() is { Length: > 0 } inside)
             return new() { ["op"] = kind, ["id"] = id, ["contains"] = new JsonArray(inside.Select(i => (JsonNode?)i).ToArray()) };
-        if (kind == "set_item" && op["position"]?.Deserialize<float[]>() is { Length: 3 } place && doc.Objects.FirstOrDefault(o => o.Id == id) is { Follows.Count: > 0 } following
-            && following.Follows.Where(f => StoredFollowed(doc, following, f) is { } value && !BuiltPartData.Same(value, place[f.Index])).ToList() is { Count: > 0 } held)
-            return new() { ["op"] = kind, ["id"] = id, ["note"] = string.Join(" ", held.Select(f => $"Position {f.Axis} follows {PointName(doc, f)} and stays with it; follow_point changes the offset.")) };
+        if (kind == "set_item" && op["position"]?.Deserialize<float[]>() is { Length: 3 } place && doc.Objects.FirstOrDefault(o => o.Id == id) is { Follows.Count: > 0 } following && FollowedNote(doc, following, place, following.Follows) is { } held)
+            return new() { ["op"] = kind, ["id"] = id, ["note"] = held };
         if (kind != "create_mesh" || op["geometry"]?.Deserialize<AiMeshGeometry>(AiDirectorClient.Json) is not { } geometry || MeshChecks.Problems(geometry) is not { Count: > 0 } problems) return null;
         return new() { ["op"] = kind, ["id"] = id, ["warnings"] = new JsonArray(problems.Select(p => (JsonNode?)p).ToArray()) };
     }

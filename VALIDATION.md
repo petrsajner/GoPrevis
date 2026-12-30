@@ -4,8 +4,10 @@ Verified on Windows x64 from source, with the tests of these corrections and of 
 
 - **`set_item` with `parent`** and `copy_object` into another group measure the shown scene when something moves in time. A part leaves a moving group, or goes into one that moves, is turned and scaled, and stays where it stands at the playhead; its own keys go on from there. Taking a part with keys out by hand kept its place only without keys and does now as well. Compared at four times for a still part, one with keys, a dome and what follows it.
 - **AI Director** releases what a removed object holds through a hand-over, as deleting by hand does. Its preview takes the same way.
-- `--follow-test`, now 272 checks; `--hand-over-test`, `--agent-construction-test`, `--ai-test` and `tests/sdk/live.py` passed.
-- Known: AI Director does not know groups yet. A position or rotation it gives to an object in a group, or to one held by a hand-over, changes nothing.
+- **AI Director works with groups, domes, follows and hand-overs.** Plans have `parentId`, `assetId="group"`, `copyObjectId`, `shape`, `follows` and `handOvers`; what is measured in the scene goes through the operations of agents. The model is told of values, follows, hand-overs, states and their changes, shots and sounds; shots, sounds and states it does not edit.
+- **Edits that silently did nothing** now work or are explained: the place of an object in a group or in a hand, `placeOnId` for an object of a group, a new place and keys for an object animated in the editor, a key on an unknown or followed value. A new scene no longer keeps the states and shots of the old one; Undo returns them.
+- `--ai-grouping-test`, new, 46 checks with plans as JSON; `--follow-test`, now 272 checks; `--hand-over-test`, `--agent-construction-test`, `--ai-test`, `--ai-reliability-test`, `--ai-semantic-test` and `tests/sdk/live.py` passed.
+- Not run: a paid request to a provider. How well the models use the new fields has not been measured.
 
 # GoPrevis 0.34.3 Alpha — places at the playhead (GP-021)
 

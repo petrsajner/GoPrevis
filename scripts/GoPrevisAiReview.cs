@@ -66,7 +66,7 @@ public partial class GoPrevisApp
         void Error(string code,string target,string message,string fix)=>review.Errors.Add(new(code,target,message,fix));
         foreach(var item in plan.Objects)
         {
-            var data=document.Objects.Single(o=>o.Id==item.Id);var times=Enumerable.Range(0,81).Select(i=>document.Duration*i/80).ToArray();var positions=times.Select(t=>AiObjectPosition(data,t)).ToArray();
+            var data=document.Objects.Single(o=>o.Id==item.Id);ReviewAiGrouping(review,document,item,data);var times=Enumerable.Range(0,81).Select(i=>document.Duration*i/80).ToArray();var positions=times.Select(t=>AiObjectPosition(data,t)).ToArray();
             float distance=Enumerable.Range(1,positions.Length-1).Sum(i=>positions[i].DistanceTo(positions[i-1]));
             bool locomotion=data.MotionClips.Any(c=>AiLocomotion(c.Name)),traveler=data.ActorFamily!=""||data.Kind=="car";
             if(item.TravelFacing is not("Forward" or "Backward" or "Left" or "Right" or "Fixed" or "InPlace" or "Manual"))throw new ArgumentException("Travel facing must be Forward, Backward, Left, Right, Fixed, InPlace or Manual.");
@@ -109,7 +109,7 @@ public partial class GoPrevisApp
                 if(target!=null)
                 {
                     Aabb bounds;
-                    try{bounds=AiAssetGeometry(target.LibraryModelId??target.Kind).Bounds;}catch(ArgumentException){bounds=new Aabb(new Vector3(-.5f,0,-.5f),new Vector3(1,1.8f,1));}
+                    if(target.Shape!=null&&target.Shape.Values.TryGetValue("radius",out double wide))bounds=new Aabb(new Vector3(-(float)wide,0,-(float)wide),new Vector3(2*(float)wide,1,2*(float)wide));else try{bounds=AiAssetGeometry(target.LibraryModelId??target.Kind).Bounds;}catch(ArgumentException){bounds=new Aabb(new Vector3(-.5f,0,-.5f),new Vector3(1,1.8f,1));}
                     float safeRadius=new Vector2(bounds.Size.X*Math.Abs(target.Scale[0]),bounds.Size.Z*Math.Abs(target.Scale[2])).Length()*.5f+.25f;
                     if(movement.Radius<safeRadius)Error("orbit_inside_subject",item.Id,"The orbit radius intersects the target's bounds.","Increase radius beyond "+safeRadius.ToString("0.##")+" metres.");
                 }

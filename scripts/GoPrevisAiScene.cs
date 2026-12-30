@@ -15,6 +15,7 @@ public partial class GoPrevisApp
 {
     static T AiClone<T>(T value)=>JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(value))!;
     static readonly string[] AiHumanBones={"Hips","Spine","Chest","Neck","Head","LeftShoulder","LeftUpperArm","LeftLowerArm","LeftHand","RightShoulder","RightUpperArm","RightLowerArm","RightHand","LeftUpperLeg","LeftLowerLeg","LeftFoot","LeftToe","RightUpperLeg","RightLowerLeg","RightFoot","RightToe"};
+    static readonly JsonSerializerOptions AiContextJson=new(AiDirectorClient.Json){DefaultIgnoreCondition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull};
     string AiSceneContext(bool replace)
     {
         var context=new{
@@ -25,8 +26,10 @@ public partial class GoPrevisApp
             commonModels=new[]{"human-average","human-child","car","table","chair","box","wall","tree"},
             humanBones=AiHumanBones,
             animalModels=ContentCatalog.ForCategory("Animals").Select(m=>new{id=m.Id,name=m.Name,family=m.ActorFamily}),
-            objects=(replace?Enumerable.Empty<Entry>():_entries).Select(e=>new{id=e.Data.Id,name=e.Data.Name,assetId=e.Data.LibraryModelId??e.Data.Kind,family=e.Data.ActorFamily,
-                position=e.Data.Position,rotation=e.Data.Rotation,scale=e.Data.Scale,
+            objects=(replace?Enumerable.Empty<Entry>():_entries).Select(e=>new{id=e.Data.Id,name=e.Data.Name,assetId=AiAssetId(e.Data),family=e.Data.ActorFamily,
+                position=e.Data.Attachments.Count>0?Array3(AnimatedObjectManual(e,"Position",_time)):StoredPosition(e.Data),rotation=e.Data.Attachments.Count>0?Array3(AnimatedObjectManual(e,"Rotation",_time)):StoredRotation(e.Data),scale=e.Data.Scale,
+                parentId=e.Data.Parent?.TargetId,shape=e.Data.Shape==null?null:new{type=e.Data.Shape.Type,values=e.Data.Shape.Values,points=ParametricShapes.Points(e.Data.Shape).Select(p=>p.Key)},
+                follows=DescribeFollows(e),handOvers=e.Data.Attachments.Count>0?DescribeAttachments(e):null,
                 worldPosition=Array3(e.Node.GlobalPosition),worldRotation=Array3(e.Node.GlobalRotationDegrees),parent=ParentIdAt(e.Data,_time),visible=e.Node.IsVisibleInTree(),
                 worldBounds=new{min=Array3(PlacementWorldBounds(e).Position),size=Array3(PlacementWorldBounds(e).Size)},
                 path=e.Data.Path,pathOffset=e.Data.PathOffset,keys=e.Data.TransformAnimation,poseKeys=e.Data.PoseCorrections,propertyKeys=e.Data.PropertyAnimation.Channels.Where(c=>c.Value.Keys.Count>0).Select(c=>c.Key).ToArray(),
@@ -35,8 +38,13 @@ public partial class GoPrevisApp
             cameras=(replace?Enumerable.Empty<CameraEntry>():_cameras).Select(c=>new{id=c.Id,name=c.Name,position=Array3(c.BasePosition),rotation=Array3(c.BaseRotation),focalLength=c.BaseLens,
                 worldPosition=Array3(c.Rig.ShotCamera.GlobalPosition),worldForward=Array3(-c.Rig.ShotCamera.GlobalBasis.Z.Normalized()),currentFocalLength=c.Rig.FocalLengthMm,
                 tracking=c.Tracking,movement=c.Movement,keys=c.Animation,propertyKeys=c.PropertyAnimation.Channels.Where(ch=>ch.Value.Keys.Count>0).Select(ch=>ch.Key).ToArray()}),
-            capabilities=new{travel="paths with tangent orientation; transform keys are correction layers",camera="exact parametric Orbit, smooth Path, live Follow/Look at",inspection="inspect_object for actual mesh paths and materials, inspect_view for independent viewpoints",construction="copy a scene object or part, extrude an XY profile, or create an indexed 3D mesh",workflow="inspect existing layout, stage changes, examine the draft, rehearse the shot and apply its reviewed planId"}};
-        string json=JsonSerializer.Serialize(context,AiDirectorClient.Json);return json;
+            shots=replace||PlacedShots().Count==0?null:PlacedShots().Select(s=>new{id=s.Shot.Id,name=s.Shot.Name,cameraId=s.Shot.CameraId,start=s.Shot.Start,end=s.Shot.End,stateId=s.Shot.StateId==""?null:s.Shot.StateId,notes=s.Shot.Notes}),
+            sounds=replace||_sounds.Count==0?null:_sounds.Select(s=>new{name=s.Name,start=s.Start,duration=s.Duration}),
+            states=replace||_states.Count==0?null:_states.Select(s=>new{id=s.Id,name=s.Name,shown=s.Id==_workingStateId}),
+            stateChanges=replace||_stateChanges.Count==0?null:_stateChanges.Select(c=>new{scope=ChangeScopeName(c),targetId=c.TargetId,change=SceneStates.Describe(c)}),
+            shapes=ParametricShapes.Types.Select(type=>new{type,values=ParametricShapes.Parameters(type).Select(p=>new{name=p.Key,unit=p.Unit,usual=p.Default,note=p.Tip}),points=ParametricShapes.Points(new ShapeData{Type=type}).Select(p=>p.Key)}),
+            capabilities=new{grouping="assetId group makes a group, parentId puts objects in it, copyObjectId copies a complete object or group",shapes="a dome is built from values that stay editable",following="one position axis takes its value from a named point of a shape",handOvers="a character, a bone or another object holds an object for a time",travel="paths with tangent orientation; transform keys are correction layers",camera="exact parametric Orbit, smooth Path, live Follow/Look at",inspection="inspect_object for actual mesh paths and materials, inspect_view for independent viewpoints",construction="copy a scene object or part, extrude an XY profile, or create an indexed 3D mesh",workflow="inspect existing layout, stage changes, examine the draft, rehearse the shot and apply its reviewed planId"}};
+        return JsonSerializer.Serialize(context,AiContextJson);
     }
     Task<string> AiReadTool(string name,JsonObject args)
     {
@@ -138,7 +146,7 @@ public partial class GoPrevisApp
             throw new ArgumentException("The plan must modify the shot or at least one scene item.");
         if(plan.Summary==null)throw new ArgumentException("The plan needs a summary text (it may be empty).");
         var document=stagedDocument??AiClone(Snapshot());
-        if(replace){document.Objects.Clear();document.Cameras.Clear();document.CameraKeys.Clear();document.DirectionalLightEnabled=false;document.SceneSettings=new();document.PropertyAnimation=new();}
+        if(replace){document.Objects.Clear();document.Cameras.Clear();document.CameraKeys.Clear();document.DirectionalLightEnabled=false;document.SceneSettings=new();document.PropertyAnimation=new();document.Shots.Clear();document.States.Clear();document.StateChanges.Clear();document.WorkingStateId="";document.Checks.Clear();}
         if(plan.Duration!=0){if(!double.IsFinite(plan.Duration)||plan.Duration<0)throw new ArgumentException("Shot duration must be positive, or zero to keep it.");document.Duration=plan.Duration;}
         if(plan.Fps!=0){if(!(plan.Fps>0))throw new ArgumentException("FPS must be positive, or zero to keep it.");document.Fps=FrameRates.Exact(plan.Fps);}
         if(plan.Width!=0||plan.Height!=0){document.Setup.Width=plan.Width;document.Setup.Height=plan.Height;document.Setup=document.Setup.ValidatedCopy();}
@@ -157,7 +165,8 @@ public partial class GoPrevisApp
             var data=document.Objects.FirstOrDefault(o=>o.Id==item.Id);
             if (!string.IsNullOrEmpty(item.SourcePart) && string.IsNullOrEmpty(item.SourceObjectId))
                 throw new ArgumentException("sourcePart requires a sourceObjectId from the current scene.");
-            if (item.Profile != null || item.Geometry != null)
+            if (StageAiStructure(document, item, data) is {} structure) data = structure;
+            else if (item.Profile != null || item.Geometry != null)
             {
                 if (data != null || item.AssetId != "" || !string.IsNullOrEmpty(item.SourceObjectId) || (item.Profile != null && item.Geometry != null))
                     throw new ArgumentException("Choose a new id. Supply exactly one of assetId, sourceObjectId, profile or geometry.");
@@ -186,19 +195,19 @@ public partial class GoPrevisApp
             if(data==null)
             {
                 var model=ContentCatalog.Find(item.AssetId);
-                if(model==null&&!IsSceneLightKind(item.AssetId))throw new ArgumentException("Unknown model ID: "+item.AssetId+". Search the library first.");
+                if(model==null&&!IsSceneLightKind(item.AssetId))throw new ArgumentException("Unknown model ID: "+item.AssetId+". Search the library first. A dome is made with shape, a group with assetId group.");
                 data=new ObjectData{Id=item.Id,Name=item.Name==""?model?.Name??SceneLightName(item.AssetId):item.Name,LibraryModelId=model?.Id,ActorFamily=model?.ActorFamily??""};
                 if(IsSceneLightKind(item.AssetId)){data.Kind=item.AssetId;data.Light=new();data.Position=new[]{0f,3f,0f};if(item.AssetId=="directional_light")data.Rotation=new[]{-48f,-28f,0f};}
                 else if(model!.IsBuiltin){data.Kind=model.BuiltinKind;data.Scale=model.BodyScale.ToArray();}
                 else{data.Kind="imported";data.ModelPath=ContentCatalog.MaterializeSource(model);data.ModelUnitScale=model.Scale;data.ModelGrounded=true;data.ModelAnimation=model.DefaultAnimation;}
                 document.Objects.Add(data);
             }
-            else if(item.AssetId!=""&&item.AssetId!=(data.LibraryModelId??data.Kind))throw new ArgumentException("An existing object's model cannot be changed in place. Remove it and create a new ID.");
+            else if(item.AssetId!=""&&item.AssetId!=(data.LibraryModelId??data.Kind)&&item.AssetId!=AiAssetId(data))throw new ArgumentException("An existing object's model cannot be changed in place. Remove it and create a new ID.");
             if(item.Name!="")data.Name=item.Name;
             AiVector(item.Position,"Object position");AiVector(item.Rotation,"Object rotation");AiVector(item.Scale,"Object scale",scale:true);
-            if(item.Position.Length==3)data.Position=item.Position.ToArray();if(item.Rotation.Length==3)data.Rotation=item.Rotation.ToArray();if(item.Scale.Length==3)data.Scale=item.Scale.ToArray();
-            AiVector(item.PathOffset,"Path correction");if(item.PathOffset.Length==3)data.PathOffset=item.PathOffset.ToArray();
+            AiVector(item.PathOffset,"Path correction");
             if(item.ReplaceKeys){data.TransformAnimation=new();AnimationChannelPolicy.ClearTransform(data.PropertyAnimation);}
+            AiPlace(data,item);
             if(item.ReplacePoseKeys){data.PoseCorrections=new();AnimationChannelPolicy.ClearPose(data.PropertyAnimation);}
             if(item.Color is{Length:4})item.Color=item.Color.Take(3).ToArray();if(item.Color is not{Length:0}){AiVector(item.Color,"Object color",false);if(item.Color.Any(x=>x<0||x>1))throw new ArgumentException("Object RGB colors are zero to one.");data.Appearance.ColorOverride=item.Color.ToArray();}
             if(item.Link!=null){if(data.Kind!="cylinder")throw new ArgumentException("Linked lines use the cylinder asset.");data.Link=item.Link.ValidatedCopy();}
@@ -232,7 +241,7 @@ public partial class GoPrevisApp
                 if(item.Path.Count>0)data.Path.Duration=item.Path[^1].Time;
                 AiPathTiming(data.Path,item.PathTiming);
             }
-            AiKeys(data.TransformAnimation,item.Keys,document.Duration,false);
+            AiObjectKeys(data,item.Keys,document.Duration);
             AiApplyPropertyKeys(data.PropertyAnimation,item.PropertyKeys,document.Duration);
             foreach(var key in item.PoseKeys)
             {
@@ -252,6 +261,7 @@ public partial class GoPrevisApp
             var seen=new HashSet<string>(StringComparer.Ordinal){obj.Id};string? cur=obj.Parent.TargetId;
             while(!string.IsNullOrEmpty(cur)){if(!seen.Add(cur))throw new ArgumentException("Parent hierarchy contains a cycle involving: "+cur);cur=document.Objects.FirstOrDefault(o=>o.Id==cur)?.Parent?.TargetId;}
         }
+        CheckAiGrouping(document,plan);
         AiApplyPropertyKeys(document.PropertyAnimation,plan.ScenePropertyKeys,document.Duration);
         foreach(var item in plan.Cameras)
         {
@@ -310,7 +320,8 @@ public partial class GoPrevisApp
             // What a removed object holds through a hand-over is released where it stands, as when the object is deleted by hand.
             var holders=replace?new():plan.RemoveIds.Where(id=>_entries.Any(e=>e.Data.Attachments.Any(k=>k.TargetId==id))).ToList();
             if(holders.Count>0){foreach(string id in holders)DetachChildrenOf(id);SetTime(time);document=CompileAiPlan(plan,replace);}
-            Restore(document,"");_projectPath=replace?"":path;SetTime(0);
+            Restore(document,"");SetTime(replace?0:Math.Min(time,_duration));
+            ApplyAiGrouping(plan,replace?new HashSet<string>():before.Objects.Select(o=>o.Id).ToHashSet(StringComparer.Ordinal));_projectPath=replace?"":path;SetTime(0);
             await ToSignal(GetTree(),SceneTree.SignalName.PhysicsFrame);cancellation.ThrowIfCancellationRequested();
             foreach(var item in plan.Objects)
             {
@@ -325,8 +336,9 @@ public partial class GoPrevisApp
                     query.Exclude=new Godot.Collections.Array<Rid>(_entries.Where(e=>e!=target).SelectMany(e=>Descendants(e.Node).OfType<CollisionObject3D>()).Concat(_cameras.SelectMany(c=>Descendants(c.Rig).OfType<CollisionObject3D>())).Select(body=>body.GetRid()));
                     var hit=IntersectSceneRay(query);if(hit.Count==0)throw new ArgumentException("No supporting surface found on "+target.Data.Name+".");destination=hit["position"].AsVector3();
                 }
-                entry.Data.Position=Array3(entry.Node.Position+destination-support);entry.Node.Position=Vector(entry.Data.Position);
+                bool keying=_autoKey;_autoKey=false;try{Select(entry);MovePlacement(entry,destination-support);}finally{_autoKey=keying;}
             }
+            ApplyAiHandOvers(plan);_projectPath=replace?"":path;
             SetTime(0);_undo.Clear();foreach(var state in undo.Reverse())_undo.Push(state);_undo.Push((before,path));_redo.Clear();RefreshHistoryControls();
             Select(_entries.FirstOrDefault(e=>plan.Objects.Any(item=>item.Id==e.Data.Id)));if(_selected==null&&_cameras.Count>0)SelectCamera(_cameras.First(c=>c.Id==ActiveCameraId));
             RefreshTimelineSize();Status("AI Director · "+plan.Summary+" · Ctrl+Z to undo this shot.");
