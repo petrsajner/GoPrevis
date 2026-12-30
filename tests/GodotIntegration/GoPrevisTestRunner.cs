@@ -25,6 +25,7 @@ public partial class GoPrevisApp
         else if (args.Contains("--shots-test")) _ = RunShotsChecksAndQuit();
         else if (args.Contains("--reliability-test")) _ = RunReliabilityChecksAndQuit();
         else if (args.Contains("--anka-mcp-test")) _ = RunAnkaMcpChecksAndQuit();
+        else if (args.Contains("--mcp-busy-test")) _ = RunMcpBusyChecksAndQuit();
         else if (args.Contains("--mcp-endpoint-test")) _ = RunMcpEndpointChecksAndQuit();
         else if (args.Contains("--scene-scale-test")) _ = RunSceneScaleChecksAndQuit();
         else if (args.Contains("--python-environment-test")) _ = RunPythonEnvironmentChecksAndQuit();

@@ -56,7 +56,7 @@ class _Step:
     kind: str | None = None  # created, updated, removed; None only notes what is there
 
 
-WHOLE, SCENE = "(whole set)", "(scene)"
+WHOLE, SCENE, OWN = "(whole set)", "(scene)", "own model"
 
 
 class Build:
@@ -140,10 +140,13 @@ class Build:
         on a dome whose height was dragged: by_hand("Dome", "height", 1.5). value is also position, rotation, scale or color."""
         there = next((o for o in self.editor.scene(includeBase=True)["objects"] if o["id"] == f"{self._root.id}.{_slug(key, 54)}"), None)
         note = _note(there, self.name, key) if there else None
-        if note is None or not self.keep_manual or value not in note["changed"]:
+        if note is None or not self.keep_manual:
+            return otherwise
+        numbers = (there["base"].get("shape") or {}).get("values") or {}
+        if value not in note["changed"] and not (there["base"].get("ownModel") and value in numbers and not _same(numbers[value], otherwise)):
             return otherwise
         self._followed.add((key, value))
-        return ((there["base"].get("shape") or {}).get("values") or {}).get(value, there["base"].get(value, otherwise))
+        return numbers.get(value, there["base"].get(value, otherwise))
 
     def camera(self, key, position, target=None, rotation=None, lens=35, name=None):
         """A shot camera looking at a target, or turned by (X, Y, Z) degrees.
@@ -304,6 +307,7 @@ class Build:
         """Writes the values that differ, except those that somebody changed."""
         base, note = there["base"], _note(there, self.name, part.key)
         by_hand, change, noticed, kept = set(note["changed"]) if note else set(), {}, {}, []
+        own = self.keep_manual and base.get("ownModel")  # Somebody made it independent: its geometry stays.
         for name, wanted in part.values.items():
             if wanted is None:
                 continue
@@ -335,17 +339,22 @@ class Build:
                             noticed.setdefault("shape", values)
                     elif self.keep_manual and (name in by_hand or written is None):
                         kept.append(name)
+                    elif own:
+                        kept += [OWN] if OWN not in kept else []
                     else:
                         values[name] = wanted
                         change.setdefault("shape", values)
             elif self.keep_manual and (note is None or "shape" in by_hand):
                 kept.append("shape")
+            elif own:
+                kept.append(OWN)
             else:
                 change |= {"type": part.form.type, "shape": part.form.values}
         elif part.form is not None and (note is None or note.get("mesh") != part.mesh or "shape" in by_hand):
             if self.keep_manual and (note is None or "shape" in by_hand):
-                if note is None or note.get("mesh") != part.mesh or "shape" in by_hand:
-                    kept.append("shape")
+                kept.append("shape")
+            elif own:
+                kept.append(OWN)
             else:
                 operations.append({"op": "replace_model", "id": part.id, "scope": "this", "geometry": part.form.geometry(), "build": mark})
                 weight = len(part.form.vertices) + 50

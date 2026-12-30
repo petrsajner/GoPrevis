@@ -185,6 +185,29 @@ public partial class GoPrevisApp
     static JsonObject McpError(string text) => new() { ["isError"]=true, ["content"]=new JsonArray(new JsonObject {
         ["type"]="text", ["text"]=text }) };
 
+    /// <summary>What a person or a running job does that a command would break, in words for the agent; null when nothing is in the way.</summary>
+    string? McpObstacle(bool reading, bool rendering, bool attended)
+    {
+        if (_exportBusy) return "it is exporting.";
+        if (_aiBusy) return "the AI Director is working.";
+        if (_mcpPreviewBusy) return "it is rendering a preview or a check.";
+        if (_projectTransitionActive) return "it asks what to do with unsaved changes.";
+        if (reading) return null;
+        if (_numericGesture) return "a value is being dragged.";
+        if (_rightDown || _middleDown || Input.IsMouseButtonPressed(MouseButton.Left)) return "a mouse button is held down.";
+        if (rendering) return null;
+        // A tooltip is a window as well, but it cannot take the focus. It stays for as long as the mouse rests on something.
+        if (Descendants(this).OfType<Window>().FirstOrDefault(w => w.Visible && !w.GetFlag(Window.Flags.NoFocus)) is { } window)
+            return window is PopupMenu ? "a menu is open." : $"the window \"{window.Title}\" is open.";
+        // A field keeps the focus after Enter; only a field with a cursor in it is being edited.
+        if (GetViewport().GuiGetFocusOwner() is Control field and (LineEdit { Editable: true } or TextEdit { Editable: true }) && (field is not LineEdit line || line.IsEditing()))
+        {
+            if (attended) return "somebody is typing in a text field.";
+            field.ReleaseFocus(); // The person went to another program; the field takes its text like after a click elsewhere.
+        }
+        return null;
+    }
+
     async Task<JsonNode> HandleMcpRequest(string method,JsonElement parameters,CancellationToken cancellation)
     {
         JsonNode result;
@@ -204,10 +227,8 @@ public partial class GoPrevisApp
                     return McpBatchRenderStatus(args,name=="cancel_render_batch");
                 bool reading=name is "get_scene" or "get_states" or "get_properties" or "search_library" or "inspect_object";
                 bool rendering=name is "inspect_view" or "preview_frame" or "sample_scene" or "query_visibility" or "render_batch" or "check_continuity" or "check_scene" or "find_outdated_renders";
-                if (IsBusy || _projectTransitionActive || !reading && (_numericGesture || _rightDown || _middleDown ||
-                    Input.IsMouseButtonPressed(MouseButton.Left) || !rendering && (
-                    GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit || Descendants(this).OfType<Window>().Any(w => w.Visible))))
-                    throw new InvalidOperationException("The editor is busy or has an active input field or dialog. Finish the interaction and retry.");
+                if (McpObstacle(reading, rendering, GetWindow().HasFocus()) is { } obstacle)
+                    throw new InvalidOperationException("The editor is busy: " + obstacle + " Finish that and retry.");
                 result = name switch
                 {
                     "export_animated_scene" => McpStartAnimatedExport(args),

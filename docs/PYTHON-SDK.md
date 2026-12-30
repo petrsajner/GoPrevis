@@ -181,6 +181,7 @@ kept as changed by hand: Front (position)
 
 - An updated part keeps its ID, keys, path and attachments.
 - A value changed in the editor stays and is named in the result. `editor.build(name, keep_manual=False)` writes the values of the script again. For one object, **Take the values of the script** in Properties does it.
+- An object with its own model (**Make independent of the other…** in its menu, or `ownModel` in `set_item`) keeps its geometry when the script changes the shape of all copies. The result names it with `own model` in every run until it shares the model again. Its place, color and name still follow the script.
 - A part that is no longer in the script is removed, unless somebody changed it by hand.
 - A part deleted in the editor stays deleted and is named as `deleted`. `keep_manual=False` brings it back.
 - Undo in the editor is not a manual change: the next run writes the part again.

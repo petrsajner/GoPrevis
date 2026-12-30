@@ -12,6 +12,11 @@ Verified on Windows x64 with Godot 4.7.2 .NET and .NET 10 from source. Guide: [M
 
 Differences from the request: after a change by somebody else between two batches the SDK compares the scene again and goes on instead of stopping, because nothing made by hand is overwritten. Limits are listed in the guide.
 
+Corrected after 0.34.0:
+
+- **An independent copy in a repeated build.** A column marked with its own model, the third or the first one, keeps its geometry, ID and mark when the script changes the shape of all columns; the result names it with `own model` and the next run writes nothing. The same holds for the numbers of a dome. `tests/sdk/live.py`, now 79 checks.
+- **"The editor is busy" with nobody at it.** A tooltip under a resting mouse counted as an open window and stopped every command until the mouse moved: 98 of 196 calls in 25 seconds. Neither a tooltip nor a field that only kept the focus after Enter stops a command now, and the message says what does. `--mcp-busy-test`.
+
 All 244 unit tests, 15 tests of the SDK and 66 runs of the integration suites passed, headless and in a window.
 
 # GoPrevis 0.33.1 Alpha — exact frame times and shadows of distant buildings (GP-013, GP-014)

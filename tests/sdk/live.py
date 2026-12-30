@@ -126,6 +126,27 @@ check(content() == plain and not build(editor, 0.35).updated, "and one Undo brin
 replaced = editor._fresh("apply_edits", operations=[{"op": "set_item", "id": "Pavilion.Column-3", "ownModel": True}, {"op": "replace_model", "id": "Pavilion.Column-1", "scope": "all", "geometry": box(0.4, 4.42, 0.4).geometry()}])
 check(len(set(content())) == 2 and content()[2] == plain[2] and len(replaced["results"][0]["objects"]) == 3, "an independent copy keeps its model when the shared one changes")
 check(all("shape" in build(editor, 0.35).kept[f"Column {i}"] for i in (1, 2, 4)), "a model replaced by hand stays")
+editor._fresh("undo_edit")
+
+# A copy that somebody made independent keeps its geometry when the script changes the shape of all, the first one as well.
+for lone in (3, 1):
+    editor.edit({"op": "set_item", "id": f"Pavilion.Column-{lone}", "ownModel": True}, {"op": "set_item", "id": "Pavilion.Dome", "ownModel": True})
+    alone = objects()
+    square = columns(every=box(0.4, 4.42, 0.4))
+    after, others = objects(), [f"Column {i}" for i in range(1, 5) if i != lone]
+    check(square.updated == others and square.kept[f"Column {lone}"] == ["own model"] and "Dome" not in square.kept, f"column {lone} is reported as kept: {square}")
+    check(after[f"Pavilion.Column-{lone}"] == alone[f"Pavilion.Column-{lone}"] and content()[lone - 1] == plain[0] and len(set(content())) == 2, "its model, ID and mark stay")
+    again = columns(every=box(0.4, 4.42, 0.4))
+    check(not again.updated and not again.batches and again.kept == square.kept, f"the next run changes nothing: {again}")
+    editor._fresh("undo_edit")
+    higher = build(editor, 0.6)
+    check(higher.kept["Dome"] == ["height"] and "Finial" not in higher.updated and objects()["Pavilion.Dome"]["base"]["model"] == alone["Pavilion.Dome"]["base"]["model"], f"an independent dome keeps its height and the finial stays on it: {higher}")
+    with editor.build("Pavilion") as b:
+        pavilion.pavilion(b, 0.35)
+        b.change("Dome", dome(2.24, 1.85, ribs=12, rib_depth=0.03, sides=192, rings=23))
+    check(b.result.kept["Dome"] == ["own model"] and not b.result.updated, f"and its other numbers: {b.result}")
+    editor.edit({"op": "set_item", "id": f"Pavilion.Column-{lone}", "ownModel": False}, {"op": "set_item", "id": "Pavilion.Dome", "ownModel": False})
+    check(not build(editor, 0.35).kept.keys() & {"Dome", f"Column {lone}"}, "sharing again, they follow the script")
 editor.edit(*({"op": "remove_item", "id": f"Pavilion.Column-{i}"} for i in range(1, 5)))
 gone = build(editor, 0.35)
 check(all(gone.kept[f"Column {i}"] == ["deleted"] for i in range(1, 5)) and not gone.created, f"deleted parts stay deleted: {gone}")
