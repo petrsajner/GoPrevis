@@ -149,10 +149,8 @@ public partial class GoPrevisApp
         return new() { ["op"] = kind, ["id"] = id, ["warnings"] = new JsonArray(problems.Select(p => (JsonNode?)p).ToArray()) };
     }
 
-    /// <summary>What belonged to a removed object stays where it stands, as when it is deleted by hand.</summary>
-    void ForgetBuilt(ProjectData doc, string id, JsonObject op)
+    static void ForgetBuilt(ProjectData doc, string id, JsonObject op)
     {
-        foreach (var child in doc.Objects.Where(o => o.Parent?.TargetId == id && o.Id != id).ToList()) StageParent(doc, child, "");
         if (op["build"] is JsonObject mark && RootOf(doc.Objects, McpText(mark, "name")) is { Built.Parts: { } parts }) parts.Remove(mark["key"]?.GetValue<string>() ?? "");
     }
 

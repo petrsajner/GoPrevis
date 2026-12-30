@@ -378,13 +378,31 @@ public partial class GoPrevisApp
     void DetachChildrenOf(string deletedParentId)
     {
         ReleaseFromDeleted(deletedParentId);
-        foreach (var child in _entries.Where(e => e.Data.Parent?.TargetId == deletedParentId))
+        foreach (var child in _entries.Where(e => e.Data.Parent?.TargetId == deletedParentId)) { StandFree(child.Data, _stateChanges, FreePlaceNow(child)); KeepFollowedPlace(child); }
+    }
+
+    /// <summary>From what an object comes to on its own, without its parent, to where it stands in the world at the playhead.</summary>
+    readonly record struct FreePlace(Vector3 Move, Vector3 Turn, Vector3 Grow);
+    FreePlace FreePlaceNow(Entry entry)
+    {
+        var shown = entry.Node.Transform; var place = entry.Node.GlobalPosition; var turned = entry.Node.GlobalBasis.Orthonormalized(); var size = entry.Node.GlobalBasis.Scale;
+        ApplyEntryPath(entry); var own = entry.Node.RotationDegrees;
+        var free = new FreePlace(place - entry.Node.Position, MotionKeys.EulerNear(turned, own) - own, Divided(size, entry.Node.Scale)); entry.Node.Transform = shown; return free;
+    }
+    /// <summary>Takes an object out of its parent. Its own keys and values in states move along, so its motion goes on from where it stands.</summary>
+    static void StandFree(ObjectData item, IEnumerable<StateChangeData> changes, FreePlace free)
+    {
+        item.Parent = null; var held = changes.Where(c => c.TargetId == item.Id && c.Part == "").ToList();
+        void Shift(string group, float[] stored, Vector3 by, bool scale)
         {
-            child.Data.Position = Array3(child.Node.GlobalPosition);
-            child.Data.Rotation = Array3(child.Node.GlobalRotationDegrees);
-            child.Data.Scale = Array3(child.Node.GlobalBasis.Scale);
-            child.Data.Parent = null; KeepFollowedPlace(child);
+            for (int a = 0; a < 3; a++)
+            {
+                float with = by[a]; stored[a] = scale ? stored[a] * with : stored[a] + with; string path = "Transform." + group + "." + "XYZ"[a];
+                if (item.PropertyAnimation.Channels.TryGetValue(path, out var curve)) foreach (var key in curve.Keys) if (scale) { key.Value *= with; key.InSlope *= with; key.OutSlope *= with; } else key.Value += with;
+                foreach (var change in held) if (change.Values.TryGetValue(path, out double value)) change.Values[path] = scale ? value * with : value + with;
+            }
         }
+        Shift("Position", item.Path.Enabled ? item.PathOffset : item.Position, free.Move, false); Shift("Rotation", item.Rotation, free.Turn, false); Shift("Scale", item.Scale, free.Grow, true);
     }
 
     void UpdateObjectParents()

@@ -143,6 +143,9 @@ public partial class GoPrevisApp
         if(plan.Fps!=0){if(!(plan.Fps>0))throw new ArgumentException("FPS must be positive, or zero to keep it.");document.Fps=FrameRates.Exact(plan.Fps);}
         if(plan.Width!=0||plan.Height!=0){document.Setup.Width=plan.Width;document.Setup.Height=plan.Height;document.Setup=document.Setup.ValidatedCopy();}
         if(plan.SceneSettings!=null){var settings=AiClone(plan.SceneSettings);if(settings.BackgroundColor is{Length:3})settings.BackgroundColor=settings.BackgroundColor.Concat(new[]{1f}).ToArray();document.SceneSettings=settings.ValidatedCopy();}
+        if(stagedDocument==null&&!replace)
+            foreach(var child in document.Objects.Where(o=>o.Parent is {} parent&&plan.RemoveIds.Contains(parent.TargetId)&&!plan.RemoveIds.Contains(o.Id)))
+                if(_entries.FirstOrDefault(e=>e.Data.Id==child.Id) is {} live)StandFree(child,document.StateChanges,FreePlaceNow(live));
         foreach(string id in plan.RemoveIds.Where(_=>!replace)){if(!document.Objects.Any(o=>o.Id==id)&&!document.Cameras.Any(c=>c.Id==id))throw new ArgumentException("Cannot remove unknown item: "+id);document.Objects.RemoveAll(o=>o.Id==id);document.Cameras.RemoveAll(c=>c.Id==id);}
         if(stagedDocument==null&&!replace&&plan.RemoveIds.Count>0)SettleFollows(document,new(),FollowedNow());
         var changedIds=new HashSet<string>(StringComparer.Ordinal);

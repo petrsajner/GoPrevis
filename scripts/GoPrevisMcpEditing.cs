@@ -49,6 +49,11 @@ public partial class GoPrevisApp
                 if(propertyOps.Count!=0)throw new ArgumentException("Put operations that add or change items before those that write keys (set_property, key_property, import_motion, attach_object, release_object and hand-overs).");
                 Dictionary<string,FollowedPlace>? places=null;
                 if(NeedsShownScene(staged,kind,id,op)){ShowStaged();places=FollowedNow();}
+                // What belongs to a removed object or is held by it stays where it stands, as when it is deleted by hand.
+                if(kind=="remove_item"&&staged.Objects.Any(o=>o.Parent?.TargetId==id||o.Attachments.Any(k=>k.TargetId==id)))
+                {
+                    ShowStaged();touched=ahead=true;DetachChildrenOf(id);staged=AiClone(Snapshot());
+                }
                 try
                 {
                     if(kind=="replace_model")results.Add(StageModelReplacement(staged,id,op));

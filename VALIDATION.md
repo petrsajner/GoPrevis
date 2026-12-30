@@ -4,7 +4,9 @@ Verified on Windows x64 from source, with the tests of this correction and of th
 
 - **The object stays where it is at the playhead.** With a dome moved by keys, `remove_item`, `unfollow_point` and `replace_model` of an agent, a removal by AI Director and another model in the editor wrote the place without keys: at 1 s the finial fell from 6.99 to 6.69 m. They now measure the shown scene, also after earlier operations of the same batch, and `dryRun` names the same value. **Disconnect** in Properties was right before.
 - **Following in place of keys** without an offset keeps the present place too: +0.26 m at 1 s, where it was −0.04 m.
-- Measured on copies of the two reported projects at 0, 0.5, 1 and 1.37 s: no movement, other axes unchanged at six times, the same after saving and opening, and Undo restores the whole movement. `--follow-test`, now 122 checks, repeats it with a source that also turns.
+- Measured on copies of the two reported projects at 0, 0.5, 1 and 1.37 s: no movement, other axes unchanged at six times, the same after saving and opening, and Undo restores the whole movement. `--follow-test`, now 203 checks, repeats it with a source that also turns.
+- **Removing a group that moves in time.** `remove_item` put the parts where they stand without keys: at 1 s a box fell from 2 to 0 m. Parts, and objects the group holds through a hand-over, now stay where they stand at the playhead, as when the group is deleted by hand; a part with keys of its own goes on moving from there, which deleting by hand did not keep either. AI Director keeps the parts as well. The three ways are compared at four times with Undo, `--hand-over-test`, `--agent-construction-test` and `tests/sdk/live.py` passed.
+- Known: `set_item` with `parent` still counts with stored places, so taking a part out of a moving group moves it at times other than the stored one.
 
 # GoPrevis 0.34.2 Alpha — objects that follow a point (GP-021)
 

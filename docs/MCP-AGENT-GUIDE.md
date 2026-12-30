@@ -47,7 +47,7 @@ For a whole set with columns, stairs, curtains or railings, write a script with 
 
 The ground of an empty scene is visible at Y = 0. For a set whose floor lies there, first put the ground lower: `{"op": "set_property", "id": "scene", "path": "Scene.GroundHeight", "value": -0.75}`. `Scene.StudioKeyEnabled` set to 1 turns on a key light with shadows, `set_shot` with `id: "scene"`, `width` and `height` sets the format of the pictures. Objects and cameras share one set of IDs.
 
-`create_group` makes an empty group; `parent` in `create_mesh`, `create_shape`, `copy_object` and the other creating operations places a new object inside it, in the coordinates of the group. `set_item` with `parent` moves an existing object into a group, or out of it with an empty string, and leaves it where it stands. Moving the group moves everything in it.
+`create_group` makes an empty group; `parent` in `create_mesh`, `create_shape`, `copy_object` and the other creating operations places a new object inside it, in the coordinates of the group. `set_item` with `parent` moves an existing object into a group, or out of it with an empty string, and leaves it where it stands. Moving the group moves everything in it. `remove_item` of a group leaves its parts where they stand at the playhead.
 
 `copy_object` copies an object with its look, keys and path, and a group with everything inside. With `linked: true`, the default, both keep one model: `replace_model` with scope `all` changes them together. `linked: false`, or `set_item` with `ownModel: true`, makes one independent.
 

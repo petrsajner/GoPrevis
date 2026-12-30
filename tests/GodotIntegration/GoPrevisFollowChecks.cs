@@ -144,6 +144,21 @@ public partial class GoPrevisApp
             Edit(new { op = "unfollow_point", id = "finial" }); Edit(Key("finial", "Position.Y", 0, 2.05), Key("finial", "Position.Y", 1, 3), Key("finial", "Position.Y", 2, 2.05));
             Keeps("following in place of keys", () => Edit(new { op = "follow_point", id = "finial", sourceId = "dome", overwrite = true }), false); LoadProjectFromPath(file); Edit(new { op = "set_item", id = "dome", shape = new { height = 1.6 } });
 
+            // A group that moves in time is removed: its parts stay, and their own motion goes on from there.
+            Edit(new { op = "create_group", id = "lift", position = new[] { 1, 2, 3 }, rotation = new[] { 0, 90, 0 } }, new { op = "add_object", id = "still", assetId = "box", position = new[] { 1, 0, 0 }, parent = "lift" }, new { op = "add_object", id = "walker", assetId = "box", position = new[] { 0, 0, 1 }, rotation = new[] { 0, 10, 0 }, parent = "lift" },
+                new { op = "create_shape", id = "cap", type = "dome", parent = "lift" }, new { op = "create_mesh", id = "tip", geometry = spike, parent = "lift" }, new { op = "add_object", id = "held", assetId = "box", position = new[] { 5, 0, 0 } }, new { op = "follow_point", id = "tip", sourceId = "cap", offset = -.05 },
+                Key("lift", "Position.Y", 0, 2), Key("lift", "Position.Y", 1, 4), Key("walker", "Position.Y", 0, 0), Key("walker", "Position.Y", 2, 1), Key("walker", "Scale.X", 0, 1), Key("walker", "Scale.X", 2, 2), new { op = "attach_object", id = "held", targetId = "lift", time = 0 });
+            var parts = new[] { "still", "walker", "cap", "tip", "held" };
+            foreach (var (label, act) in new (string, Action)[] { ("an agent", () => Edit(new { op = "remove_item", id = "lift" })), ("hand", () => { Pick("lift"); DeleteSelected(true); }), ("AI Director", () => { ReplaceDocument(CompileAiPlan(new AiScenePlan { Summary = "", RemoveIds = { "lift" } }, false)); }) })
+                foreach (double time in new[] { 0, .5, 1, 1.37 })
+                {
+                    SetTime(time); var stood = parts.ToDictionary(id => id, id => Of(id).Node.GlobalTransform); act(); SetTime(time);
+                    foreach (string id in parts.Where(id => id != "held" || label != "AI Director")) Check(Of(id).Node.GlobalTransform.IsEqualApprox(stood[id]) || Of(id).Node.GlobalPosition.DistanceTo(stood[id].Origin) < .001f && Of(id).Node.GlobalBasis.X.DistanceTo(stood[id].Basis.X) < .001f && Of(id).Node.GlobalBasis.Z.DistanceTo(stood[id].Basis.Z) < .001f, $"group removed by {label} at {time} s, {id} stays: {stood[id].Origin} {Of(id).Node.GlobalPosition}");
+                    float from = Of("walker").Node.GlobalPosition.Y; SetTime(2); float to = Of("walker").Node.GlobalPosition.Y; Check(Near(to - from, (2 - time) / 2), "its own motion goes on"); Undo(); SetTime(time); Check(parts.All(id => Of(id).Node.GlobalPosition.DistanceTo(stood[id].Origin) < .001f), "Undo brings the group back");
+                }
+            SetTime(1); var rest = Of("still").Node.GlobalPosition; string whole = McpDocumentRevision(); Dry(new { op = "set_item", id = "still", color = new[] { 1, 0, 0 } }, new { op = "remove_item", id = "lift" }); Check(McpDocumentRevision() == whole && Of("still").Data.Parent!.TargetId == "lift" && Of("still").Node.GlobalPosition.DistanceTo(rest) < .001f, "a dry run leaves the group");
+            LoadProjectFromPath(file); Edit(new { op = "set_item", id = "dome", shape = new { height = 1.6 } });
+
             // Disconnecting.
             Pick("finial"); StopFollowing("Y"); Check(Of("finial").Data.Follows.Count == 0 && Stand(1.6), "disconnected it stays"); Pick("dome"); _shapeFields["height"].Value = 1.9; Check(Near(Y("finial").Low, 6.44) && Near(Y("dome").High, 6.78), "and the dome changes alone"); Undo(); Undo(); Check(Of("finial").Data.Follows.Count == 1, "Undo connects it again");
             Edit(new { op = "unfollow_point", id = "finial" }); Check(Of("finial").Data.Follows.Count == 0 && Stand(1.6), "an agent disconnects as well"); Undo();
