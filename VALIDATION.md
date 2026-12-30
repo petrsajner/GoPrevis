@@ -1,4 +1,4 @@
-# Development after 0.34.1 — objects that follow a point (GP-021)
+# GoPrevis 0.34.2 Alpha — objects that follow a point (GP-021)
 
 Verified on Windows x64 from source, with the tests of this change and of the parts it touches.
 

@@ -1,6 +1,6 @@
 # GoPrevis 0.22.0 Alpha - Fast 3D previs for AI video
 
-The development version lets an object **follow a point** of another one: a finial stays on the top of a dome while its height is dragged, without a script. [Python SDK](docs/PYTHON-SDK.md#a-dome-that-stays-editable)
+Version **0.34.2** lets an object **follow a point** of another one: a finial stays on the top of a dome while its height is dragged, without a script. [Python SDK](docs/PYTHON-SDK.md#a-dome-that-stays-editable)
 
 Version **0.34.1** keeps the geometry of an independent copy when a script builds its set again, and a tooltip no longer stops the commands of an agent.
 
