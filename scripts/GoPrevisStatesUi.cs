@@ -50,7 +50,7 @@ public partial class GoPrevisApp
 
     // ---- Context menus ----
 
-    const int MenuHideInState = 200, MenuHideForCamera = 201, MenuStateModel = 202, MenuReplaceModel = 203, MenuReloadModel = 204, MenuCheck = 205, MenuOwnModel = 206;
+    const int MenuHideInState = 200, MenuHideForCamera = 201, MenuStateModel = 202, MenuReplaceModel = 203, MenuReloadModel = 204, MenuCheck = 205, MenuOwnModel = 206, MenuKeepModel = 207;
 
     void AddStateMenuItems(PopupMenu menu)
     {
@@ -63,6 +63,8 @@ public partial class GoPrevisApp
         menu.AddItem("Must stay visible for " + ActiveCameraName + "…", MenuCheck);
         if (entry.Node is RiggedActor || entry.Data.Link != null) return;
         menu.AddItem("Replace model…", MenuReplaceModel);
+        if (entry.Data.OwnModel) menu.AddItem("Share the model with the other copies again", MenuKeepModel);
+        else if (SharedModelCount(entry) is > 1 and var shared) menu.AddItem($"Make independent of the other {shared - 1} with this model", MenuKeepModel);
         if (FindModelSource(entry.Data.ModelSource) is { } source) menu.AddItem("Read " + System.IO.Path.GetFileName(source) + " again", MenuReloadModel);
         if (_workingStateId == "") return;
         menu.AddItem("Other model in " + StateName(_workingStateId) + "…", MenuStateModel);
@@ -71,7 +73,7 @@ public partial class GoPrevisApp
 
     bool HandleStateMenu(long id)
     {
-        if (id is < MenuHideInState or > MenuOwnModel || _selected is not { } entry) return false;
+        if (id is < MenuHideInState or > MenuKeepModel || _selected is not { } entry) return false;
         switch (id)
         {
             case MenuHideInState: ToggleHiddenHere(_workingStateId, ""); break;
@@ -79,6 +81,7 @@ public partial class GoPrevisApp
             case MenuReplaceModel: ReplaceSelectedModel(false); break;
             case MenuReloadModel: ReplaceSelectedModel(true); break;
             case MenuCheck: AddCheckForSelection(); break;
+            case MenuKeepModel: ToggleOwnModel(); break;
             case MenuOwnModel:
                 EditStates(entry.Data.Name + " has its own model again in " + StateName(_workingStateId) + ".", () => { foreach (var change in _stateChanges.Where(c => c.StateId == _workingStateId && c.CameraId == "" && c.TargetId == entry.Data.Id)) { change.ModelPath = null; change.ModelSource = null; } }); break;
             case MenuStateModel:

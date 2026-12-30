@@ -103,6 +103,7 @@ public partial class GoPrevisApp
             "out-of-range indices, degenerate faces, incomplete triangles, invalid UV counts and nonfinite vertices are rejected");
         CheckSmoothing(Check);
         CheckWrittenParts(Check);
+        await CheckShapesAndGroups(Check,folder);
         var onlyCopy=Snapshot();
         onlyCopy.Objects.RemoveAll(item=>item.Id!=copied.Id && item.Id!=authored.Id);
         Restore(onlyCopy,"");
@@ -167,6 +168,78 @@ public partial class GoPrevisApp
         check(Baked(given).All(v=>v.Normal.DistanceTo(Vector3.Up)<.001f),"given normals are used as they are");
         var turned=Drum(12,40);(turned.Triangles[1],turned.Triangles[2])=(turned.Triangles[2],turned.Triangles[1]);
         check(Baked(turned).All(v=>v.Normal.IsFinite()&&v.Normal.LengthSquared()>.9f),"a face turned the wrong way does not spoil the normals");
+    }
+
+    async System.Threading.Tasks.Task CheckShapesAndGroups(Action<bool,string> check,string folder)
+    {
+        var before=Snapshot();
+        System.Text.Json.Nodes.JsonObject Read(System.Text.Json.Nodes.JsonObject result)=>System.Text.Json.Nodes.JsonNode.Parse(result["content"]![0]!["text"]!.GetValue<string>())!.AsObject();
+        System.Text.Json.Nodes.JsonObject Edit(params object[] operations)=>Read(McpEdit(System.Text.Json.JsonSerializer.SerializeToNode(new{expectedRevision=McpDocumentRevision(),operations},AiDirectorClient.Json)!.AsObject(),default));
+        System.Text.Json.Nodes.JsonNode Base(string id)=>Read(McpScene(new(){["query"]=id,["includeBase"]=true}))["objects"]!.AsArray().Single(o=>o!["id"]!.GetValue<string>()==id)!["base"]!;
+        ObjectData Data(string id)=>_entries.Single(e=>e.Data.Id==id).Data;
+        float Top(string id)=>PlacementWorldBounds(_entries.Single(e=>e.Data.Id==id)).End.Y;
+        object Mark(string key)=>new{name="Set",key};
+        Edit(new{op="create_group",id="set",name="Set",position=new[]{4f,0,0},rotation=new[]{0f,90,0},build=Mark("")},
+            new{op="create_group",id="roof",parent="set",position=new[]{0f,3,0},build=Mark("roof")},
+            new{op="create_shape",type="dome",id="dome",name="Dome",parent="roof",position=new[]{0f,0,1},shape=new{radius=1,height=1.2},color=new[]{.8f,.6f,.2f},build=Mark("dome")},
+            new{op="add_camera",id="view",position=new[]{0f,2,8},rotation=new[]{0f,0,0},focalLength=35,build=Mark("view")});
+        var dome=_entries.Single(e=>e.Data.Id=="dome");
+        check(dome.Node.GlobalPosition.DistanceTo(new Vector3(5,3,0))<1e-4f&&Math.Abs(Top("dome")-4.2f)<1e-3f,"a part stands inside nested, turned groups");
+        check(Data("set").Built?.Parts?.SequenceEqual(new[]{"roof","dome","view"})==true&&ChangedByHand(Data("dome")).Count==0,"the project knows what a script wrote");
+
+        // By hand: the arrows of a value in Properties.
+        Select(dome);await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+        check(_shapeBox!.Visible&&_shapeFields["height"].Value==1.2&&_builtBox!.Visible&&!_builtReset!.Visible,"Properties show the values of the dome and where it comes from");
+        int history=_documentStore.UndoCount;string model=Data("dome").ModelPath!;var pose=dome.Node.GlobalTransform;
+        var height=(PrecisionSpinBox)_shapeFields["height"];BeginNumericGesture();height.Value=1.4;height.Value=1.55;
+        check(Math.Abs(Top("dome")-4.55f)<1e-3f&&Data("dome").ModelPath==model&&Data("dome").Shape!.Values["height"]==1.2,"while the mouse drags only the picture changes");
+        EndNumericGesture();FinishShapeDrag();
+        check(Data("dome").Shape!.Values["height"]==1.55&&Data("dome").ModelPath!=model&&Math.Abs(Top("dome")-4.55f)<1e-3f&&_documentStore.UndoCount==history+1,"letting go writes the value and the model as one step: "+Data("dome").Shape!.Values["height"]+" "+Top("dome")+" "+(_documentStore.UndoCount-history)+" "+_shapeDragging);
+        check(_selected?.Data.Id=="dome"&&_entries.Single(e=>e.Data.Id=="dome").Node.GlobalTransform.IsEqualApprox(pose),"the dome stays selected and in place");
+        check(_builtNote!.Text.Contains("height",StringComparison.Ordinal)&&_builtReset!.Visible&&Base("dome")["built"]!["changed"]!.AsArray().Single()!.GetValue<string>()=="height"&&Base("dome")["shape"]!["values"]!["height"]!.GetValue<double>()==1.55,"an agent reads the new value and that it was set by hand");
+        _shapeFields["ribs"].Value=12;check(Data("dome").Shape!.Values["ribs"]==12&&_documentStore.UndoCount==history+2,"a typed value is one step as well");
+        Undo();Undo();check(Data("dome").Shape!.Values["height"]==1.2&&Data("dome").Shape!.Values["ribs"]==0&&Math.Abs(Top("dome")-4.2f)<1e-3f,"Undo brings back the shape and its values");
+        Redo();check(Data("dome").Shape!.Values["height"]==1.55&&Math.Abs(Top("dome")-4.55f)<1e-3f,"and Redo the change");
+        Select(_entries.Single(e=>e.Data.Id=="dome"));TakeBuiltValues();check(Data("dome").Shape!.Values["height"]==1.2&&ChangedByHand(Data("dome")).Count==0,"one button takes the values of the script again");
+        Undo();
+
+        // Saved, opened, and turned into an ordinary model.
+        string file=Path.Combine(folder,"Dome.goprevis");SaveTo(file);LoadProjectFromPath(file);
+        check(Data("dome").Shape is {Version:1} saved&&saved.Values["height"]==1.55&&Data("dome").Built?.Shape?["height"]==1.2&&_cameras.Single(c=>c.Id=="view").Built?.Key=="view","values and marks are in the project");
+        var picture=PlacementWorldBounds(_entries.Single(e=>e.Data.Id=="dome"));Select(_entries.Single(e=>e.Data.Id=="dome"));ConvertShapeToModel();
+        check(Data("dome").Shape==null&&PlacementWorldBounds(_entries.Single(e=>e.Data.Id=="dome")).IsEqualApprox(picture)&&Data("dome").Parent?.TargetId=="roof"&&!_shapeBox.Visible,"as an ordinary model it looks the same and keeps its ID and group");
+        check(ChangedByHand(Data("dome")).SequenceEqual(new[]{"shape"}),"a script leaves it alone from now on");Undo();check(Data("dome").Shape!=null,"Undo makes it editable again");
+        string text=File.ReadAllText(file);string plain=Path.Combine(folder,"Older.goprevis");var node=System.Text.Json.Nodes.JsonNode.Parse(text)!;
+        foreach(var item in node["Objects"]!.AsArray()){item!.AsObject().Remove("Shape");item.AsObject().Remove("Built");item.AsObject().Remove("OwnModel");}
+        Directory.CreateDirectory(Path.ChangeExtension(plain,".assets"));foreach(var asset in Directory.GetFiles(Path.ChangeExtension(file,".assets"),"*",SearchOption.AllDirectories)){string to=Path.Combine(Path.ChangeExtension(plain,".assets"),Path.GetRelativePath(Path.ChangeExtension(file,".assets"),asset));Directory.CreateDirectory(Path.GetDirectoryName(to)!);File.Copy(asset,to,true);}
+        File.WriteAllText(plain,node.ToJsonString().Replace("Dome.assets","Older.assets",StringComparison.Ordinal));LoadProjectFromPath(plain);
+        check(Data("dome").Shape==null&&Math.Abs(Top("dome")-4.55f)<1e-3f,"an older project without values shows the same dome");
+        LoadProjectFromPath(file);
+
+        // A newer kind of shape shows its saved model.
+        Data("dome").Shape!.Version=99;Select(_entries.Single(e=>e.Data.Id=="dome"));check(_shapeBox.Visible&&!_shapeRows!.Visible&&_shapeNote!.Text.Contains("newer",StringComparison.Ordinal),"a dome of a newer program cannot be edited, only shown");Data("dome").Shape!.Version=1;
+
+        // Groups by hand and through operations.
+        Select(_entries.Single(e=>e.Data.Id=="roof"));DuplicateSelected();var second=_selected!;var inside=_entries.Single(e=>e.Data.Parent?.TargetId==second.Data.Id);
+        check(second.Data.Name=="roof copy"&&inside.Data.ModelPath==Data("dome").ModelPath&&inside.Data.Built==null&&inside.Node.GlobalPosition.DistanceTo(_entries.Single(e=>e.Data.Id=="dome").Node.GlobalPosition)is >.74f and <.76f,"a duplicated group brings its contents, which belong to no script");
+        Undo();var place=_entries.Single(e=>e.Data.Id=="dome").Node.GlobalTransform;
+        Edit(new{op="set_item",id="dome",parent=""});check(Data("dome").Parent==null&&_entries.Single(e=>e.Data.Id=="dome").Node.GlobalTransform.IsEqualApprox(place),"taken out of its group a part stays where it is");
+        Edit(new{op="set_item",id="dome",parent="roof"});check(Data("dome").Parent?.TargetId=="roof"&&_entries.Single(e=>e.Data.Id=="dome").Node.GlobalTransform.IsEqualApprox(place),"and back in");
+        Edit(new{op="remove_item",id="roof"});check(Data("dome").Parent==null&&_entries.Single(e=>e.Data.Id=="dome").Node.GlobalTransform.IsEqualApprox(place),"a removed group leaves its parts where they stand");Undo();
+        foreach(var (operation,word) in new (object,string)[]{(new{op="set_item",id="set",parent="roof"},"belong"),(new{op="set_item",id="dome",parent="nobody"},"nobody"),(new{op="set_item",id="roof",shape=new{height=2}},"type"),(new{op="set_item",id="dome",shape=new{height=-1}},"height")})
+        {string message="";try{Edit(operation);}catch(ArgumentException error){message=error.Message;}check(message.Contains(word,StringComparison.Ordinal),"an operation that cannot work says why: "+message);}
+
+        // The ground: a floor in its plane is reported, feet on it are not.
+        Edit(new{op="extrude_profile",id="paving",profile=new{outline=new[]{new[]{-2f,-2f},new[]{2f,-2f},new[]{2f,2f},new[]{-2f,2f}},depth=.2f},position=new[]{0f,-.1f,0},rotation=new[]{-90f,0,0}},new{op="add_object",id="chair",assetId="box",position=new[]{6f,0,6}});
+        var paving=PlacementWorldBounds(_entries.Single(e=>e.Data.Id=="paving"));ChangeSceneSetting(s=>{s.GroundHeight=paving.End.Y;s.GroundVisible=true;});
+        Select(_entries.Single(e=>e.Data.Id=="chair"));_entries.Single(e=>e.Data.Id=="chair").Data.Position[1]+=paving.End.Y-PlacementWorldBounds(_entries.Single(e=>e.Data.Id=="chair")).Position.Y;SetTime(_time);
+        async System.Threading.Tasks.Task<string[]> Ground(){var report=await CheckSetAsync(new(){Checks=new(){"ground"}},default);return report.Problems.Select(p=>p.Ids[0]).ToArray();}
+        check((await Ground()).SequenceEqual(new[]{"paving"}),"the paving in the plane of the ground is reported, the foot of a chair is not");
+        ChangeSceneSetting(s=>s.GroundVisible=false);check((await Ground()).Length==0,"nothing without the ground");ChangeSceneSetting(s=>s.GroundVisible=true);
+        OpenSetCheckDialog();for(int i=0;i<200&&_setReport==null;i++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+        float ground=_sceneSettings.GroundHeight;check(_setGround!.Visible&&_sceneSettings.GroundHeight==ground,"the window lists it and changes nothing by itself");
+        LowerGroundUnderSet();check(_sceneSettings.GroundHeight<=paving.Position.Y+1e-4f&&(await Ground()).Length==0,"its button puts the ground under the floor");_setDialog!.Hide();
+        Restore(before,"");
     }
 
     void CheckWrittenParts(Action<bool,string> check)

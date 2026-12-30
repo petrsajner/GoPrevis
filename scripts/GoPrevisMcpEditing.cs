@@ -40,7 +40,12 @@ public partial class GoPrevisApp
                 if(kind=="replace_model")results.Add(StageModelReplacement(staged,id,op));
                 else if(kind is "set_state" or "remove_state" or "set_working_state" or "set_state_change" or "remove_state_change")StageState(staged,kind,id,op,results);
                 else if(kind is "set_check" or "remove_check")StageCheck(staged,kind,id,op);
-                else StageMcpOperation(staged,kind,id,op);
+                else
+                {
+                    if(kind=="remove_item")ForgetBuilt(staged,id,op);
+                    StageMcpOperation(staged,kind,id,op);
+                    if(StageGrouping(staged,kind,id,op) is {} note)results.Add(note);
+                }
             }
             // In a batch of many operations the message alone does not say which one it is about.
             catch(ArgumentException error) when(operations.Count>1&&!error.Message.Contains(id,StringComparison.Ordinal)){throw new ArgumentException($"{error.Message} ({kind} {id})",error);}
@@ -91,6 +96,7 @@ public partial class GoPrevisApp
                 }
                 else if(b.Apply!=null){b.Apply(value);if(id=="scene")ApplySceneSettings(_sceneSettings);}
                 else throw new ArgumentException("This property does not support a base-value edit.");
+                if(id=="scene"&&op["build"] is JsonObject written)MarkSceneBuilt(written,path,value);
                 if(DecidingChange(id,path) is {} held)results.Add(new JsonObject{["op"]=kind,["id"]=id,["path"]=path,["note"]="Written into the shared scene. Now "+ChangeScopeName(held)+" shows "+SceneStates.Text(path,held.Values[path])+" instead; change that with set_state_change.",["overriddenBy"]=held.Id});
             }
             _propertyEditBefore=null;
@@ -129,7 +135,7 @@ public partial class GoPrevisApp
     {
         var item=doc.Objects.FirstOrDefault(e=>e.Id==id);
         var camera=doc.Cameras.FirstOrDefault(c=>c.Id==id);
-        bool creating=kind is "add_object" or "import_glb" or "add_camera" or "copy_geometry" or "extrude_profile" or "create_mesh" or "create_image_plane";
+        bool creating=kind is "add_object" or "import_glb" or "add_camera" or "copy_geometry" or "extrude_profile" or "create_mesh" or "create_image_plane" or "create_group" or "create_shape" or "copy_object";
         if(creating)
         {
             AiId(id);
@@ -208,6 +214,7 @@ public partial class GoPrevisApp
                     optics.FocusTargetId=focusTarget;
                 }
                 return;
+            case "create_group":case "create_shape":case "copy_object":StageGroupOperation(doc,kind,id,op);return;
             case "set_item":
                 // Stored values only. Keys, paths, tracking and states stay as they are.
                 if(item==null&&camera==null)throw new ArgumentException("Unknown object or camera: "+id);
@@ -219,11 +226,15 @@ public partial class GoPrevisApp
                     if(op.ContainsKey("name"))camera.Name=label;
                     if(moveTo.Length==3)camera.Position=moveTo;if(rotationTo.Length==3)camera.Rotation=rotationTo;
                     if(op.ContainsKey("focalLength"))camera.FocalLength=(float)McpNumber(op,"focalLength") is >0 and var lens?lens:throw new ArgumentException("Camera lens must be a positive number of millimetres.");
+                    if(op.ContainsKey("parent")||op.ContainsKey("shape")||op.ContainsKey("ownModel"))throw new ArgumentException("A camera has no parent, shape or model.");
                     return;
                 }
                 if(op.ContainsKey("focalLength"))throw new ArgumentException("Only a camera has a focal length.");
                 if(op.ContainsKey("name"))item!.Name=label;
-                if(moveTo.Length==3)item!.Position=moveTo;if(rotationTo.Length==3)item!.Rotation=rotationTo;if(scaleTo.Length==3)item!.Scale=scaleTo;
+                if(op.ContainsKey("parent"))StageParent(doc,item!,op["parent"]?.GetValue<string>()??"");
+                PlaceStored(item!,moveTo,rotationTo);if(scaleTo.Length==3)item!.Scale=scaleTo;
+                if(op.ContainsKey("shape"))StageShape(item!,op);
+                if(op.ContainsKey("ownModel"))item!.OwnModel=op["ownModel"]!.GetValue<bool>();
                 if(colorTo.Length==3){item!.Appearance??=new();item.Appearance.ColorOverride=colorTo;}
                 return;
             case "remove_item":

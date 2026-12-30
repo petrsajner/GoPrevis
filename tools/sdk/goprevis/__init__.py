@@ -15,10 +15,10 @@ Running the same script again updates the parts it made. What somebody changed b
 from .build import Build, Material, Result
 from .client import Editor, GoPrevisError, SceneChanged, connect, editors
 from .mesh import Mesh, Place
-from .shapes import (arc, around, box, circle, cylinder, extrude, in_line, lathe, loft, oval, sphere, spline, stairs,
+from .shapes import (Shape, arc, around, box, circle, cylinder, dome, extrude, in_line, lathe, loft, oval, sphere, spline, stairs,
                      sweep, tube)
 
 __version__ = "1.0"
-__all__ = ["connect", "editors", "Editor", "Build", "Material", "Result", "GoPrevisError", "SceneChanged", "Mesh", "Place",
-           "arc", "around", "box", "circle", "cylinder", "extrude", "in_line", "lathe", "loft", "oval", "sphere", "spline",
+__all__ = ["connect", "editors", "Editor", "Build", "Material", "Result", "GoPrevisError", "SceneChanged", "Mesh", "Place", "Shape",
+           "arc", "around", "box", "circle", "cylinder", "dome", "extrude", "in_line", "lathe", "loft", "oval", "sphere", "spline",
            "stairs", "sweep", "tube"]

@@ -2,11 +2,30 @@
 
 Angles around Y start at +Z, towards the camera, and grow to +X, to the right.
 """
+from dataclasses import dataclass
 import warnings
 
 import numpy as np
 
 from .mesh import Mesh, Place
+
+
+# ---- Shapes the editor can edit ----
+
+@dataclass(frozen=True)
+class Shape:
+    """A shape that the editor makes from numbers. They can be changed in Properties and read back from the scene."""
+    type: str
+    values: dict
+
+
+def dome(radius, height, ribs=0, rib_depth=0.03, thickness=0, sides=64, rings=16, smooth=40):
+    """A dome on its lower ring, with ribs around it. Its values stay editable in the editor; for a mesh of your own use lathe().
+
+    rib_depth is a part of the radius, thickness 0 is a solid dome with a floor, smooth is an angle in degrees.
+    """
+    values = dict(radius=radius, height=height, ribs=int(ribs), ribDepth=rib_depth, thickness=thickness, sides=int(sides), rings=int(rings), smooth=smooth)
+    return Shape("dome", {k: v if isinstance(v, int) else round(float(v), 6) for k, v in values.items()})
 
 
 # ---- Solids ----

@@ -230,7 +230,7 @@ public partial class GoPrevisApp : Control
         }
         _inspector.AddChild(Button("◆ Key transform",()=>CaptureSelectedTransformKey("All")));
         _editPoseShortcut=Button("Edit body pose",StartPoseEditing);_editPoseShortcut.TooltipText="Edit keyed corrections above the current motion.";_inspector.AddChild(_editPoseShortcut);
-        BuildLightInspector();BuildObjectAppearanceInspector();BuildPlacementInspector();BuildParentingInspector();
+        BuildBuiltInspector();BuildShapeInspector();BuildLightInspector();BuildObjectAppearanceInspector();BuildPlacementInspector();BuildParentingInspector();
         BuildSequenceInspector();BuildPoseInspector();
     }
 
@@ -313,10 +313,15 @@ public partial class GoPrevisApp : Control
         if(targets.Count==0)return;
         PushUndo();
         var created=new List<Entry>();
+        // A group brings what is in it, once, also when that is selected as well.
+        var all=_entries.Select(SnapshotObject).ToList();
+        var contained=targets.Where(t=>IsNullHelperKind(t.Data.Kind)).SelectMany(t=>GroupContents(all,t.Data.Id)).ToHashSet();
         foreach(var src in targets)
         {
-            var d = SnapshotObject(src); d.Id = Guid.NewGuid().ToString("N"); d.Name += " copy"; d.Locked = false; d.Position[0] += .75f;foreach(var p in d.Path.Points)p[0]+=.75f;
-            created.Add(RestoreObject(d, "", standIn: true));
+            if(contained.Contains(src.Data.Id))continue;
+            var copies=CopyWithContents(all,all.First(o=>o.Id==src.Data.Id),(_,_)=>Guid.NewGuid().ToString("N"));
+            var d=copies[0]; d.Name += " copy"; d.Locked = false; d.Position[0] += .75f;if(d.Parent!=null)d.Parent.OffsetPosition[0]+=.75f;foreach(var p in d.Path.Points)p[0]+=.75f;
+            created.Add(RestoreObject(d, "", standIn: true));foreach(var inside in copies.Skip(1))RestoreObject(inside,"",standIn:true);
         }
         _multiSelectedIds.Clear();
         foreach(var e in created)_multiSelectedIds.Add(e.Data.Id);

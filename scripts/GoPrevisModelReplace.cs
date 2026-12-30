@@ -170,8 +170,8 @@ public partial class GoPrevisApp
         if (onlyChange == null) plan.Objects.Add(item); else plan.Changes.Add(onlyChange);
         if (all && imported)
         {
-            plan.Objects.AddRange(doc.Objects.Where(o => o != item && o.Kind == "imported" && Shares(o.ModelPath)));
-            if (onlyChange != null && Shares(item.ModelPath)) plan.Objects.Add(item);
+            plan.Objects.AddRange(doc.Objects.Where(o => o != item && !o.OwnModel && !item.OwnModel && o.Kind == "imported" && Shares(o.ModelPath)));
+            if (onlyChange != null && !item.OwnModel && Shares(item.ModelPath)) plan.Objects.Add(item);
             plan.Changes.AddRange(doc.StateChanges.Where(c => c != onlyChange && Shares(c.ModelPath)));
         }
         var before = imported ? content == "" ? new() : PartsOfModel(own!) : _entries.FirstOrDefault(e => e.Data.Id == id) is { } live ? PartsUnder(live.Node, live.Node) : new();
@@ -225,7 +225,7 @@ public partial class GoPrevisApp
             foreach (var clip in item.MotionClips) if (clip.MotionPath == item.ModelPath) clip.MotionPath = stored;
             if (item.ModelGrounded && item.ModelOffsetY == null && _entries.FirstOrDefault(e => e.Data.Id == item.Id) is { ModelProblem: null, Data.Kind: "imported" } live) item.ModelOffsetY = live.ModelOffsetY;
             if (item.LibraryModelId == null && item.ModelSource == null && item.ActorFamily == "fox") item.ModelUnitScale = MotionCatalog.FoxModelScale;
-            item.Kind = "imported"; item.ModelPath = stored; item.ModelSource = plan.Source.Copy(); item.LibraryModelId = null;
+            item.Kind = "imported"; item.ModelPath = stored; item.ModelSource = plan.Source.Copy(); item.LibraryModelId = null; item.Shape = null;
         }
         foreach (var change in plan.Changes) { change.ModelPath = stored; change.ModelSource = plan.Source.Copy(); }
     }
@@ -256,10 +256,23 @@ public partial class GoPrevisApp
         if (geometry != null && file != null) throw new ArgumentException("Give either a file or geometry.");
         if (geometry != null) file = AgentBuildMesh(id, "", geometry).ModelPath;
         var plan = PlanModelReplacement(doc, id, file, scope == "all", change); var result = DescribeReplacement(doc, plan); result["op"] = "replace_model"; result["id"] = id;
+        if (geometry != null && MeshChecks.Problems(geometry) is { Count: > 0 } problems) result["warnings"] = new JsonArray(problems.Select(p => (JsonNode?)p).ToArray());
         var map = op["partMap"]?.AsObject().ToDictionary(p => p.Key, p => p.Value?.GetValue<string>() ?? "", StringComparer.Ordinal);
         ApplyModelReplacement(doc, plan, map, op["drop"]?.Deserialize<string[]>());
         // Written geometry has no file of its own that could be read again.
         if (geometry != null) { foreach (var item in plan.Objects) item.ModelSource = null; foreach (var held in plan.Changes) held.ModelSource = null; }
+        MarkBuilt(doc, id, op);
+        if (op["alsoIds"]?.Deserialize<string[]>() is { Length: > 0 } others)
+        {
+            if (change != null) throw new ArgumentException("alsoIds are objects; a state change is replaced on its own.");
+            foreach (string other in others.Where(o => o != id))
+            {
+                var more = PlanModelReplacement(doc, other, plan.File, false); ApplyModelReplacement(doc, more, map, op["drop"]?.Deserialize<string[]>());
+                if (geometry != null) foreach (var item in more.Objects) item.ModelSource = null;
+                MarkBuilt(doc, other, op, true);
+            }
+            result["alsoReplaced"] = others.Length;
+        }
         return result;
     }
 

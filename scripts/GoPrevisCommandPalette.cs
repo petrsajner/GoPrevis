@@ -157,6 +157,7 @@ public partial class GoPrevisApp
 
             // Shots
             new("Scene", "Scene states…", "One scene with differences for each scene or shot", OpenStatesDialog),
+            new("Scene", "Check the set…", "Ground, meshes, parts in the air, overlaps", OpenSetCheckDialog),
             new("Scene", "Continuity checks…", "What must stay visible for a camera", OpenChecksDialog),
             new("Scene", "Replace the model of the selected object…", "Keeps place, keys, children and part settings", () => ReplaceSelectedModel(false)),
             new("Shots", "Add shot", "Active camera · In/Out range or the rest of the scene", AddShot),
@@ -187,6 +188,7 @@ public partial class GoPrevisApp
             new("Add", "Add Camera from current view", "New camera", () => AddCameraFromView(false)),
             new("Add", "Duplicate active camera", "New camera", () => AddCameraFromView(true)),
             new("Add", "Add Blockout box", "Primitive prop", () => AddFromLibrary("box")),
+            new("Add", "Add Dome", "Radius, height, ribs and thickness stay editable", () => AddShape("dome")),
 
             // Views & Overlays
             new("View", "Perspective view", "3D orbit", () => SetEditorAxisView("Perspective")),

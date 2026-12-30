@@ -48,7 +48,8 @@ public partial class GoPrevisApp
         addPopup.AddItem("Duplicate active camera",3);
         addPopup.AddSeparator();
         addPopup.AddItem("Blockout box",4);
-        addPopup.IdPressed+=id=>{if(OperationRunning())return;switch(id){case 0:AddSceneLight("point_light");break;case 1:AddSceneLight("directional_light");break;case 2:AddCameraFromView(false);break;case 3:AddCameraFromView(true);break;case 4:AddFromLibrary("box");break;case 5:AddNullHelper();break;}};
+        addPopup.AddItem("Dome (editable values)",6);
+        addPopup.IdPressed+=id=>{if(OperationRunning())return;switch(id){case 0:AddSceneLight("point_light");break;case 1:AddSceneLight("directional_light");break;case 2:AddCameraFromView(false);break;case 3:AddCameraFromView(true);break;case 4:AddFromLibrary("box");break;case 5:AddNullHelper();break;case 6:AddShape("dome");break;}};
 
         var viewMenu=new MenuButton{Text="View",FocusMode=FocusModeEnum.None};
         var viewPopup=viewMenu.GetPopup();
@@ -72,6 +73,7 @@ public partial class GoPrevisApp
         toolsPopup.AddItem("Command Palette… (Ctrl+K)",949);
         toolsPopup.AddItem("Scene states…",953);
         toolsPopup.AddItem("Continuity checks…",954);
+        toolsPopup.AddItem("Check the set…",955);
         toolsPopup.AddItem("Preferences & navigation…",950);
         toolsPopup.AddSeparator();
         ConfigureMcpMenu(toolsPopup);
@@ -83,6 +85,7 @@ public partial class GoPrevisApp
             if(id==950){OpenPreferencesDialog();return;}
             if(id==953){OpenStatesDialog();return;}
             if(id==954){OpenChecksDialog();return;}
+            if(id==955){OpenSetCheckDialog();return;}
             if(id!=952)return;
             if(_pythonEnvironmentDialog==null)
             {

@@ -60,7 +60,7 @@ public static class MeshSmoothing
     static int Next(int corner) => corner % 3 == 2 ? corner - 2 : corner + 1;
     static (int, int) Edge(int a, int b) => a < b ? (a, b) : (b, a);
 
-    static int[] Places(Vector3[] vertices)
+    internal static int[] Places(Vector3[] vertices)
     {
         float extent = vertices.Max(v => Math.Max(Math.Abs(v.X), Math.Max(Math.Abs(v.Y), Math.Abs(v.Z))));
         double step = Math.Max(1e-5, extent * 2e-6);

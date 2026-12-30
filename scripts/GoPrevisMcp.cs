@@ -203,7 +203,7 @@ public partial class GoPrevisApp
                 if(name is "get_render_batch_status" or "cancel_render_batch")
                     return McpBatchRenderStatus(args,name=="cancel_render_batch");
                 bool reading=name is "get_scene" or "get_states" or "get_properties" or "search_library" or "inspect_object";
-                bool rendering=name is "inspect_view" or "preview_frame" or "sample_scene" or "query_visibility" or "render_batch" or "check_continuity" or "find_outdated_renders";
+                bool rendering=name is "inspect_view" or "preview_frame" or "sample_scene" or "query_visibility" or "render_batch" or "check_continuity" or "check_scene" or "find_outdated_renders";
                 if (IsBusy || _projectTransitionActive || !reading && (_numericGesture || _rightDown || _middleDown ||
                     Input.IsMouseButtonPressed(MouseButton.Left) || !rendering && (
                     GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit || Descendants(this).OfType<Window>().Any(w => w.Visible))))
@@ -221,6 +221,7 @@ public partial class GoPrevisApp
                     "get_scene" => McpScene(args),
                     "get_properties" => McpProperties(args),
                     "get_states" => McpStates(args),
+                    "check_scene" => await McpCheckScene(args,cancellation),
                     "check_continuity" => await McpCheckContinuity(args,cancellation),
                     "find_outdated_renders" => await McpFindOutdated(args,cancellation),
                     "inspect_object" => McpResult(AgentInspectObject(args)),
@@ -260,14 +261,14 @@ public partial class GoPrevisApp
                 position=Array3(e.Node.GlobalPosition),rotation=Array3(e.Node.GlobalRotationDegrees),scale=Array3(e.Node.Scale),
                 parent=ParentIdAt(e.Data,_time) is {Length:>0} holder?holder:null, attachments=e.Data.Attachments.Count>0?DescribeAttachments(e):null, visible=e.Shown, hiddenBy=VisibilityReason(e).HiddenBy, model=e.Data.ModelSource==null?null:ModelLabel(e.Data.ModelPath,e.Data.ModelSource), bounds=new {min=Array3(b.Position),max=Array3(b.End)},
                 pathPoints=e.Data.Path.Points.Count,faceTravel=e.Data.Path.OrientToPath,motionClips=e.Data.MotionClips.Count,
-                @base=storedObjects?.GetValueOrDefault(e.Data.Id) is {} d?new{position=d.Position,rotation=d.Rotation,scale=d.Scale,color=d.Appearance?.ColorOverride,model=d.Kind=="imported"&&AssetLocator.Exists(d.ModelPath)?AssetRuntimeCache.ContentKey(d.ModelPath!):null}:null};
+                @base=storedObjects?.GetValueOrDefault(e.Data.Id) is {} d?new{position=StoredPosition(d),rotation=StoredRotation(d),scale=d.Scale,parent=d.Parent?.TargetId,shape=d.Shape==null?null:new{type=d.Shape.Type,version=d.Shape.Version,values=d.Shape.Values},ownModel=d.OwnModel?true:(bool?)null,built=DescribeBuilt(d.Built,d.Id,()=>ChangedByHand(d)),color=d.Appearance?.ColorOverride,model=d.Kind=="imported"&&AssetLocator.Exists(d.ModelPath)?AssetRuntimeCache.ContentKey(d.ModelPath!):null}:null};
         });
         string revision=McpDocumentRevision();
         return McpResult(new {project=ProjectDisplayName,projectPath=_projectPath,editorPid=System.Environment.ProcessId,version=AppVersion,mcpUrl=_mcpHttp?.EndpointUrl,revision,unsaved=_projectDirty,selectedId=McpSelection,
             activeCameraId=ActiveCameraId,time=_time,duration=_duration,fps=_fps,width=ProjectResolution.X,height=ProjectResolution.Y,totalObjects=matched.Length,offset,workingStateId=_states.Count==0?null:_workingStateId==""?"scene":_workingStateId,states=_states.Count==0?null:_states.Select(s=>new{id=s.Id,name=s.Name}),
             shots=PlacedShots().Select(s=>new{id=s.Shot.Id,name=s.Shot.Name,cameraId=s.Shot.CameraId,start=s.Shot.Start,end=s.Shot.End,stateId=s.Shot.StateId==""?null:s.Shot.StateId,cutStart=s.CutStart,notes=s.Shot.Notes}),sounds=_sounds.Select(s=>new{id=s.Id,name=s.Name,path=s.Path,start=s.Start,offset=s.Offset,duration=s.Duration,volumeDb=s.Volume,muted=s.Muted,problem=FileOf(s).Problem}),
             coordinates="Y up; metres; Euler degrees; camera looks down local -Z",objects,
-            cameras=_cameras.Select(c=>new{id=c.Id,name=c.Name,position=Array3(c.Rig.GlobalPosition),rotation=Array3(c.Rig.GlobalRotationDegrees),forward=Array3(-c.Rig.ShotCamera.GlobalBasis.Z.Normalized()),lens=c.Rig.FocalLengthMm,optics=c.Optics,@base=stored?.Cameras.FirstOrDefault(k=>k.Id==c.Id) is {} d?new{position=d.Position,rotation=d.Rotation,focalLength=d.FocalLength}:null})});
+            cameras=_cameras.Select(c=>new{id=c.Id,name=c.Name,position=Array3(c.Rig.GlobalPosition),rotation=Array3(c.Rig.GlobalRotationDegrees),forward=Array3(-c.Rig.ShotCamera.GlobalBasis.Z.Normalized()),lens=c.Rig.FocalLengthMm,optics=c.Optics,@base=stored?.Cameras.FirstOrDefault(k=>k.Id==c.Id) is {} d?new{position=d.Position,rotation=d.Rotation,focalLength=d.FocalLength,built=DescribeBuilt(d.Built,d.Id,()=>ChangedByHand(d))}:null})});
     }
     JsonObject McpProperties(JsonObject args)
     {

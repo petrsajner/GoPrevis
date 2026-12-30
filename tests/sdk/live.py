@@ -10,8 +10,9 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "tools/sdk"), str(ROOT / "examples/python")]
 
-from goprevis import GoPrevisError, box, connect, cylinder, lathe, stairs  # noqa: E402
+from goprevis import GoPrevisError, box, connect, cylinder, dome, lathe, stairs  # noqa: E402
 import goprevis.build  # noqa: E402
+from goprevis.build import WHOLE  # noqa: E402
 import pavilion  # noqa: E402
 
 pid, folder = int(sys.argv[1]), Path(sys.argv[2]).resolve() / time.strftime("%H%M%S")
@@ -50,37 +51,105 @@ seconds = time.monotonic() - start
 parts = len(result.created)
 check(parts > 40 and result.batches == 1 and not result.problems and not result.kept, f"one Undo step makes the whole set: {result}")
 check(project.read_bytes().count(b"Pavilion.Dome") == 0, "building does not save by itself")
-check(editor.scene(limit=1)["totalObjects"] == parts - 3, "everything is there")
+check(editor.scene(limit=1)["totalObjects"] == parts - 2, "everything is there")
 editor._fresh("undo_edit")
 check(editor.scene(limit=1)["totalObjects"] == 0, "and one Undo takes it back")
 check(len(build(editor).created) == parts, "then it can be built again")
 editor.save()
 second = build(editor)
 check(not second.created and not second.updated and not second.kept and len(second.unchanged) == parts, f"a second run changes nothing: {second}")
-check(editor.scene()["totalObjects"] == parts - 3, "no duplicates")
+check(editor.scene()["totalObjects"] == parts - 2, "no duplicates")
 
-# What an artist does between two runs.
-editor.edit({"op": "set_item", "id": "Pavilion.Front", "position": [1, 2, 14]},
+def objects():
+    return {o["id"]: o for o in editor.scene(includeBase=True)["objects"]}
+
+
+# What an artist does between two runs: the whole pavilion moves, a camera, a curtain, the table and a path.
+editor.edit({"op": "set_item", "id": "Pavilion", "position": [2, 0, 1]},
+            {"op": "set_item", "id": "Pavilion.Front", "position": [1, 2, 14]},
             {"op": "set_item", "id": "Pavilion.Curtain-2", "color": [0.1, 0.2, 0.9]},
             {"op": "set_item", "id": "Pavilion.Table", "position": [-1, 0.035, 0.9]},
+            {"op": "set_state", "id": "night", "name": "Night"},
+            {"op": "set_state_change", "id": "Pavilion.Dome", "stateId": "night", "values": {"Visible": 0}},
             {"op": "set_path", "id": "Pavilion.Cup", "points": [{"time": 0, "position": [0, 1, 0]}, {"time": 1, "position": [1, 1, 0]}]},
             {"op": "key_property", "id": "Pavilion.Curtain-2", "path": "Transform.Position.X", "time": 1, "value": 1.2})
-state = {o["id"]: o for o in editor.scene(includeBase=True)["objects"]}
+manual = {WHOLE: ["position"], "Front": ["position"], "Curtain 2": ["color"], "Table": ["position"]}
+state, states = objects(), editor.call("get_states")
 third = build(editor, 0.35)
-after = {o["id"]: o for o in editor.scene(includeBase=True)["objects"]}
+after = objects()
 cameras = {c["id"]: c for c in editor.scene(includeBase=True)["cameras"]}
 check(set(third.updated) == {"Dome", "Finial"}, f"a higher dome writes two parts: {third}")
-check(third.kept.get("Front") == ["position"] and third.kept.get("Curtain 2") == ["color"] and third.kept.get("Table") == ["position"] and len(third.kept) == 3, f"manual changes stay and are named: {third}")
+check(third.kept == manual, f"manual changes stay and are named: {third}")
 check(cameras["Pavilion.Front"]["base"]["position"] == [1, 2, 14], "the camera stays where it was put")
-check(set(after) == set(state) and all(after[i] == state[i] for i in after if i not in ("Pavilion.Dome", "Pavilion.Finial")), "other parts, their paths and keys are untouched")
+check(set(after) == set(state) and all(after[i] == state[i] for i in after if i not in ("Pavilion.Dome", "Pavilion.Finial", "Pavilion")), "other parts, their paths and keys are untouched")
+check(after["Pavilion"]["position"] == state["Pavilion"]["position"], "the pavilion stays where it was moved")
+check(editor.call("get_states")["changes"] == states["changes"], "the state still hides the same dome")
 low, high = state["Pavilion.Dome"]["bounds"], after["Pavilion.Dome"]["bounds"]
 check(low["min"] == high["min"] and abs(high["max"][1] - low["max"][1] - 0.35) < 1e-3 and abs(high["max"][0] - low["max"][0]) < 1e-3, "the dome grows by 35 cm above the same lower ring")
 check(abs(after["Pavilion.Finial"]["position"][1] - state["Pavilion.Finial"]["position"][1] - 0.35) < 1e-4, "the finial follows")
+check(abs(after["Pavilion.Column-1"]["position"][0] - 0.68) < 1e-4 and after["Pavilion.Column-1"]["parent"] == "Pavilion:Structure", "a column is in its group in the moved pavilion")
 
 # Undo is not a manual change.
 editor._fresh("undo_edit")
 undone = build(editor, 0.35)
 check(set(undone.updated) == {"Dome", "Finial"}, f"after Undo the same run writes it again: {undone}")
+
+# One column, then all of them.
+content = lambda: [objects()[f"Pavilion.Column-{i}"]["base"]["model"] for i in range(1, 5)]
+plain = content()
+check(len(set(plain)) == 1, "columns share one model")
+
+
+def columns(single=None, every=None):
+    add = goprevis.build.Build.add
+    goprevis.build.Build.add = lambda b, key, mesh, *a, **k: add(b, key, every if key == "Column" and every is not None else mesh, *a, **k)
+    try:
+        with editor.build("Pavilion") as b:
+            pavilion.pavilion(b, 0.35)
+            if single is not None:
+                b.change("Column 2", single)
+        return b.result
+    finally:
+        goprevis.build.Build.add = add
+
+
+thick = columns(single=cylinder(0.3, 4.42))
+check(thick.updated == ["Column 2"] and len(set(content())) == 2 and content()[0] == plain[0], f"one column changes alone: {thick}")
+editor._fresh("undo_edit")
+check(content() == plain, "Undo brings the column back")
+square = columns(every=box(0.4, 4.42, 0.4))
+check(square.updated == [f"Column {i}" for i in range(1, 5)] and len(set(content())) == 1 and square.batches == 1, f"all columns change in one step: {square}")
+editor._fresh("undo_edit")
+check(content() == plain and not build(editor, 0.35).updated, "and one Undo brings all of them back")
+replaced = editor._fresh("apply_edits", operations=[{"op": "set_item", "id": "Pavilion.Column-3", "ownModel": True}, {"op": "replace_model", "id": "Pavilion.Column-1", "scope": "all", "geometry": box(0.4, 4.42, 0.4).geometry()}])
+check(len(set(content())) == 2 and content()[2] == plain[2] and len(replaced["results"][0]["objects"]) == 3, "an independent copy keeps its model when the shared one changes")
+check(all("shape" in build(editor, 0.35).kept[f"Column {i}"] for i in (1, 2, 4)), "a model replaced by hand stays")
+editor._fresh("undo_edit") if False else editor.edit(*({"op": "remove_item", "id": f"Pavilion.Column-{i}"} for i in range(1, 5)))
+gone = build(editor, 0.35)
+check(all(gone.kept[f"Column {i}"] == ["deleted"] for i in range(1, 5)) and not gone.created, f"deleted parts stay deleted: {gone}")
+check(set(build(editor, 0.35, keep_manual=False).created) == {f"Column {i}" for i in range(1, 5)}, "keep_manual=False makes them again")
+editor.edit({"op": "set_item", "id": "Pavilion", "position": [2, 0, 1]}, {"op": "set_item", "id": "Pavilion.Front", "position": [1, 2, 14]},
+            {"op": "set_item", "id": "Pavilion.Curtain-2", "color": [0.1, 0.2, 0.9]}, {"op": "set_item", "id": "Pavilion.Table", "position": [-1, 0.035, 0.9]})
+
+# The dome is made from numbers. Somebody drags one of them; the script changes another.
+editor.edit({"op": "set_item", "id": "Pavilion.Dome", "shape": {"height": 2.4}})
+values = lambda: objects()["Pavilion.Dome"]["base"]["shape"]["values"]
+dragged = build(editor, 0.35)
+check(dragged.kept["Dome"] == ["height"] and values()["height"] == 2.4 and dragged.updated == ["Finial"], f"a height set by hand stays and the finial follows: {dragged}")
+check(abs(objects()["Pavilion.Finial"]["base"]["position"][1] - 7.23) < 1e-4, "on top of the dragged dome")
+with editor.build("Pavilion") as b:
+    pavilion.pavilion(b, 0.35)
+    b.change("Dome", dome(2.24, 1.85, ribs=12, rib_depth=0.03, sides=192, rings=23))
+check(values()["height"] == 2.4 and values()["ribs"] == 12 and b.result.kept["Dome"] == ["height"], f"the script still changes the other values: {b.result}")
+editor.edit({"op": "set_item", "id": "Pavilion.Dome", "shape": {"height": 1.85}})
+check("Dome" not in build(editor, 0.35).kept, "set back to the value of the script it is no manual change")
+
+# Copies of an object and of a group.
+editor.edit({"op": "copy_object", "id": "second", "sourceId": "Pavilion:Furniture", "position": [5, 0, 0]}, {"op": "copy_object", "id": "own", "sourceId": "Pavilion.Cup", "linked": False})
+copied = objects()
+check(copied["second.Pavilion.Table"]["parent"] == "second" and copied["second"]["parent"] == "Pavilion" and copied["second.Pavilion.Table"]["base"].get("built") is None, "a copied group has its own contents, which belong to no script")
+check(copied["own"]["base"]["ownModel"] and copied["second.Pavilion.Cup"]["base"]["model"] == copied["Pavilion.Cup"]["base"]["model"], "linked and independent copies")
+editor._fresh("undo_edit")
 
 # Somebody moves a camera between two batches.
 goprevis.build.Build.BATCH = 1500
@@ -98,7 +167,7 @@ editor.edit = interrupted
 with editor.build("Hall", at=(30, 0, 0), turn=90) as b:
     b.camera("View", (0, 1.6, 6), target=(0, 1, 0))
     for i in range(8):
-        b.add(f"Pillar {i}", cylinder(0.3, 3, bevel=0.05), "#808080", at=(i, 0, 1))
+        b.add(f"Pillar {i}", cylinder(0.3 + i / 100, 3, bevel=0.05), "#808080", at=(i, 0, 1))
 editor.edit = edit
 goprevis.build.Build.BATCH = 60000
 scene = editor.scene(includeBase=True)
@@ -112,7 +181,7 @@ editor.edit({"op": "set_item", "id": "Hall.Pillar-6", "color": [1, 0, 0]})
 with editor.build("Hall", at=(30, 0, 0), turn=90) as b:
     b.camera("View", (0, 1.6, 6), target=(0, 1, 0))
     for i in range(6):
-        b.add(f"Pillar {i}", cylinder(0.3, 3, bevel=0.05), "#808080", at=(i, 0, 1))
+        b.add(f"Pillar {i}", cylinder(0.3 + i / 100, 3, bevel=0.05), "#808080", at=(i, 0, 1))
 check(b.result.removed == ["Pillar 7"] and "Pillar 6" in b.result.kept, f"removed and kept parts: {b.result}")
 
 # Errors say which part, and nothing of a broken script is written.
@@ -148,19 +217,35 @@ check(other.read_bytes() == before and not editor.scene(limit=1)["unsaved"], "th
 # Closed and opened again, everything is still recognised.
 editor.open(project)
 again = build(editor, 0.35)
-check(not again.created and not again.updated and again.kept == third.kept, f"after opening again: {again}")
+check(not again.created and not again.updated and again.kept == manual, f"after opening again: {again}")
 forced = build(editor, 0.35, keep_manual=False)
-check(set(forced.updated) == {"Front", "Curtain 2", "Table"} and not forced.kept, f"keep_manual=False takes everything back: {forced.updated} {forced}")
+check(set(forced.updated) == {WHOLE, "Front", "Curtain 2", "Table"} and not forced.kept, f"keep_manual=False takes everything back: {forced.updated} {forced}")
 copy = folder / "Copy.goprevis"
 editor.save(copy)
-check(not build(editor, 0.35).updated and copy.with_name("Copy.build.json").exists(), "a copy keeps its record")
+check(not build(editor, 0.35).updated and not list(folder.glob("*.build.json")), "a copy keeps what was written, without files beside it")
+editor.edit({"op": "remove_item", "id": "Pavilion:Furniture"})
+loose = build(editor, 0.35)
+check(loose.kept["Furniture (group)"] == ["deleted"] and "group" in loose.kept["Table"] and objects()["Pavilion.Table"]["parent"] is None, f"a group removed by hand leaves its parts where they stand: {loose}")
+editor._fresh("undo_edit")
 
-# Without the record nothing is doubled and nothing made by hand is lost.
-editor.edit({"op": "set_item", "id": "Pavilion.Cup", "position": [0, 2, 0]})
-copy.with_name("Copy.build.json").unlink()
-lost = build(editor, 0.35)
-check(not lost.created and not lost.removed and lost.kept == {"Cup": ["position"]}, f"without a record: {lost}")
-check(not build(editor, 0.35).updated, "and the next run is quiet again")
+# Checks before handing over.
+start = time.monotonic()
+report = editor.check("ground", "meshes", "intersections", "support")
+print(f"check_scene took {time.monotonic() - start:.2f} s")
+kinds = {(p["check"], p["kind"]) for p in report["problems"]}
+print("The pavilion:", *(p["text"] for p in report["problems"] if p["check"] != "intersections"), f'{sum(p["check"] == "intersections" for p in report["problems"])} overlaps', sep="\n  ")
+check(not any(p["check"] in ("ground", "meshes") for p in report["problems"]), "the pavilion has a clean ground and meshes")
+editor.edit({"op": "set_property", "id": "scene", "path": "Scene.GroundHeight", "value": 0})
+flicker = editor.check("ground")["problems"]
+check({p["ids"][0] for p in flicker} == {"Pavilion.Paving", "Pavilion.Steps"} and all(p["groundHeight"] == 0 and p["surfaceHeight"] == 0 and p["suggestedGroundHeight"] == -0.75 for p in flicker), f"the paving lies in the ground: {flicker}")
+check("Paving" in build(editor, 0.35).problems and editor.check("ground")["ground"]["height"] == 0, "a build says so and leaves the ground alone")
+editor.edit({"op": "set_property", "id": "scene", "path": "Scene.GroundVisible", "value": 0})
+check(editor.check("ground")["ok"], "no warning without the ground")
+editor.edit({"op": "set_property", "id": "scene", "path": "Scene.GroundVisible", "value": 1}, {"op": "set_property", "id": "scene", "path": "Scene.GroundHeight", "value": -0.75})
+pair = editor.check("intersections", ids="Pavilion.Carpet", against="Pavilion.Paving")
+check(pair["ok"] and pair["distances"][0]["distance"] < 1e-3, f"the carpet lies on the paving: {pair}")
+way = editor.check("clearance", route=[(0, 0, 4), (0, 0, 1.6)], ignore=["Pavilion:Textiles"])["clearance"]
+check(not way["blocked"] and abs(way["width"] - 2 * 1.072) < 0.01 and {way["left"]["id"], way["right"]["id"]} == {"Pavilion.Column-1", "Pavilion.Column-2"}, f"between the columns: {way}")
 editor.save()
 try:
     connect(pid=1)

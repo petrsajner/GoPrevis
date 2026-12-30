@@ -199,23 +199,33 @@ class Editor:
 
     def save(self, path=None):
         """Write the project to disk. A path saves it under a new name; builds never save by themselves."""
-        from .build import Record
         before = self.project
         if path is None and before is None:
             raise GoPrevisError("The project has no file yet. Use save('folder/name.goprevis').")
         if path is None or _same_file(before, path):
             self._fresh("save_project")
         else:
-            record, path = Record.of(self, before), Path(path).resolve()
+            path = Path(path).resolve()
             path.parent.mkdir(parents=True, exist_ok=True)
             self._fresh("save_project_as", path=str(path))
-            record.store(self.project)
         return self.project
 
     def build(self, name, at=(0, 0, 0), turn=0, keep_manual=True):
         """A set of parts kept under a name. See goprevis.build.Build."""
         from .build import Build
         return Build(self, name, at, turn, keep_manual)
+
+    # ---- Checks ----
+
+    def check(self, *checks, **arguments):
+        """check_scene: "ground", "meshes", "intersections", "support", or "clearance" with route=.
+
+        Without a name: ground, meshes and support, intersections with ids=, clearance with route=.
+
+        Returns the report. Every entry of its "problems" has a text, ids, names and the place `at`.
+        """
+        given = {k: [list(map(float, p)) for p in v] if k == "route" else [v] if k in ("ids", "against", "ignore") and isinstance(v, str) else v for k, v in arguments.items()}
+        return self.call("check_scene", checks=list(checks) or None, **given)
 
     # ---- Pictures ----
 

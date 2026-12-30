@@ -77,6 +77,11 @@ public sealed class ObjectData
     /// <summary>Keeps the model at the height the replaced one had, so the pivot stays.</summary>
     public float? ModelOffsetY { get; set; }
     public ModelSourceData? ModelSource { get; set; }
+    /// <summary>Replacing the model in all objects that share it leaves this one alone.</summary>
+    public bool OwnModel { get; set; }
+    /// <summary>The numbers the model is made from, for a shape that can be edited.</summary>
+    public ShapeData? Shape { get; set; }
+    public BuiltPartData? Built { get; set; }
     public float SourceScale { get; set; } = .01f;
     public bool Loop { get; set; } = true;
     public bool InPlace { get; set; }
@@ -141,6 +146,7 @@ public sealed class CameraTrackData
     public float[] Scale { get; set; } = new float[]{1,1,1};
     public TransformAnimationData TransformAnimation { get; set; } = new();
     public List<LensKeyData> LensKeys { get; set; } = new();
+    public BuiltPartData? Built { get; set; }
 }
 
 public sealed class LensKeyData

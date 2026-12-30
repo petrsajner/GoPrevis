@@ -24,6 +24,20 @@ public partial class GoPrevisApp
 {
     ObjectData AgentBuildMesh(string id, string name, AiMeshGeometry geometry)
     {
+        var mesh = AgentMeshSurface(geometry); var root = new Node3D { Name = "Geometry" };
+        try
+        {
+            var part = new MeshInstance3D { Name = "Surface", Mesh = mesh };
+            root.AddChild(part);
+            part.Owner = root;
+            return new ObjectData { Id = id, Name = string.IsNullOrWhiteSpace(name) ? id : name,
+                Kind = "imported", ModelPath = AgentStoreGeometry(root), ModelAnimation = "" };
+        }
+        finally { root.Free(); }
+    }
+
+    ArrayMesh AgentMeshSurface(AiMeshGeometry geometry)
+    {
         if (geometry.Vertices is not { Length: >= 3 } ||
             geometry.Triangles is not { Length: >= 3 } || geometry.Triangles.Length % 3 != 0)
             throw new ArgumentException("Provide at least 3 vertices and at least 1 triangle as triples of vertex indices.");
@@ -70,16 +84,7 @@ public partial class GoPrevisApp
         }
         surface.Index();
         surface.GenerateTangents();
-        var root = new Node3D { Name = "Geometry" };
-        try
-        {
-            var part = new MeshInstance3D { Name = "Surface", Mesh = surface.Commit() };
-            root.AddChild(part);
-            part.Owner = root;
-            return new ObjectData { Id = id, Name = string.IsNullOrWhiteSpace(name) ? id : name,
-                Kind = "imported", ModelPath = AgentStoreGeometry(root), ModelAnimation = "" };
-        }
-        finally { root.Free(); }
+        return surface.Commit();
 
         void AddVertex(int corner)
         {

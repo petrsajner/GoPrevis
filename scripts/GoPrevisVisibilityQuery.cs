@@ -26,6 +26,8 @@ public partial class GoPrevisApp
         public required int[] Indices { get; init; }
         public required bool DoubleSided { get; init; }
         public required bool CullFront { get; init; }
+        /// <summary>An uneven number of negative scales turns the order of the corners.</summary>
+        public bool Mirrored { get; init; }
         public required bool IsTransparentCard { get; init; }
         public required bool IsTranslucentGlass { get; init; }
         public required float AlphaThreshold { get; init; }
@@ -253,6 +255,7 @@ public partial class GoPrevisApp
                             Indices = indices,
                             DoubleSided = doubleSided,
                             CullFront = cullFront,
+                            Mirrored = meshWorld.Basis.Determinant() < 0,
                             IsTransparentCard = isAlphaCard,
                             IsTranslucentGlass = isGlass,
                             AlphaThreshold = alphaThreshold,
