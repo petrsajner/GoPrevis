@@ -23,7 +23,7 @@ public partial class GoPrevisApp
         var rotation=value.RotationDegrees+AnimatedObjectManual(entry,"Rotation",time)-LegacyObjectManual(entry,"Rotation",time);var scale=AnimatedObjectManual(entry,"Scale",time);
         var basis=Basis.FromEuler(rotation*Mathf.Pi/180);var scaled=new Basis(basis.X*scale.X,basis.Y*scale.Y,basis.Z*scale.Z);var localPosition=value.Position+(path?Vector(entry.Data.PathOffset):Vector3.Zero)+AnimatedObjectManual(entry,"Position",time)-LegacyObjectManual(entry,"Position",time)+scaled*motion.Item1;
         // A held object is where its holder has it, not where its own keys alone would put it.
-        if(!string.IsNullOrEmpty(ParentIdAt(entry.Data,_time))){basis=entry.Node.GlobalBasis.Orthonormalized();localPosition=entry.Node.GetParentNode3D() is {} root?root.GlobalTransform.AffineInverse()*(entry.Node.GlobalTransform*motion.Item1):entry.Node.GlobalTransform*motion.Item1;}
+        if(!string.IsNullOrEmpty(ParentIdAt(entry.Data,_time))||entry.Data.Follows.Count>0){basis=entry.Node.GlobalBasis.Orthonormalized();localPosition=entry.Node.GetParentNode3D() is {} root?root.GlobalTransform.AffineInverse()*(entry.Node.GlobalTransform*motion.Item1):entry.Node.GlobalTransform*motion.Item1;}
         var facing=motion.Item2;facing.Y=0;if(facing.LengthSquared()<.00001f)facing=Vector3.Forward;
         var semanticBasis=basis*Basis.LookingAt(facing.Normalized(),Vector3.Up);
         var parent=entry.Node.GetParentNode3D();return parent==null?new(localPosition,semanticBasis):new(parent.GlobalTransform*localPosition,parent.GlobalBasis.Orthonormalized()*semanticBasis);

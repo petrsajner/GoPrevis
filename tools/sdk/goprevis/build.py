@@ -46,6 +46,7 @@ class _Part:
     form: Mesh | Shape | None = None  # None is a group or a camera
     mesh: str | None = None           # what the shape is called; the same text is the same shape
     camera: bool = False
+    follows: dict = field(default_factory=dict)  # axis -> the point it comes from
 
 
 @dataclass
@@ -134,6 +135,24 @@ class Build:
         given = {"color": None if material is None else material.color if isinstance(material, Material) else _color(material), "position": at,
                  "rotation": None if turn is None else (0, turn, 0) if np.isscalar(turn) else tuple(turn), "scale": None if scale is None else _size(scale), "name": name}
         part.values.update(_rounded({k: v for k, v in given.items() if v is not None}))
+
+    def follow(self, key, source, point="top", offset=0.0, axis="y"):
+        """Takes one part of the position of a part from a point of another one: follow("Finial", "Dome", offset=-0.04).
+
+        The editor works it out by itself, so the finial also moves when somebody drags the height of the dome there.
+        For that axis the `at` of the part does not count.
+
+        source  a part with named points; dome() has "top"
+        offset  metres added to the point, in the group of the part
+        """
+        for name in (key, source):
+            if name not in self._parts:
+                raise KeyError(f"There is no part {name!r}. Parts: {', '.join(self._parts)}.")
+        if (axis := axis.upper()) not in ("X", "Y", "Z"):
+            raise ValueError(f"The axis is 'x', 'y' or 'z', not {axis!r}.")
+        if self._parts[key].camera:
+            raise ValueError(f"{key} is a camera. Only objects follow a point.")
+        self._parts[key].follows[axis] = {"sourceId": self._parts[source].id, "point": point, "offset": round(float(offset), 6)}
 
     def by_hand(self, key, value, otherwise):
         """What somebody set by hand on a part of this set, else `otherwise`. Lets other parts follow, for example a finial
@@ -269,6 +288,8 @@ class Build:
                 steps.append(self._create(part))
         steps = [s for s in steps if s]
         self._bring_back_groups(steps, now)
+        made = {o["id"] for step in steps for o in step.operations}
+        steps += [step for part in self._parts.values() if part.follows and (step := self._follow(part, now, made))]
 
         wanted = {self._root.id, *(p.id for p in self._parts.values())}
         cameras = len(scene["cameras"])
@@ -308,11 +329,17 @@ class Build:
         base, note = there["base"], _note(there, self.name, part.key)
         by_hand, change, noticed, kept = set(note["changed"]) if note else set(), {}, {}, []
         own = self.keep_manual and base.get("ownModel")  # Somebody made it independent: its geometry stays.
+        following, said = _follows(there), _follows(note)
+        released = [axis for axis in said if axis not in part.follows and (not self.keep_manual or axis not in following or _same_follow(following[axis], said[axis]))]
+        kept += [f"follow {axis}" for axis in said if axis not in part.follows and axis not in released]
+        led = ["XYZ".index(axis) for axis in following if axis not in released]
         for name, wanted in part.values.items():
             if wanted is None:
                 continue
             current = there["name"] if name == "name" else (base.get("parent") or "") if name == "parent" else base.get(name)
             written, same = note and note.get(name), _same_turn if name == "rotation" else _same
+            if name == "position" and led:  # What follows a point is no business of `at`.
+                wanted, written = _with(wanted, current, led), written and _with(written, current, led)
             if same(current, wanted):
                 if (part.key, name) in self._followed:
                     kept.append(_label(name))
@@ -325,6 +352,7 @@ class Build:
         if "parent" in change:  # The place is written in the new group.
             change |= {k: part.values[k] for k in ("position", "rotation", "scale") if _label(k) not in kept}
         operations, weight, mark = [], 10, self._mark(part.key, part.mesh)
+        operations += [{"op": "unfollow_point", "id": part.id, "axis": axis, "build": mark} for axis in released]
 
         if isinstance(part.form, Shape):
             shape, written = base.get("shape"), note and note.get("shape")
@@ -362,7 +390,30 @@ class Build:
             self.result.kept[part.label] = kept
         if change or noticed:
             operations.append({"op": "set_item", "id": part.id, **noticed, **change, "build": mark})
-        return _Step(part.label, operations, weight, "updated" if change or weight > 10 else None) if operations else None
+        return _Step(part.label, operations, weight, "updated" if change or weight > 10 or set(released) & set(following) else None) if operations else None
+
+    def _follow(self, part, now, made):
+        """Lets a part follow its points, except where somebody chose otherwise."""
+        there, operations, kept, differs = now.get(part.id), [], self.result.kept.get(part.label, []), False
+        if there is None and part.id not in made:
+            return None
+        following, said = _follows(there), _follows(there and _note(there, self.name, part.key))
+        for axis, wanted in part.follows.items():
+            source = next(p for p in self._parts.values() if p.id == wanted["sourceId"])
+            current, written = following.get(axis), said.get(axis)
+            if _same_follow(current, wanted):
+                if _same_follow(written, wanted):
+                    continue
+            elif {"deleted", "shape"} & set(self.result.kept.get(source.label, [])) or self.keep_manual and (
+                    not _same_follow(current, written) or there and axis in (there["base"].get("positionKeys") or [])):
+                kept.append(f"follow {axis}")
+                continue
+            else:
+                differs = True
+            operations.append({"op": "follow_point", "id": part.id, "axis": axis, **wanted, "overwrite": True, "build": self._mark(part.key, part.mesh)})
+        if kept:
+            self.result.kept[part.label] = kept
+        return _Step(part.label, operations, kind="updated" if there and differs else None) if operations else None
 
     def _bring_back_groups(self, steps, now):
         """A group that somebody deleted is needed again when something new goes into it."""
@@ -399,6 +450,20 @@ def _note(there, build, key=None):
     """What the editor keeps about a part that this set wrote."""
     note = there["base"].get("built")
     return note if note and note["build"] == build and key in (None, note["key"]) else None
+
+
+def _follows(item):
+    return {f["axis"]: f for f in (item or {}).get("follows") or []}
+
+
+def _same_follow(first, second):
+    if first is None or second is None:
+        return first is second
+    return first["sourceId"] == second["sourceId"] and first["point"] == second["point"] and _same(first["offset"], second["offset"])
+
+
+def _with(position, current, axes):
+    return [current[i] if i in axes else v for i, v in enumerate(position)]
 
 
 def _together(operations):

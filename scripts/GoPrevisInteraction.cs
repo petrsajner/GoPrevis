@@ -18,6 +18,7 @@ public partial class GoPrevisApp
     {
         if(!value.IsFinite()||group=="Scale"&&(value.X<=0||value.Y<=0||value.Z<=0))throw new ArgumentException("Transform values must be finite; scale must be positive.");
         if(_selectedCamera is {} live&&TryEditLiveAnimatedCamera(live,group,value))return;
+        if(_selectedCamera==null&&_selected!=null)value=MoveFollowed(_selected,group,value);
         if(TryWritePropertyTransform(group,value))return;
         if(_selectedCamera is {} camera)
         {
@@ -35,8 +36,8 @@ public partial class GoPrevisApp
                 var correction=group=="Scale"?new Vector3(value.X/baseline.X,value.Y/baseline.Y,value.Z/baseline.Z):value-baseline;
                 TransformLayerRuntime.Upsert(list,_time,correction);
             }
-            else if(group=="Position"){if(TryUpdateParentedChildTransform(entry,group,value)){}else if(entry.Data.Path.Enabled)entry.Data.PathOffset=Array3(value);else entry.Data.Position=Array3(value);}
-            else if(group=="Rotation"){if(!TryUpdateParentedChildTransform(entry,group,value))entry.Data.Rotation=Array3(value);}else entry.Data.Scale=Array3(value);
+            else if(group=="Position"){if(entry.Data.Parent is {TargetId.Length:>0} parent)parent.OffsetPosition=Array3(value-FromPlaceInParent(entry,group));else if(entry.Data.Path.Enabled)entry.Data.PathOffset=Array3(value);else entry.Data.Position=Array3(value);}
+            else if(group=="Rotation"){if(entry.Data.Parent is {TargetId.Length:>0} parent)parent.OffsetRotation=Array3(value-FromPlaceInParent(entry,group));else entry.Data.Rotation=Array3(value);}else entry.Data.Scale=Array3(value);
         }
         SetTime(_time);
     }

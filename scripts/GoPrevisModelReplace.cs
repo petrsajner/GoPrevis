@@ -317,6 +317,7 @@ public partial class GoPrevisApp
         if (changed.Count > 0) lines.Add("Parts with new geometry: " + Names(changed.Select(p => p.To!.Leaf)));
         if (plan.Uses.Count > 0) lines.Add("Settings that move over: " + Names(plan.Uses.Where(u => u.Match?.To != null).Select(u => u.Use.What + " (" + u.Match!.To!.Leaf + ")").Distinct()));
         if (plan.Problems.Count > 0) lines.Add("The new model cannot take over: " + string.Join("; ", plan.Problems));
+        if (DescribeFollowers(plan.Objects.Select(o => o.Id).ToHashSet(StringComparer.Ordinal)) is { Length: > 0 } followers) lines.Add(followers + "\nReplacing the model disconnects that. What followed stays where it is.");
         if (plan.Lost.Count > 0) lines.Add("These parts have settings, but the new model has no counterpart for them. Choose one for each:");
         _replaceNote!.Text = string.Join("\n", lines); _replaceChoices.Clear();
         foreach (var child in _replaceRows!.GetChildren()) { _replaceRows.RemoveChild(child); child.QueueFree(); }
@@ -343,7 +344,7 @@ public partial class GoPrevisApp
 
     void ReplaceModel(string id, string file, bool all, IReadOnlyDictionary<string, string>? map = null, IReadOnlyCollection<string>? drop = null)
     {
-        var doc = Snapshot(); var plan = PlanModelReplacement(doc, id, file, all); ApplyModelReplacement(doc, plan, map, drop);
+        var doc = Snapshot(); var plan = PlanModelReplacement(doc, id, file, all); ApplyModelReplacement(doc, plan, map, drop); SettleFollows(doc, new());
         ReplaceDocument(doc); int count = plan.Objects.Count + plan.Changes.Count; Status($"{plan.From} replaced by {plan.To} in {count} {(count == 1 ? "place" : "places")}.");
     }
 

@@ -156,18 +156,20 @@ In the editor, **Make independent of the other N with this model** in the contex
 roof = dome(2.24, 1.5, ribs=24, rib_depth=0.03, thickness=0.05)
 ```
 
-The artist changes radius, height, ribs, rib depth, thickness, sides, rings and smoothing in **Properties**, by typing or by dragging a value. The script then reads what was set there and lets other parts follow:
+The artist changes radius, height, ribs, rib depth, thickness, sides, rings and smoothing in **Properties**, by typing or by dragging a value. `b.follow` lets another part take one part of its position from the top of the dome:
 
 ```python
 with editor.build("Pavilion") as b:
-    height = b.by_hand("Dome", "height", otherwise=1.5)
-    b.add("Dome", dome(2.24, height, ribs=24), "#f0b750", at=(0, 4.9, 0))
-    b.add("Finial", cylinder(0.1, 0.6, top=0), "#f0b750", at=(0, 4.85 + height, 0))
+    b.add("Dome", dome(2.24, 1.5, ribs=24), "#f0b750", at=(0, 4.9, 0))
+    b.add("Finial", cylinder(0.1, 0.6, top=0), "#f0b750")
+    b.follow("Finial", "Dome", "top", offset=-0.05)
 ```
+
+The editor works this out itself, so the finial moves while somebody drags the height, without running the script. `offset` is in metres along Y, in the group of the part; `axis="x"` or `"z"` follows along another axis. On a followed axis the `at` of the part does not count. An offset changed or a part disconnected in Properties stays that way in later runs, and the result names it `follow Y`. Without a script, `editor.follow(target, source)` connects two objects by ID and leaves them where they are, and `editor.unfollow(target)` disconnects them. `editor.scene()` lists under `follows` what an object follows.
 
 `roof.height_at(0.8)` says how high the dome is 0.8 m from its middle, for something that hangs from it. A dome is a set of numbers, not a mesh; `lathe` makes a vault that can be joined with other meshes.
 
-`by_hand` works for every number of a shape and for `position`, `rotation`, `scale` and `color` of any part. **Convert to ordinary model** in Properties ends the editing by numbers; look, pivot, ID and links stay.
+`b.by_hand("Dome", "height", otherwise=1.5)` returns what somebody set in the editor, for shapes that have to be built differently then, for example a curtain as long as the dome is high. It works for every number of a shape and for `position`, `rotation`, `scale` and `color` of any part. **Convert to ordinary model** in Properties ends the editing by numbers; look, pivot, ID and links stay.
 
 ## Run the script again
 
@@ -217,7 +219,7 @@ A group ID stands for everything in the group. Nothing is changed. The editor ha
 
 `editor.call(name, **arguments)` calls any MCP tool. `editor.edit(operation, ...)` runs operations of `apply_edits` as one Undo step. `editor.scene()` returns all objects and cameras. `editor.look(position, target)` renders a picture from any place without adding a camera.
 
-`set_item` of `apply_edits` changes stored values of an object or a camera without adding keys: `name`, `position`, `rotation`, `scale`, `color`, `focalLength`, the group in `parent`, the numbers of a dome in `shape` and `ownModel`. Position and rotation of an object in a group are measured from the group.
+`set_item` of `apply_edits` changes stored values of an object or a camera without adding keys: `name`, `position`, `rotation`, `scale`, `color`, `focalLength`, the group in `parent`, the numbers of a dome in `shape` and `ownModel`. `follow_point` and `unfollow_point` connect and disconnect points. Position and rotation of an object in a group are measured from the group.
 
 ## Limits
 

@@ -80,7 +80,7 @@ state, states = objects(), editor.call("get_states")
 third = build(editor, 0.35)
 after = objects()
 cameras = {c["id"]: c for c in editor.scene(includeBase=True)["cameras"]}
-check(set(third.updated) == {"Dome", "Finial"}, f"a higher dome writes two parts: {third}")
+check(third.updated == ["Dome"], f"a higher dome writes one part: {third}")
 check(third.kept == manual, f"manual changes stay and are named: {third}")
 check(cameras["Pavilion.Front"]["base"]["position"] == [1, 2, 14], "the camera stays where it was put")
 check(set(after) == set(state) and all(after[i] == state[i] for i in after if i not in ("Pavilion.Dome", "Pavilion.Finial", "Pavilion")), "other parts, their paths and keys are untouched")
@@ -94,7 +94,7 @@ check(abs(after["Pavilion.Column-1"]["position"][0] - 0.68) < 1e-4 and after["Pa
 # Undo is not a manual change.
 editor._fresh("undo_edit")
 undone = build(editor, 0.35)
-check(set(undone.updated) == {"Dome", "Finial"}, f"after Undo the same run writes it again: {undone}")
+check(undone.updated == ["Dome"], f"after Undo the same run writes it again: {undone}")
 
 # One column, then all of them.
 content = lambda: [objects()[f"Pavilion.Column-{i}"]["base"]["model"] for i in range(1, 5)]
@@ -140,7 +140,7 @@ for lone in (3, 1):
     check(not again.updated and not again.batches and again.kept == square.kept, f"the next run changes nothing: {again}")
     editor._fresh("undo_edit")
     higher = build(editor, 0.6)
-    check(higher.kept["Dome"] == ["height"] and "Finial" not in higher.updated and objects()["Pavilion.Dome"]["base"]["model"] == alone["Pavilion.Dome"]["base"]["model"], f"an independent dome keeps its height and the finial stays on it: {higher}")
+    check(higher.kept["Dome"] == ["own model"] and not higher.updated and editor.build("Pavilion").by_hand("Dome", "height", 2.1) == 1.85 and objects()["Pavilion.Dome"]["base"]["model"] == alone["Pavilion.Dome"]["base"]["model"], f"an independent dome keeps its height and the finial stays on it: {higher}")
     with editor.build("Pavilion") as b:
         pavilion.pavilion(b, 0.35)
         b.change("Dome", dome(2.24, 1.85, ribs=12, rib_depth=0.03, sides=192, rings=23))
@@ -158,14 +158,42 @@ editor.edit({"op": "set_item", "id": "Pavilion", "position": [2, 0, 1]}, {"op": 
 editor.edit({"op": "set_item", "id": "Pavilion.Dome", "shape": {"height": 2.4}})
 values = lambda: objects()["Pavilion.Dome"]["base"]["shape"]["values"]
 dragged = build(editor, 0.35)
-check(dragged.kept["Dome"] == ["height"] and values()["height"] == 2.4 and dragged.updated == ["Finial"], f"a height set by hand stays and the finial follows: {dragged}")
-check(abs(objects()["Pavilion.Finial"]["base"]["position"][1] - 7.23) < 1e-4, "on top of the dragged dome")
+check(dragged.kept["Dome"] == ["height"] and values()["height"] == 2.4 and not dragged.updated, f"a height set by hand stays: {dragged}")
+check(abs(objects()["Pavilion.Finial"]["base"]["position"][1] - 7.23) < 1e-4, "and the finial is on top of the dragged dome")
 with editor.build("Pavilion") as b:
     pavilion.pavilion(b, 0.35)
     b.change("Dome", dome(2.24, 1.85, ribs=12, rib_depth=0.03, sides=192, rings=23))
 check(values()["height"] == 2.4 and values()["ribs"] == 12 and b.result.kept["Dome"] == ["height"], f"the script still changes the other values: {b.result}")
 editor.edit({"op": "set_item", "id": "Pavilion.Dome", "shape": {"height": 1.85}})
 check("Dome" not in build(editor, 0.35).kept, "set back to the value of the script it is no manual change")
+
+# The finial follows the top of the dome. What somebody changes about that stays; running again adds nothing.
+finial = lambda: objects()["Pavilion.Finial"]
+follows = lambda: [(f["axis"], f["sourceId"], f["point"], round(f["offset"], 4)) for f in finial().get("follows") or []]
+same = build(editor, 0.35)
+check(follows() == [("Y", "Pavilion.Dome", "top", -0.05)] and not same.batches and "Finial" not in same.kept, f"one point is followed: {follows()} {same}")
+editor.edit({"op": "set_item", "id": "Pavilion.Dome", "name": "Cupola"})
+editor.follow("Pavilion.Finial", "Pavilion.Dome", offset=-0.2)
+moved = build(editor, 0.35)
+check(moved.kept["Finial"] == ["follow Y"] and not moved.batches and follows()[0][3] == -0.2 and abs(finial()["base"]["position"][1] - 6.53) < 1e-4, f"an offset changed by hand stays, also under a renamed dome: {moved}")
+editor.unfollow("Pavilion.Finial")
+apart = build(editor, 0.5)
+check("follow Y" in apart.kept["Finial"] and apart.updated == ["Dome"] and not follows() and abs(finial()["base"]["position"][1] - 6.53) < 1e-4, f"disconnected by hand it stays disconnected: {apart}")
+back = build(editor, 0.35, keep_manual=False)
+check(follows() == [("Y", "Pavilion.Dome", "top", -0.05)] and "Finial" in back.updated and abs(finial()["base"]["position"][1] - 6.68) < 1e-4, f"keep_manual=False connects it again: {back}")
+follow = goprevis.build.Build.follow
+goprevis.build.Build.follow = lambda *a, **k: None
+dropped = build(editor, 0.35)
+goprevis.build.Build.follow = follow
+check(not follows() and dropped.updated == ["Finial"] and abs(finial()["base"]["position"][1]) < 1e-4, f"left out of the script it ends, and `at` counts again: {dropped}")
+editor.follow("Pavilion.Finial", "Pavilion.Dome", offset=0.1)
+goprevis.build.Build.follow = lambda *a, **k: None
+own = build(editor, 0.35)
+goprevis.build.Build.follow = follow
+check(follows() == [("Y", "Pavilion.Dome", "top", 0.1)] and not own.batches, f"connected in the editor, a script that knows nothing of it leaves it: {own}")
+build(editor, 0.35, keep_manual=False)
+editor.edit({"op": "set_item", "id": "Pavilion", "position": [2, 0, 1]}, {"op": "set_item", "id": "Pavilion.Front", "position": [1, 2, 14]},
+            {"op": "set_item", "id": "Pavilion.Curtain-2", "color": [0.1, 0.2, 0.9]}, {"op": "set_item", "id": "Pavilion.Table", "position": [-1, 0.035, 0.9]})
 
 # Copies of an object and of a group.
 editor.edit({"op": "copy_object", "id": "second", "sourceId": "Pavilion:Furniture", "position": [5, 0, 0]}, {"op": "copy_object", "id": "own", "sourceId": "Pavilion.Cup", "linked": False})

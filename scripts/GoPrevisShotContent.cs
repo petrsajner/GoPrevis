@@ -124,6 +124,7 @@ public partial class GoPrevisApp
                     link=o.Link==null?null:new{from=NameOf(o.Link.StartTargetId),to=NameOf(o.Link.EndTargetId)},
                     parent=o.Parent==null?null:new{target=NameOf(o.Parent.TargetId),bone=string.IsNullOrEmpty(o.Parent.BoneName)?null:o.Parent.BoneName},
                     heldBy=o.Attachments.Select(k=>new{from=R(k.Time),target=k.TargetId==""?"world":NameOf(k.TargetId),bone=k.BoneName==""?null:k.BoneName,part=k.PartPath==""?null:k.PartPath}).ToArray(),
+                    follows=o.Follows.Count==0?null:o.Follows.Select(f=>new{axis=f.Axis,source=NameOf(f.SourceId),point=f.Point,offset=R(f.Offset)}).ToArray(),
                     pose=o.StaticPose?.Name,
                     inFrame=tracker.For(o.Id,end),
                 };

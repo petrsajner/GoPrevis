@@ -1,3 +1,18 @@
+# Development after 0.34.1 — objects that follow a point (GP-021)
+
+Verified on Windows x64 from source, with the tests of this change and of the parts it touches.
+
+- **The acceptance table** on a copy of the pavilion of scene S3, world Y in metres. Connecting at 1.50 m moves nothing and gives the offset −0.04 m. All values are within 1 mm, also after saving and opening, in `sample_scene` and after running the generator again; the preview and `render_batch` show the same picture. With the roof 1 m higher both parts are 1 m higher.
+
+| Dome height | Dome base | Dome top | Finial foot | Finial top |
+|---|---:|---:|---:|---:|
+| 1.50 | 4.880 | 6.380 | 6.340 | 6.944 |
+| 1.85 | 4.880 | 6.730 | 6.690 | 7.294 |
+
+- **In Properties**, `--follow-test` with the same measures: 64 checks of connecting, dragging, typing, one Undo and Redo, ribs, offset, gizmo, keys, moving source, turned and scaled parent, copies, circles, conflicts, an exported part of the scene, disconnecting, and the warnings before deleting or converting the source.
+- **The SDK**: `tests/sdk/live.py`, now 85 checks. A second run writes nothing, a renamed dome stays connected, and an offset or a disconnection made by hand stays.
+- **Position and rotation of an object in a group.** Properties show and take them inside the group. Before, a typed value was taken as a place in the world, so an object in a group away from the origin jumped.
+
 # GoPrevis 0.34.1 Alpha — independent copies and commands of agents
 
 Verified on Windows x64 from source, with the tests of the two corrections only.

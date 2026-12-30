@@ -53,10 +53,11 @@ def pavilion(b, higher=0.0):
     with b.group("Roof"):
         b.add("Cornice", cylinder(2.42, 0.5, sides=96), teal, at=(0, 4.39, 0))
         b.add("Cornice bands", cylinder(2.45, 0.07, bevel=0.03, sides=96).repeat([(0, y, 0) for y in (4.38, 4.52, 4.7, 4.83)]), gold)
-        # The height can also be dragged in Properties; the finial follows it. The dome stands on the cornice, so its lower ring stays.
-        height = b.by_hand("Dome", "height", 1.5 + higher)
-        b.add("Dome", dome(2.24, height, ribs=24, rib_depth=0.03, sides=192, rings=23), gold, at=(0, 4.88, 0))
-        b.add("Finial", lathe([(0, 0), (0.26, 0), (0.21, 0.09), (0.085, 0.13), (0.15, 0.24), (0.065, 0.35), (0, 0.61)]), gold, at=(0, 4.83 + height, 0))
+        # The dome stands on the cornice, so its lower ring stays when the height changes.
+        b.add("Dome", dome(2.24, 1.5 + higher, ribs=24, rib_depth=0.03, sides=192, rings=23), gold, at=(0, 4.88, 0))
+        b.add("Finial", lathe([(0, 0), (0.26, 0), (0.21, 0.09), (0.085, 0.13), (0.15, 0.24), (0.065, 0.35), (0, 0.61)]), gold)
+        # The editor keeps the finial 5 cm in the top of the dome, also when somebody drags the height in Properties.
+        b.follow("Finial", "Dome", "top", offset=-0.05)
 
     with b.group("Textiles"):
         tie = 1.24

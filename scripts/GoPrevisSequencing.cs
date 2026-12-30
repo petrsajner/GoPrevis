@@ -150,7 +150,7 @@ public partial class GoPrevisApp
         _inspectorSection=section;string current="Object";
         foreach(var node in _inspector.GetChildren().OfType<Control>()){if(node==_inspectorTabs){node.Visible=true;continue;}if(node==_motionHeader)current="Motion";if(node==_pathHeader)current="Path";if(node==_posePanel)current="Pose";node.Visible=current==section;}
         if(_animationChoice!=null)_animationChoice.Visible=section=="Motion"&&_selected?.Player!=null;
-        if(_clipChoice!=null)_clipChoice.Visible=section=="Motion"&&(_selected?.Node is RiggedActor||_selected?.NativeTrack!=null);UpdatePoseInspector();RefreshUnifiedWorkflow();UpdateObjectAppearanceInspector();UpdatePlacementInspector();UpdateParentingInspector();UpdateBuiltInspector();UpdateShapeInspector();RefreshKeyInterpolationInspector();RefreshCameraBackgroundControls();RefreshCameraTrackingInspector();RefreshLightInspector();RefreshCameraMovementInspector();RefreshCameraOpticsInspector();
+        if(_clipChoice!=null)_clipChoice.Visible=section=="Motion"&&(_selected?.Node is RiggedActor||_selected?.NativeTrack!=null);UpdatePoseInspector();RefreshUnifiedWorkflow();UpdateObjectAppearanceInspector();UpdatePlacementInspector();UpdateParentingInspector();UpdateFollowInspector();UpdateBuiltInspector();UpdateShapeInspector();RefreshKeyInterpolationInspector();RefreshCameraBackgroundControls();RefreshCameraTrackingInspector();RefreshLightInspector();RefreshCameraMovementInspector();RefreshCameraOpticsInspector();
     }
     void RefreshSequenceInspector()
     {
@@ -472,6 +472,7 @@ public partial class GoPrevisApp
         var value=TransformLayerRuntime.Evaluate(Vector(entry.Data.Position),Vector(entry.Data.Rotation),Vector(entry.Data.Scale,Vector3.One),entry.Data.TransformAnimation,path,_time,facing);
         var legacyPosition=LegacyObjectManual(entry,"Position",_time);var legacyRotation=LegacyObjectManual(entry,"Rotation",_time);
         entry.Node.Position=value.Position+(path.Enabled?Vector(entry.Data.PathOffset):Vector3.Zero)+AnimatedObjectManual(entry,"Position",_time)-legacyPosition;
+        entry.Traveled=path.Enabled?entry.Node.Position-AnimatedObjectManual(entry,"Position",_time):Vector3.Zero;
         entry.Node.RotationDegrees=value.RotationDegrees+AnimatedObjectManual(entry,"Rotation",_time)-legacyRotation;entry.Node.Scale=AnimatedObjectManual(entry,"Scale",_time);
     }
 }

@@ -44,7 +44,7 @@ public partial class GoPrevisApp
     {
         var anchor = AttachmentAnchor(target, key); var scale = AttachmentScale(target, key);
         var basis = Basis.FromEuler(AnimatedObjectManual(entry, "Rotation", _time) * Mathf.Pi / 180f).Orthonormalized();
-        var offset = AnimatedObjectManual(entry, "Position", _time) * scale; var size = AnimatedObjectManual(entry, "Scale", _time) * scale;
+        var offset = WithFollowed(entry, AnimatedObjectManual(entry, "Position", _time)) * scale; var size = AnimatedObjectManual(entry, "Scale", _time) * scale;
         entry.Node.GlobalTransform = key.InheritRotation
             ? new Transform3D((anchor.Basis * basis).Orthonormalized().ScaledLocal(size), anchor * offset)
             : new Transform3D(basis.ScaledLocal(size), anchor.Origin + offset);

@@ -199,7 +199,7 @@ public partial class GoPrevisApp
     {
         if (ParentChoiceMakesCycle(child.Data.Id, targetId))
         {
-            Status("Cannot attach an object to itself or one of its own children.");
+            Status("Cannot attach an object to itself, to one of its own children or to what follows it.");
             UpdateParentingInspector();
             return;
         }
@@ -268,6 +268,7 @@ public partial class GoPrevisApp
             OffsetRotation = Array3(offsetRot),
             InheritRotation = inheritRot
         };
+        if (keepWorldPose) KeepFollowedPlace(child);
         SetTime(_time);
         UpdateParentingInspector();
         RefreshObjects();
@@ -293,6 +294,7 @@ public partial class GoPrevisApp
             child.Data.Scale = Array3(child.Node.GlobalBasis.Scale);
         }
         child.Data.Parent = null;
+        if (keepWorldPose) KeepFollowedPlace(child);
         SetTime(_time);
         UpdateParentingInspector();
         RefreshObjects();
@@ -362,10 +364,9 @@ public partial class GoPrevisApp
         if (group == "Position")
         {
             Vector3 local = parentData.InheritRotation ? anchor.AffineInverse() * desiredWorld : desiredWorld - anchor.Origin;
-            parentData.OffsetPosition = Array3(new Vector3(
-                Math.Abs(parentScale.X) > 1e-5f ? local.X / parentScale.X : local.X,
-                Math.Abs(parentScale.Y) > 1e-5f ? local.Y / parentScale.Y : local.Y,
-                Math.Abs(parentScale.Z) > 1e-5f ? local.Z / parentScale.Z : local.Z));
+            var place = Divided(local, parentScale);
+            foreach (var follow in entry.Data.Follows) if (follow.Index >= 0) AddToOffset(follow, place[follow.Index] - WithFollowed(entry, place)[follow.Index]);
+            parentData.OffsetPosition = Array3(place);
             return true;
         }
         var worldBasis = Basis.FromEuler(desiredWorld * Mathf.Pi / 180f).Orthonormalized();
@@ -382,13 +383,13 @@ public partial class GoPrevisApp
             child.Data.Position = Array3(child.Node.GlobalPosition);
             child.Data.Rotation = Array3(child.Node.GlobalRotationDegrees);
             child.Data.Scale = Array3(child.Node.GlobalBasis.Scale);
-            child.Data.Parent = null;
+            child.Data.Parent = null; KeepFollowedPlace(child);
         }
     }
 
     void UpdateObjectParents()
     {
-        if (_entries.All(e => e.Data.Parent == null && e.Data.Attachments.Count == 0)) return;
+        if (_entries.All(e => e.Data.Parent == null && e.Data.Attachments.Count == 0 && e.Data.Follows.Count == 0)) return;
         var byId = new Dictionary<string, Entry>(_entries.Count, StringComparer.Ordinal);
         foreach (var e in _entries) byId[e.Data.Id] = e;
         var evaluated = new HashSet<string>(StringComparer.Ordinal);
@@ -397,20 +398,23 @@ public partial class GoPrevisApp
         void Resolve(Entry entry)
         {
             if (!evaluated.Add(entry.Data.Id)) return;
+            // What an object follows stands first, then what holds it.
+            foreach (var follow in entry.Data.Follows) if (byId.TryGetValue(follow.SourceId, out var source)) Resolve(source);
             if (AttachmentAt(entry.Data, _time) is { } held)
             {
+                if (held.TargetId == "") entry.Node.GlobalPosition = WithFollowed(entry, entry.Node.GlobalPosition);
                 if (held.TargetId == "" || !byId.TryGetValue(held.TargetId, out var holder) || holder == entry || !visiting.Add(entry.Data.Id)) return;
                 try { if (!visiting.Contains(holder.Data.Id)) Resolve(holder); PlaceAttached(entry, holder, held); }
                 finally { visiting.Remove(entry.Data.Id); }
                 return;
             }
             var parentData = entry.Data.Parent;
-            if (parentData == null || string.IsNullOrEmpty(parentData.TargetId)) return;
+            if (parentData == null || string.IsNullOrEmpty(parentData.TargetId)) { if (entry.Data.Follows.Count > 0) entry.Node.GlobalPosition = WithFollowed(entry, entry.Node.GlobalPosition); return; }
             if (!byId.TryGetValue(parentData.TargetId, out var target) || target == entry) return;
             if (!visiting.Add(entry.Data.Id)) return;
             try
             {
-                if (!string.IsNullOrEmpty(ParentIdAt(target.Data, _time)) && !visiting.Contains(target.Data.Id))
+                if (!visiting.Contains(target.Data.Id))
                     Resolve(target);
                 var anchor = ParentAnchorTransform(target, parentData.BoneName);
                 var parentScale = string.IsNullOrEmpty(parentData.BoneName) ? target.Node.GlobalBasis.Scale : Vector3.One;
@@ -420,7 +424,7 @@ public partial class GoPrevisApp
                 // Include any authored manual transform key deltas relative to base pose
                 var animPosDelta = AnimatedObjectManual(entry, "Position", _time) - Vector(entry.Data.Position);
                 var animRotDelta = AnimatedObjectManual(entry, "Rotation", _time) - Vector(entry.Data.Rotation);
-                localPos += animPosDelta;
+                localPos = WithFollowed(entry, localPos + animPosDelta);
                 localRot = (localRot * Basis.FromEuler(animRotDelta * Mathf.Pi / 180f)).Orthonormalized();
                 var scaledOffset = new Vector3(localPos.X * parentScale.X, localPos.Y * parentScale.Y, localPos.Z * parentScale.Z);
                 var combinedScale = new Vector3(scale.X * parentScale.X, scale.Y * parentScale.Y, scale.Z * parentScale.Z);
@@ -439,7 +443,7 @@ public partial class GoPrevisApp
         }
 
         foreach (var entry in _entries)
-            if (!string.IsNullOrEmpty(ParentIdAt(entry.Data, _time))) Resolve(entry);
+            if (!string.IsNullOrEmpty(ParentIdAt(entry.Data, _time)) || entry.Data.Follows.Count > 0) Resolve(entry);
         ApplyEffectiveVisibilityToAllEntries();
     }
 

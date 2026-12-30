@@ -141,6 +141,7 @@ public partial class GoPrevisApp
             if (obj.Parent != null && !string.IsNullOrEmpty(obj.Parent.TargetId))
                 obj.Parent.TargetId = Map(obj.Parent.TargetId);
             foreach (var key in obj.Attachments) key.TargetId = Map(key.TargetId);
+            foreach (var follow in obj.Follows) follow.SourceId = Map(follow.SourceId);
             if (obj.Link != null)
             {
                 obj.Link.StartTargetId = Map(obj.Link.StartTargetId);
@@ -275,6 +276,11 @@ public partial class GoPrevisApp
                 {
                     if (!includedObjectIds.Contains(holder)) changed = true;
                     AddDependency(holder, $"holder of '{obj.Name}'");
+                }
+                foreach (string source in obj.Follows.Select(f => f.SourceId).Where(objectsById.ContainsKey).Distinct())
+                {
+                    if (!includedObjectIds.Contains(source)) changed = true;
+                    AddDependency(source, $"followed by '{obj.Name}'");
                 }
                 if (obj.Link != null)
                 {

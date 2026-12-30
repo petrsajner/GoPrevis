@@ -58,6 +58,7 @@ public partial class GoPrevisApp
         var targets=SelectedEntries();
         char axisChar="XYZ"[axis];
         string propPath=$"Transform.{group}.{axisChar}";
+        if(targets.FirstOrDefault(e=>Followed(e,group,axis)) is {} following){Status($"{group} {axisChar} of {following.Data.Name} follows a point. Disconnect it under Follow a point to give it keys of its own.");return;}
         bool allKeyed=targets.Count>0&&targets.All(entry=>
         {
             var binding=AnimationBindings(entry.Data.Id).FirstOrDefault(x=>x.Path==propPath);
@@ -79,6 +80,7 @@ public partial class GoPrevisApp
     {
         if(_exportBusy||_aiBusy)return;
         double tol=.5/Math.Max(1,_fps);
+        if(FollowOn(binding.TargetId,binding.Path)!=null){Status($"{binding.TargetName} · {binding.Label} follows a point. Disconnect it under Follow a point to give it keys of its own.");return;}
         bool keyedNow=binding.Curve()?.Keys.Any(k=>Math.Abs(k.Time-_time)<=tol)==true;
         PushUndo();
         if(keyedNow)
@@ -107,7 +109,7 @@ public partial class GoPrevisApp
         var channels=AnimationBindings().Where(b=>b.TargetId==id&&b.Path.StartsWith("Transform."+group+".")).ToList();
         for(int axis=0;axis<3;axis++)
         {
-            if(onlyAxis.HasValue&&onlyAxis!=axis)continue;
+            if(onlyAxis.HasValue&&onlyAxis!=axis||_selectedCamera==null&&Followed(_selected!,group,axis))continue;
             var binding=channels.First(b=>b.Label=="XYZ"[axis].ToString());
             if(onlyAxis==null&&Math.Abs(binding.Read()-value[axis])<.0000001)continue;
             SetAnimationBindingValue(binding,value[axis]);
@@ -117,6 +119,7 @@ public partial class GoPrevisApp
     void SetAnimationBindingValue(AnimationChannelBinding binding,double value)
     {
         value=Math.Clamp(value,binding.Minimum,binding.Maximum);
+        if(MoveFollowed(binding.TargetId,binding.Path,value))return;
         if(WriteState(binding.TargetId,binding.Path,value))return;
         if(_autoKey||binding.Curve()?.Keys.Count>0)PropertyCurveRuntime.Upsert(binding.EnsureCurve(),_time,value);
         else binding.Apply?.Invoke(value);
@@ -138,6 +141,7 @@ public partial class GoPrevisApp
             foreach(var entry in SelectedEntries())
             {
                 var channels=AnimationBindings(entry.Data.Id).Where(b=>group=="All"?b.Path.StartsWith("Transform."):group=="Lens"?false:b.Path.StartsWith("Transform."+group+".")).ToList();
+                channels.RemoveAll(b=>FollowOn(b.TargetId,b.Path)!=null);
                 foreach(var b in channels)PropertyCurveRuntime.Upsert(b.EnsureCurve(),_time,b.Read());
             }
         }

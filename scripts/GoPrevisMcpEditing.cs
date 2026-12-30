@@ -43,12 +43,13 @@ public partial class GoPrevisApp
                 else
                 {
                     if(kind=="remove_item")ForgetBuilt(staged,id,op);
-                    StageMcpOperation(staged,kind,id,op);
+                    if(kind is "follow_point" or "unfollow_point")StageFollowOperation(staged,kind,id,op);else StageMcpOperation(staged,kind,id,op);
                     if(StageGrouping(staged,kind,id,op) is {} note)results.Add(note);
                 }
             }
             // In a batch of many operations the message alone does not say which one it is about.
             catch(ArgumentException error) when(operations.Count>1&&!error.Message.Contains(id,StringComparison.Ordinal)){throw new ArgumentException($"{error.Message} ({kind} {id})",error);}
+            var lost=new List<(ObjectData,PointFollowData)>();SettleFollows(staged,lost);if(lost.Count>0)results.Add(DescribeLostFollows(kind,id,lost));
             structural=true;
         }
         double oldTime=_time;
@@ -82,6 +83,11 @@ public partial class GoPrevisApp
                 double value=McpNumber(op,"value");
                 if(value<b.Minimum||value>b.Maximum||b.Discrete&&value!=Math.Round(value))
                     throw new ArgumentException("The value is outside the supported range for "+path+".");
+                if(FollowOn(id,path)!=null)
+                {
+                    if(kind=="key_property")throw new ArgumentException(path+" of "+id+" follows a point, so it has no keys of its own. Use unfollow_point first.");
+                    touched=true;MoveFollowed(id,path,value);results.Add(new JsonObject{["op"]=kind,["id"]=id,["path"]=path,["note"]="It follows a point; the offset changed so that the value is "+value.ToString("0.######",System.Globalization.CultureInfo.InvariantCulture)+"."});continue;
+                }
                 double time=kind=="key_property"?McpNumber(op,"time"):oldTime;
                 AiTime(time,_duration,"Key time");
                 string easing=op["easing"]?.GetValue<string>()??"Linear";
@@ -231,7 +237,10 @@ public partial class GoPrevisApp
                 }
                 if(op.ContainsKey("focalLength"))throw new ArgumentException("Only a camera has a focal length.");
                 if(op.ContainsKey("name"))item!.Name=label;
+                var offsets=item!.Follows.Select(f=>f.Offset).ToArray();
                 if(op.ContainsKey("parent"))StageParent(doc,item!,op["parent"]?.GetValue<string>()??"");
+                // A place given for the new parent is no "stay where you are", so what follows a point keeps its offset.
+                if(moveTo.Length==3)for(int i=0;i<offsets.Length;i++)item.Follows[i].Offset=offsets[i];
                 PlaceStored(item!,moveTo,rotationTo);if(scaleTo.Length==3)item!.Scale=scaleTo;
                 if(op.ContainsKey("shape"))StageShape(item!,op);
                 if(op.ContainsKey("ownModel"))item!.OwnModel=op["ownModel"]!.GetValue<bool>();

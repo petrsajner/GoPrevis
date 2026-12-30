@@ -16,8 +16,9 @@ public partial class GoPrevisApp
 
     /// <summary>Only the time a new choice of parent applies to counts, so two objects can hold each other one after the other.</summary>
     internal bool ParentChoiceMakesCycle(string childId, string? targetId)
-        => _entries.FirstOrDefault(e => e.Data.Id == childId) is { } child && HandsOverAtPlayhead(child)
-            ? WouldCreateParentCycle(childId, targetId, FrameTime(_time), AttachmentKeyData.NextTime(child.Data.Attachments, FrameTime(_time))) : WouldCreateParentCycle(childId, targetId);
+        => (_entries.FirstOrDefault(e => e.Data.Id == childId) is { } child && HandsOverAtPlayhead(child)
+            ? WouldCreateParentCycle(childId, targetId, FrameTime(_time), AttachmentKeyData.NextTime(child.Data.Attachments, FrameTime(_time))) : WouldCreateParentCycle(childId, targetId))
+            || !string.IsNullOrEmpty(targetId) && Depends(_entries.Select(e => e.Data).ToList(), targetId, childId, throughPoint: true);
 
     void BuildHandOverInspector(VBoxContainer content)
     {

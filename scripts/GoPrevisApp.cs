@@ -23,6 +23,8 @@ public partial class GoPrevisApp : Control
         /// <summary>The imported model under Node, and how far it was lowered onto the ground.</summary>
         public Node? Model;
         public float ModelOffsetY;
+        /// <summary>What a travel path adds to the position at the playhead.</summary>
+        public Vector3 Traveled;
         /// <summary>Other models this object has in some state, taken out of the scene while they are not shown.</summary>
         public ModelVariants? Variants;
         /// <summary>The animation of the object's own model, also while a state shows another one.</summary>
@@ -230,7 +232,7 @@ public partial class GoPrevisApp : Control
         }
         _inspector.AddChild(Button("◆ Key transform",()=>CaptureSelectedTransformKey("All")));
         _editPoseShortcut=Button("Edit body pose",StartPoseEditing);_editPoseShortcut.TooltipText="Edit keyed corrections above the current motion.";_inspector.AddChild(_editPoseShortcut);
-        BuildShapeInspector();BuildBuiltInspector();BuildLightInspector();BuildObjectAppearanceInspector();BuildPlacementInspector();BuildParentingInspector();
+        BuildShapeInspector();BuildBuiltInspector();BuildLightInspector();BuildObjectAppearanceInspector();BuildPlacementInspector();BuildParentingInspector();BuildFollowInspector();
         BuildSequenceInspector();BuildPoseInspector();
     }
 
@@ -299,7 +301,7 @@ public partial class GoPrevisApp : Control
         if (entry?.Player is { } player) { foreach (string animation in player.GetAnimationList()) if (animation != "RESET") _animationChoice.AddItem(animation); for(int i=0;i<_animationChoice.ItemCount;i++)if(_animationChoice.GetItemText(i)==entry.Animation)_animationChoice.Select(i); }
         _clipInfo.Text = entry?.Node is RiggedActor actor ? (actor.DurationSeconds <= 0 ? "Prepared human rig · no motion loaded." : $"{entry.Data.MotionName ?? actor.MotionName}\n{actor.DurationSeconds:0.00} s · {actor.SourceFps:0.##} fps · {actor.JointCount} joints\n{actor.ImportSummary}") : entry?.Player != null ? "Imported model · native animation clips" : "Static blockout prop";
         SyncOutlinerSelection();
-        _refreshing = false; SyncPoseEditorSelection();ShowInspectorSection("Object");RefreshSequenceInspector();UpdateTransformFields();UpdateSelection();DrawPaths();RefreshAllObjectLabels();UpdateObjectAppearanceInspector();UpdatePlacementInspector();UpdateParentingInspector();RefreshAnimatedProperties();
+        _refreshing = false; SyncPoseEditorSelection();ShowInspectorSection("Object");RefreshSequenceInspector();UpdateTransformFields();UpdateSelection();DrawPaths();RefreshAllObjectLabels();UpdateObjectAppearanceInspector();UpdatePlacementInspector();UpdateParentingInspector();UpdateFollowInspector();RefreshAnimatedProperties();
     }
     void ChangeTransform(string group, int axis, float value)
     {
@@ -320,7 +322,7 @@ public partial class GoPrevisApp : Control
         {
             if(contained.Contains(src.Data.Id))continue;
             var copies=CopyWithContents(all,all.First(o=>o.Id==src.Data.Id),(_,_)=>Guid.NewGuid().ToString("N"));
-            var d=copies[0]; d.Name += " copy"; d.Locked = false; d.Position[0] += .75f;if(d.Parent!=null)d.Parent.OffsetPosition[0]+=.75f;foreach(var p in d.Path.Points)p[0]+=.75f;
+            var d=copies[0]; d.Name += " copy"; d.Locked = false; d.Position[0] += .75f;if(d.Parent!=null)d.Parent.OffsetPosition[0]+=.75f;if(FollowOn(d,0) is {} followed)followed.Offset+=.75;foreach(var p in d.Path.Points)p[0]+=.75f;
             created.Add(RestoreObject(d, "", standIn: true));foreach(var inside in copies.Skip(1))RestoreObject(inside,"",standIn:true);
         }
         _multiSelectedIds.Clear();
@@ -329,7 +331,8 @@ public partial class GoPrevisApp : Control
         SetTime(_time);
         if(created.Count>1)Status($"Duplicated {created.Count} objects.");
     }
-    void DeleteSelected()
+    void DeleteSelected() => DeleteSelected(false);
+    void DeleteSelected(bool confirmed)
     {
         if(OperationRunning())return;
         if(_selectedCamera!=null){if(_selectedCamera.Locked){Status(_selectedCamera.Name+" is locked. Unlock it in SCENE to delete.");return;}RemoveActiveCamera();return;}
@@ -337,8 +340,11 @@ public partial class GoPrevisApp : Control
         if(targets.Count==0)return;
         var deletable=targets.Where(e=>!e.Data.Locked).ToList();
         if(deletable.Count==0){Status("Selected item is locked. Unlock it in SCENE to delete.");return;}
+        var gone=deletable.Select(e=>e.Data.Id).ToHashSet(StringComparer.Ordinal);
+        if(!confirmed&&FollowersOf(gone).Count>0){AskAboutFollowing(deletable.Count==1?"Delete "+deletable[0].Data.Name:$"Delete {deletable.Count} objects",DescribeFollowers(gone)+"\n\nDeleting disconnects that. What followed stays where it is now.","Delete and disconnect",()=>DeleteSelected(true));return;}
         if(_drawingPath)CancelDrawingPath();
         PushUndo();
+        foreach(var follower in FollowersOf(gone))KeepWithoutFollowing(follower,f=>gone.Contains(f.SourceId));
         foreach(var e in deletable)
         {
             _multiSelectedIds.Remove(e.Data.Id);
@@ -822,7 +828,8 @@ public partial class GoPrevisApp : Control
     static float[] Array3(Vector3 v) => new[] { v.X, v.Y, v.Z };
     static Vector3 Vector(float[] v, Vector3 fallback = default) => v.Length == 3 && v.All(float.IsFinite) ? new Vector3(v[0], v[1], v[2]) : fallback;
     ObjectData SnapshotObject(Entry e) {var d=JsonSerializer.Deserialize<ObjectData>(JsonSerializer.Serialize(e.Data))!;if(e.ModelProblem==null)d.ModelAnimation=e.OwnAnimation;return d;}
-    ProjectData Snapshot() => new() { Sounds=_sounds.Select(s=>s.Copy()).ToList(), Fps = _fps, Duration = _duration, Objects = _entries.Select(SnapshotObject).ToList(), CameraKeys = _shot.Keys.Select(k => new CameraData { Time = k.TimeSeconds, Position = Array3(k.Position), Quaternion = new[] { k.Rotation.X, k.Rotation.Y, k.Rotation.Z, k.Rotation.W }, FocalLength = k.FocalLengthMm }).ToList(), ShotPosition = Array3(_shot.GlobalPosition), ShotRotation = Array3(_shot.GlobalRotationDegrees), FocalLength = _shot.FocalLengthMm,Cameras=_cameras.Select(SnapshotCamera).ToList(),ActiveCameraId=ActiveCameraId,DirectionalLightEnabled=StudioKeyBase,SceneSettings=SnapshotSceneSettings(),Setup=SnapshotProjectSetup(),WorkArea=SnapshotWorkArea(),Shots=_shots.Select(s=>s.Copy()).ToList(),States=_states.Select(s=>s.Copy()).ToList(),StateChanges=_stateChanges.Select(c=>c.Copy()).ToList(),WorkingStateId=_workingStateId,Checks=_checks.Select(c=>c.Copy()).ToList(),PropertyAnimation=CloneAnimationState(_sceneAnimation),Provenance=_projectProvenance==null?null:JsonSerializer.Deserialize<ProjectProvenanceData>(JsonSerializer.Serialize(_projectProvenance)) };
+    ProjectData Snapshot() => SettleFollows(StoredScene());
+    ProjectData StoredScene() => new() { Sounds=_sounds.Select(s=>s.Copy()).ToList(), Fps = _fps, Duration = _duration, Objects = _entries.Select(SnapshotObject).ToList(), CameraKeys = _shot.Keys.Select(k => new CameraData { Time = k.TimeSeconds, Position = Array3(k.Position), Quaternion = new[] { k.Rotation.X, k.Rotation.Y, k.Rotation.Z, k.Rotation.W }, FocalLength = k.FocalLengthMm }).ToList(), ShotPosition = Array3(_shot.GlobalPosition), ShotRotation = Array3(_shot.GlobalRotationDegrees), FocalLength = _shot.FocalLengthMm,Cameras=_cameras.Select(SnapshotCamera).ToList(),ActiveCameraId=ActiveCameraId,DirectionalLightEnabled=StudioKeyBase,SceneSettings=SnapshotSceneSettings(),Setup=SnapshotProjectSetup(),WorkArea=SnapshotWorkArea(),Shots=_shots.Select(s=>s.Copy()).ToList(),States=_states.Select(s=>s.Copy()).ToList(),StateChanges=_stateChanges.Select(c=>c.Copy()).ToList(),WorkingStateId=_workingStateId,Checks=_checks.Select(c=>c.Copy()).ToList(),PropertyAnimation=CloneAnimationState(_sceneAnimation),Provenance=_projectProvenance==null?null:JsonSerializer.Deserialize<ProjectProvenanceData>(JsonSerializer.Serialize(_projectProvenance)) };
     // standIn keeps an object whose files cannot be loaded; a fresh import reports the error instead.
     Entry RestoreObject(ObjectData data, string baseDirectory, Entry? retained = null, bool standIn = false)
     {

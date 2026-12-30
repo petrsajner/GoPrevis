@@ -62,6 +62,7 @@ public partial class GoPrevisApp
             // While the mouse drags, only the picture changes; the model is saved and Undo gets its step at the end.
             _shapeDragging = true; if (AgentMeshes(entry).FirstOrDefault() is not { Mesh: ArrayMesh shown } instance) return;
             var mesh = AgentMeshSurface(ParametricShapes.Build(shape)); mesh.SurfaceSetMaterial(0, shown.SurfaceGetMaterial(0)); instance.Mesh = mesh;
+            if (_entries.Any(e => e.Data.Follows.Any(f => f.SourceId == entry.Data.Id))) SetTime(_time);
         }
         catch (ArgumentException error) { Status(error.Message); }
     }
@@ -84,10 +85,17 @@ public partial class GoPrevisApp
         ReplaceDocument(doc); Status($"{item.Name}: {string.Join(", ", changed.Select(p => p.Label.ToLowerInvariant() + " " + shape.Values[p.Key].ToString("0.###", CultureInfo.InvariantCulture) + (p.Unit == "" ? "" : " " + p.Unit)))}.");
     }
 
-    void ConvertShapeToModel()
+    void ConvertShapeToModel() => ConvertShapeToModel(false);
+    void ConvertShapeToModel(bool confirmed)
     {
         if (OperationRunning() || _selected?.Data.Shape == null) return;
-        PushUndo(); _selected.Data.Shape = null; UpdateShapeInspector(); UpdateBuiltInspector(); RefreshProjectDirtyState(); Status(_selected.Data.Name + " is an ordinary model now. It looks the same.");
+        var ids = new[] { _selected.Data.Id };
+        if (!confirmed && FollowersOf(ids).Count > 0)
+        {
+            AskAboutFollowing("Convert to ordinary model", DescribeFollowers(ids) + "\n\nAn ordinary model has no such point, so converting disconnects that. What followed stays where it is now.", "Convert and disconnect", () => ConvertShapeToModel(true)); return;
+        }
+        PushUndo(); foreach (var follower in FollowersOf(ids)) KeepWithoutFollowing(follower, f => f.SourceId == ids[0]);
+        _selected.Data.Shape = null; SetTime(_time); UpdateFollowInspector(); UpdateShapeInspector(); UpdateBuiltInspector(); RefreshProjectDirtyState(); Status(_selected.Data.Name + " is an ordinary model now. It looks the same.");
     }
 
     void AddShape(string type)

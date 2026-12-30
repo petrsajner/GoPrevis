@@ -25,13 +25,19 @@ public partial class GoPrevisApp
     }
 
     /// <summary>Where stored values put an object, without keys. A part of a rig stands where it is now.</summary>
-    (Transform3D Place, Vector3 Scale) StoredWorld(ProjectData doc, ObjectData item, int depth = 0)
+    (Transform3D Place, Vector3 Scale) StoredWorld(ProjectData doc, ObjectData item, Dictionary<string, (Transform3D Place, Vector3 Scale)>? known = null)
     {
-        var own = new Transform3D(Basis.FromEuler(Vector(StoredRotation(item)) * Mathf.Pi / 180f), Vector(StoredPosition(item))); var scale = Vector(item.Scale);
-        if (item.Parent == null || depth > doc.Objects.Count) return (own, scale);
+        known ??= new(StringComparer.Ordinal); if (known.TryGetValue(item.Id, out var found)) return found;
+        var own = new Transform3D(Basis.FromEuler(Vector(StoredRotation(item)) * Mathf.Pi / 180f), Vector(StoredPosition(item))); known[item.Id] = (own, Vector(item.Scale));
+        foreach (var follow in item.Follows) if (StoredFollowed(doc, item, follow, known) is { } value) own.Origin[follow.Index] = value;
+        return known[item.Id] = StoredWorld(doc, item, own, known);
+    }
+    (Transform3D Place, Vector3 Scale) StoredWorld(ProjectData doc, ObjectData item, Transform3D own, Dictionary<string, (Transform3D Place, Vector3 Scale)> known)
+    {
+        var scale = Vector(item.Scale); if (item.Parent == null) return (own, scale);
         if (item.Parent.BoneName != "") return _entries.FirstOrDefault(e => e.Data.Id == item.Id) is { } live ? (new Transform3D(live.Node.GlobalBasis.Orthonormalized(), live.Node.GlobalPosition), live.Node.GlobalBasis.Scale) : (own, scale);
         if (doc.Objects.FirstOrDefault(o => o.Id == item.Parent.TargetId) is not { } parent) return (own, scale);
-        var (place, size) = StoredWorld(doc, parent, depth + 1);
+        var (place, size) = StoredWorld(doc, parent, known);
         return (item.Parent.InheritRotation ? place * new Transform3D(own.Basis, own.Origin * size) : new Transform3D(own.Basis, place.Origin + own.Origin * size), scale * size);
     }
 
@@ -40,13 +46,14 @@ public partial class GoPrevisApp
     {
         if (parentId == (item.Parent?.TargetId ?? "") && item.Parent?.BoneName is null or "") return;
         var (place, scale) = StoredWorld(doc, item);
-        if (parentId == "") { item.Parent = null; item.Position = Array3(place.Origin); item.Rotation = Array3(place.Basis.GetEuler() * 180f / Mathf.Pi); item.Scale = Array3(scale); return; }
+        if (parentId == "") { item.Parent = null; item.Position = Array3(place.Origin); item.Rotation = Array3(place.Basis.GetEuler() * 180f / Mathf.Pi); item.Scale = Array3(scale); KeepFollowedPlace(doc, item); return; }
         var parent = doc.Objects.FirstOrDefault(o => o.Id == parentId) ?? throw new ArgumentException(doc.Cameras.Any(c => c.Id == parentId) ? "A camera cannot be a parent: " + parentId : "Unknown parent: " + parentId + ". Create it first.");
         for (var above = parent; above != null; above = above.Parent == null ? null : doc.Objects.FirstOrDefault(o => o.Id == above.Parent.TargetId))
             if (above == item) throw new ArgumentException($"{item.Name} cannot belong to {parent.Name}, which belongs to it.");
+        if (Depends(doc.Objects, parentId, item.Id, throughPoint: true)) throw new ArgumentException($"{item.Name} cannot belong to {parent.Name}, which follows it.");
         if (!stay) { item.Parent = new() { TargetId = parentId, OffsetPosition = item.Position.ToArray(), OffsetRotation = item.Rotation.ToArray() }; return; }
         var (anchor, size) = StoredWorld(doc, parent); var local = anchor.AffineInverse() * place;
-        item.Parent = new() { TargetId = parentId }; PlaceStored(item, Array3(Divided(local.Origin, size)), Array3(local.Basis.Orthonormalized().GetEuler() * 180f / Mathf.Pi)); item.Scale = Array3(Divided(scale, size));
+        item.Parent = new() { TargetId = parentId }; PlaceStored(item, Array3(Divided(local.Origin, size)), Array3(local.Basis.Orthonormalized().GetEuler() * 180f / Mathf.Pi)); item.Scale = Array3(Divided(scale, size)); KeepFollowedPlace(doc, item);
     }
 
     // ---- Operations ----
@@ -95,6 +102,7 @@ public partial class GoPrevisApp
             if (copy.Parent != null) copy.Parent.TargetId = Copied(copy.Parent.TargetId);
             foreach (var held in copy.Attachments) held.TargetId = Copied(held.TargetId);
             if (copy.Link != null) { copy.Link.StartTargetId = Copied(copy.Link.StartTargetId); copy.Link.EndTargetId = Copied(copy.Link.EndTargetId); }
+            foreach (var follow in copy.Follows) follow.SourceId = Copied(follow.SourceId);
             return copy;
         }).ToList();
     }
@@ -134,6 +142,9 @@ public partial class GoPrevisApp
         MarkBuilt(doc, id, op);
         if (kind == "copy_object" && doc.Objects.Where(o => o.Parent?.TargetId == id).Select(o => o.Id).ToArray() is { Length: > 0 } inside)
             return new() { ["op"] = kind, ["id"] = id, ["contains"] = new JsonArray(inside.Select(i => (JsonNode?)i).ToArray()) };
+        if (kind == "set_item" && op["position"]?.Deserialize<float[]>() is { Length: 3 } place && doc.Objects.FirstOrDefault(o => o.Id == id) is { Follows.Count: > 0 } following
+            && following.Follows.Where(f => StoredFollowed(doc, following, f) is { } value && !BuiltPartData.Same(value, place[f.Index])).ToList() is { Count: > 0 } held)
+            return new() { ["op"] = kind, ["id"] = id, ["note"] = string.Join(" ", held.Select(f => $"Position {f.Axis} follows {PointName(doc, f)} and stays with it; follow_point changes the offset.")) };
         if (kind != "create_mesh" || op["geometry"]?.Deserialize<AiMeshGeometry>(AiDirectorClient.Json) is not { } geometry || MeshChecks.Problems(geometry) is not { Count: > 0 } problems) return null;
         return new() { ["op"] = kind, ["id"] = id, ["warnings"] = new JsonArray(problems.Select(p => (JsonNode?)p).ToArray()) };
     }
@@ -167,6 +178,11 @@ public partial class GoPrevisApp
             if (item != null)
             {
                 if (op.ContainsKey("parent")) written.Parent = item.Parent?.TargetId ?? "";
+                if (kind is "follow_point" or "unfollow_point")
+                {
+                    written.Follows ??= new(); string axis = FollowAxis(op, kind == "unfollow_point"); written.Follows.RemoveAll(f => axis == "" || f.Axis == axis);
+                    if (kind == "follow_point") written.Follows.AddRange(item.Follows.Where(f => f.Axis == axis).Select(f => f.Copy()));
+                }
                 if (op.ContainsKey("scale")) written.Scale = item.Scale.ToArray();
                 if (op.ContainsKey("color")) written.Color = item.Appearance?.ColorOverride?.ToArray();
                 if (op.ContainsKey("shape") || kind == "create_shape")
@@ -196,7 +212,8 @@ public partial class GoPrevisApp
         var changed = new List<string>(); if (item.Built is not { } built || built.ItemId != item.Id) return changed;
         if (built.Name != null && built.Name != item.Name) changed.Add("name");
         if (built.Parent != null && built.Parent != (item.Parent?.TargetId ?? "")) changed.Add("parent");
-        if (built.Position != null && !BuiltPartData.Same(StoredPosition(item), built.Position)) changed.Add("position");
+        if (built.Position != null && !BuiltPartData.Same(OwnPosition(item, StoredPosition(item)), OwnPosition(item, built.Position))) changed.Add("position");
+        changed.AddRange((built.Follows ?? new()).Where(f => item.Follows.FirstOrDefault(n => n.Axis == f.Axis) is not { } now || !now.SamePoint(f) || !BuiltPartData.Same(now.Offset, f.Offset)).Select(f => "follow" + f.Axis));
         if (built.Rotation != null && !BuiltPartData.SameTurn(StoredRotation(item), built.Rotation)) changed.Add("rotation");
         if (built.Scale != null && !BuiltPartData.Same(item.Scale, built.Scale)) changed.Add("scale");
         if (built.Color != null && !BuiltPartData.Same(item.Appearance?.ColorOverride?.Take(3).ToArray(), built.Color)) changed.Add("color");
@@ -217,7 +234,7 @@ public partial class GoPrevisApp
     static object? DescribeBuilt(BuiltPartData? built, string id, Func<List<string>> changed) => built == null || built.ItemId != id ? null : new
     {
         build = built.Build, key = built.Key, changed = changed(), name = built.Name, parent = built.Parent, position = built.Position, rotation = built.Rotation, scale = built.Scale, color = built.Color,
-        focalLength = built.FocalLength, mesh = built.Mesh, shape = built.Shape, parts = built.Parts, scene = built.Scene
+        focalLength = built.FocalLength, mesh = built.Mesh, shape = built.Shape, follows = built.Follows is { Count: > 0 } points ? points.Select(f => new { axis = f.Axis, sourceId = f.SourceId, point = f.Point, offset = f.Offset }) : null, parts = built.Parts, scene = built.Scene
     };
 
     // ---- By hand ----
@@ -241,7 +258,7 @@ public partial class GoPrevisApp
     }
     static string ValueLabel(string key, ObjectData? item) => key switch
     {
-        "focalLength" => "lens", "color" => "colour", "parent" => "group",
+        "focalLength" => "lens", "color" => "colour", "parent" => "group", "followX" or "followY" or "followZ" => "followed point " + key[^1],
         _ => item?.Shape is { } shape && ParametricShapes.Known(shape) && ParametricShapes.Parameters(shape.Type).FirstOrDefault(p => p.Key == key) is { } parameter ? parameter.Label.ToLowerInvariant() : key
     };
 
@@ -258,6 +275,7 @@ public partial class GoPrevisApp
             var changed = ChangedByHand(item); note = item.Name = built.Name ?? item.Name;
             if (built.Parent != null && (built.Parent == "" || doc.Objects.Any(o => o.Id == built.Parent))) StageParent(doc, item, built.Parent);
             PlaceStored(item, built.Position ?? Array.Empty<float>(), built.Rotation ?? Array.Empty<float>()); item.Scale = built.Scale ?? item.Scale;
+            foreach (var follow in built.Follows ?? new()) if (doc.Objects.Any(o => o.Id == follow.SourceId && ParametricShapes.Point(o.Shape, follow.Point) != null) && !Depends(doc.Objects, follow.SourceId, item.Id)) { item.Follows.RemoveAll(f => f.Axis == follow.Axis); item.Follows.Add(follow.Copy()); }
             if (built.Color != null) { item.Appearance ??= new(); item.Appearance.ColorOverride = built.Color.ToArray(); }
             if (built.Shape != null && ParametricShapes.Known(item.Shape)) { try { SetShape(item, ParametricShapes.With(item.Shape!.Type, item.Shape, built.Shape)); } catch (ArgumentException error) { Status(error.Message); return; } }
             // The script holds its own mesh; the next run writes it again.

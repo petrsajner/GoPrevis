@@ -43,6 +43,7 @@ public partial class GoPrevisApp
             Status($"{group} reset to default for {targets.Count} objects.");
             return;
         }
+        if(_selectedCamera==null)value=MoveFollowed(_selected!,group,value+FromPlaceInParent(_selected!,group));
         if(!TryWritePropertyTransform(group,value))ApplySelectedManualTransform(group,value);
         UpdateTransformFields();
         Status(group+" reset to default.");
@@ -53,6 +54,7 @@ public partial class GoPrevisApp
         if(!manual.IsFinite())return;
         if(group=="Scale")
             manual=new Vector3(Math.Clamp(manual.X,.05f,1000f),Math.Clamp(manual.Y,.05f,1000f),Math.Clamp(manual.Z,.05f,1000f));
+        manual=MoveFollowed(entry,group,manual);
         if(WriteStateTransform(entry,group,manual,onlyAxis))return;
         bool hasProp=entry.Data.PropertyAnimation.Channels.Keys.Any(k=>k.StartsWith("Transform."+group+".",StringComparison.Ordinal));
         var list=TransformLayerRuntime.Channel(entry.Data.TransformAnimation,group);
@@ -63,7 +65,7 @@ public partial class GoPrevisApp
             {
                 for(int a=0;a<3;a++)
                 {
-                    if(onlyAxis.HasValue&&onlyAxis.Value!=a)continue;
+                    if(onlyAxis.HasValue&&onlyAxis.Value!=a||Followed(entry,group,a))continue;
                     var binding=channels.First(b=>b.Label=="XYZ"[a].ToString());
                     SetAnimationBindingValue(binding,manual[a]);
                 }
@@ -97,7 +99,7 @@ public partial class GoPrevisApp
     {
         if(_selected!=null)_lastTrackingTargetId=_selected.Data.Id;
         if(_drawingPath)CancelDrawingPath();CancelPlacement();_selected=null;_multiSelectedIds.Clear();SyncPoseEditorSelection();_selectedCamera=camera;_selectionState.SelectCamera(camera.Id);SetActiveCamera(camera.Id);_refreshing=true;_name.Text=camera.Name;
-        _cameraQuickControls.Visible=true;ShowInspectorSection("Object");UpdateTransformFields();SyncOutlinerSelection();_refreshing=false;UpdateSelection();RefreshAllObjectLabels();UpdateObjectAppearanceInspector();UpdatePlacementInspector();UpdateParentingInspector();RefreshAnimatedProperties();
+        _cameraQuickControls.Visible=true;ShowInspectorSection("Object");UpdateTransformFields();SyncOutlinerSelection();_refreshing=false;UpdateSelection();RefreshAllObjectLabels();UpdateObjectAppearanceInspector();UpdatePlacementInspector();UpdateParentingInspector();UpdateFollowInspector();RefreshAnimatedProperties();
     }
     void EnsureCameraAnimation(CameraEntry camera)
     {
@@ -139,7 +141,7 @@ public partial class GoPrevisApp
         PushUndo();var camera=_cameras.First(c=>c.Rig==_shot);camera.PropertyAnimation=new();camera.PositionCorrection=Vector3.Zero;camera.RotationCorrection=Vector3.Zero;camera.BasePosition=camera.Rig.GlobalPosition;camera.BaseRotation=camera.Rig.GlobalRotationDegrees;camera.BaseScale=camera.Rig.Scale;camera.BaseLens=camera.Rig.FocalLengthMm;camera.Animation=new();camera.Movement=new();camera.LensKeys.Clear();camera.Rig.ClearKeys();camera.AnimationInitialized=true;SetTime(_time);Status("Camera animation cleared.");
     }
     Vector3 ManualValue(Entry entry,string group)
-        =>AnimatedObjectManual(entry,group,_time);
+        =>group=="Position"?FollowedManual(entry,AnimatedObjectManual(entry,group,_time)):AnimatedObjectManual(entry,group,_time);
     void UpdateTransformFields()
     {
         bool old=_refreshing;_refreshing=true;
@@ -149,16 +151,16 @@ public partial class GoPrevisApp
         {
             string group=pair.Key[..^1];int axis=pair.Key[^1]-'0';Vector3 value=group=="Scale"?Vector3.One:Vector3.Zero;
             if(_selectedCamera!=null)value=group=="Position"?_selectedCamera.Rig.GlobalPosition:group=="Rotation"?_selectedCamera.Rig.GlobalRotationDegrees:_selectedCamera.Rig.Scale;
-            else if(_selected!=null)value=ManualValue(_selected,group);
+            else if(_selected!=null)value=FieldValue(_selected,group);
             pair.Value.Value=value[axis];pair.Value.Editable=_selectedCamera!=null||_selected!=null;
             if(multi&&multiTargets!=null&&multiTargets.Count>1)
             {
-                bool mixed=multiTargets.Any(e=>Math.Abs(ManualValue(e,group)[axis]-value[axis])>1e-3f);
+                bool mixed=multiTargets.Any(e=>Math.Abs(FieldValue(e,group)[axis]-value[axis])>1e-3f);
                 pair.Value.TooltipText=mixed
                     ? $"Mixed {group} {"XYZ"[axis]} across {multiTargets.Count} selected objects (showing {_selected!.Data.Name}). Editing applies cleanly to all selected objects."
                     : $"Shared {group} {"XYZ"[axis]} across {multiTargets.Count} selected objects.";
             }
-            else pair.Value.TooltipText="";
+            else pair.Value.TooltipText=!multi&&_selectedCamera==null&&group=="Position"&&_selected!=null&&FollowOn(_selected.Data,axis) is {} follow?$"Follows {PointName(new ProjectData{Objects=_entries.Select(e=>e.Data).ToList()},follow)}. Moving it changes the offset; the rest is under Follow a point.":"";
         }
         foreach(var pair in _parameterKeyButtons)
         {
@@ -188,7 +190,7 @@ public partial class GoPrevisApp
             pair.Value.Disabled=animation==null;
         }
         foreach(var pair in _parameterLabels){bool offset=_selectedCamera==null&&_selected?.Data.Path.Enabled==true;string multiTag=multi&&multiTargets!=null?$" · {multiTargets.Count}":"";pair.Value.Text=pair.Key+(_selectedCamera is {} tracking&&(pair.Key=="Position"&&CameraPositionControlled(tracking)||pair.Key=="Rotation"&&CameraRotationControlled(tracking))?" · live":"")+(offset&&pair.Key!="Scale"?" offset":"")+(pair.Key=="Position"?" (m)":pair.Key=="Rotation"?" (°)":"")+multiTag;}
-        _refreshing=old;RefreshKeyInterpolationInspector();
+        _refreshing=old;ColorFollowedFields();RefreshFollowOffsets();RefreshKeyInterpolationInspector();
     }
     void StorePilotedCameraPose()
     {
@@ -201,7 +203,7 @@ public partial class GoPrevisApp
         {
             var targets=MultiTransformTargets();
             if(targets.Count==0){Status("Selected objects are locked.");return;}
-            float oldPrimary=ManualValue(_selected!,group)[axis];
+            float oldPrimary=FieldValue(_selected!,group)[axis];
             float delta=value-oldPrimary;
             if(group=="Scale"&&value<=0)return;
             PushUndo();
@@ -223,8 +225,8 @@ public partial class GoPrevisApp
             SetTime(_time);
             return;
         }
-        var vector=_selectedCamera is {} camera?group=="Position"?camera.Rig.GlobalPosition:group=="Rotation"?camera.Rig.GlobalRotationDegrees:camera.Rig.Scale:ManualValue(_selected!,group);
-        vector[axis]=value;PushUndo();if(_selectedCamera is {} live&&TryEditLiveAnimatedCamera(live,group,vector))return;if(TryWritePropertyTransform(group,vector,axis))return;ApplySelectedManualTransform(group,vector);
+        var vector=_selectedCamera is {} camera?group=="Position"?camera.Rig.GlobalPosition:group=="Rotation"?camera.Rig.GlobalRotationDegrees:camera.Rig.Scale:FieldValue(_selected!,group);
+        vector[axis]=value;PushUndo();if(_selectedCamera==null)vector=MoveFollowed(_selected!,group,vector+FromPlaceInParent(_selected!,group));if(_selectedCamera is {} live&&TryEditLiveAnimatedCamera(live,group,vector))return;if(TryWritePropertyTransform(group,vector,axis))return;ApplySelectedManualTransform(group,vector);
     }
 
     void ToggleSelectedTransformKey(string group)

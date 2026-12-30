@@ -221,7 +221,7 @@ public partial class GoPrevisApp
     {
         string path = "Transform." + group + "."; if (!StateTakes(entry.Data.Id, path + "X")) return false;
         var shown = ManualValue(entry, group);
-        for (int a = 0; a < 3; a++) if ((onlyAxis ?? a) == a && Math.Abs(shown[a] - manual[a]) > 1e-7) WriteState(entry.Data.Id, path + "XYZ"[a], manual[a]);
+        for (int a = 0; a < 3; a++) if ((onlyAxis ?? a) == a && !Followed(entry, group, a) && Math.Abs(shown[a] - manual[a]) > 1e-7) WriteState(entry.Data.Id, path + "XYZ"[a], manual[a]);
         return true;
     }
     /// <summary>Writes a color into the state in charge; null takes the color out of it again. False: it belongs to the shared scene.</summary>

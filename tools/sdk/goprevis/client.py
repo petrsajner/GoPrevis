@@ -162,6 +162,18 @@ class Editor:
             return self.call("apply_edits", expectedRevision=revision, operations=operations)
         return self._fresh("apply_edits", operations=operations)
 
+    def follow(self, target, source, point="top", axis="y", offset=None, overwrite=False):
+        """Takes one part of the position of an object from a named point of another one. Both are IDs.
+
+        Without an offset the object stays where it is, or keeps the offset when it follows that point already.
+        overwrite=True also replaces keys or another point on that axis. scene()["objects"][i]["follows"] reads it.
+        """
+        return self.edit({"op": "follow_point", "id": target, "sourceId": source, "point": point, "axis": axis.upper(), "overwrite": overwrite, **({} if offset is None else {"offset": float(offset)})})
+
+    def unfollow(self, target, axis=None):
+        """Ends following a point, on one axis or on all. The object stays where it is."""
+        return self.edit({"op": "unfollow_point", "id": target, **({} if axis is None else {"axis": axis.upper()})})
+
     def _fresh(self, name, **arguments):
         while True:
             revision = self.scene(limit=1)["revision"]

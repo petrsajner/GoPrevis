@@ -414,6 +414,7 @@ public partial class GoPrevisApp
                 manual += delta;
             }
         }
+        manual = MoveFollowed(entry, group, manual);
         if (WriteStateTransform(entry, group, manual)) return;
         if (_autoKey || hasProp)
         {
@@ -424,6 +425,7 @@ public partial class GoPrevisApp
             {
                 for (int axis = 0; axis < 3; axis++)
                 {
+                    if (Followed(entry, group, axis)) continue;
                     var binding = channels.First(b => b.Label == "XYZ"[axis].ToString());
                     if (Math.Abs(binding.Read() - manual[axis]) < 0.0000001) continue;
                     SetAnimationBindingValue(binding, manual[axis]);
@@ -622,9 +624,7 @@ public partial class GoPrevisApp
                         {
                             var support = PlacementSupport(e, false);
                             var desired = e.Node.GlobalPosition + Vector3.Up * (SceneGroundHeight - support.Y);
-                            var parent = e.Node.GetParentNode3D();
-                            var local = parent == null ? desired : parent.GlobalTransform.AffineInverse() * desired;
-                            if (!WriteStateTransform(e, "Position", local)) { e.Data.Position = Array3(local); e.Node.Position = local; }
+                            WriteEntryLocalTransformNoRefresh(e, "Position", desired);
                         }
                         SetTime(_time);
                         Status($"Placed {groundTargets.Count} objects on ground.");

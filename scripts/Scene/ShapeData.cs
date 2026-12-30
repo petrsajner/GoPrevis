@@ -18,6 +18,9 @@ public sealed record ShapeParameter(string Key, string Label, string Unit, doubl
     public bool Whole => Step == 1;
 }
 
+/// <summary>A place on a shape that keeps its meaning when the values change. Other objects can follow it.</summary>
+public sealed record ShapePoint(string Key, string Label, Func<Dictionary<string, double>, double[]> Place);
+
 public static class ParametricShapes
 {
     public const int Version = 1;
@@ -36,6 +39,11 @@ public static class ParametricShapes
 
     public static IReadOnlyList<string> Types { get; } = new[] { "dome" };
     public static IReadOnlyList<ShapeParameter> Parameters(string type) => type == "dome" ? Dome : throw new ArgumentException($"Unknown shape {type}. Known shapes: {string.Join(", ", Types)}.");
+
+    static readonly ShapePoint[] DomePoints = { new("top", "Top", v => new[] { 0, v["height"], 0 }) };
+    public static IReadOnlyList<ShapePoint> Points(ShapeData? shape) => Known(shape) && shape!.Type == "dome" ? DomePoints : Array.Empty<ShapePoint>();
+    /// <summary>Where a named point is, in the space of the object. Null when the shape has none like that.</summary>
+    public static double[]? Point(ShapeData? shape, string key) => Points(shape).FirstOrDefault(p => p.Key == key) is { } point ? point.Place(With(shape!.Type, shape, new Dictionary<string, double>()).Values) : null;
 
     /// <summary>A shape this version can edit. Another one still shows its saved model.</summary>
     public static bool Known(ShapeData? shape) => shape != null && Types.Contains(shape.Type) && shape.Version <= Version;

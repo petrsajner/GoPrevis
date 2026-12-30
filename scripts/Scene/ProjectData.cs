@@ -60,6 +60,9 @@ public sealed class ObjectData
     List<AttachmentKeyData> _attachments = new();
     /// <summary>What holds the object over time. While there is one, it replaces Parent.</summary>
     public List<AttachmentKeyData> Attachments { get => _attachments; set => _attachments = value ?? new(); }
+    List<PointFollowData> _follows = new();
+    /// <summary>Parts of the position that come from points of other objects. At most one for each axis.</summary>
+    public List<PointFollowData> Follows { get => _follows; set => _follows = value ?? new(); }
     public SceneLightData? Light { get; set; }
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Kind { get; set; } = "box";

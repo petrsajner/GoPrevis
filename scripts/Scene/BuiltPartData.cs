@@ -26,6 +26,8 @@ public sealed class BuiltPartData
     public string? Model { get; set; }
     public string? Mesh { get; set; }
     public Dictionary<string, double>? Shape { get; set; }
+    /// <summary>The points the script lets the item follow.</summary>
+    public List<PointFollowData>? Follows { get; set; }
     /// <summary>Only in the group of the whole set: its parts, so one that somebody deleted is not made again, and scene settings.</summary>
     public List<string>? Parts { get; set; }
     public Dictionary<string, double>? Scene { get; set; }
@@ -33,7 +35,7 @@ public sealed class BuiltPartData
     public BuiltPartData Copy()
     {
         var copy = (BuiltPartData)MemberwiseClone();
-        copy.Shape = Shape == null ? null : new(Shape); copy.Parts = Parts?.ToList(); copy.Scene = Scene == null ? null : new(Scene);
+        copy.Shape = Shape == null ? null : new(Shape); copy.Parts = Parts?.ToList(); copy.Follows = Follows?.ConvertAll(f => f.Copy()); copy.Scene = Scene == null ? null : new(Scene);
         return copy;
     }
 
