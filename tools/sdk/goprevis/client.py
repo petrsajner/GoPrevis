@@ -229,8 +229,12 @@ class Editor:
 
     # ---- Pictures ----
 
+    def shot(self, width=None, height=None, fps=None, duration=None):
+        """The format of the project, which gives pictures their shape, its frame rate and its length in seconds."""
+        self.edit({"op": "set_shot", "id": "scene"} | {k: v for k, v in dict(width=width, height=height, fps=fps, duration=duration).items() if v is not None})
+
     def preview(self, file=None, camera=None, time=None, width=960):
-        """The picture of a shot camera. Returns the file when one is given, otherwise PNG bytes."""
+        """The picture of a shot camera, as high as the format of shot() says. Returns the file when one is given, otherwise PNG bytes."""
         return _picture(file, self.call("preview_frame", cameraId=camera, time=time, width=width))
 
     def look(self, position, target, file=None, width=960, **arguments):

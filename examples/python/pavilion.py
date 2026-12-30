@@ -26,6 +26,7 @@ def pavilion(b, higher=0.0):
 
     # Terrace. Its floor is Y = 0, so the editor's ground goes under it.
     b.ground(height=-0.75)
+    b.light(studio=True)
     with b.group("Terrace"):
         b.add("Terrace", cylinder(4.68, 0.6), terracotta, at=(0, -0.75, 0))
         b.add("Paving", cylinder(4.75, 0.15, bevel=0.03, sides=96), cream, at=(0, -0.15, 0))

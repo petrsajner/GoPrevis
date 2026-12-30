@@ -1,4 +1,5 @@
 """Shapes of the SDK without an editor: python -m unittest discover tests/sdk"""
+import inspect
 from math import pi
 from pathlib import Path
 import re
@@ -10,6 +11,7 @@ import numpy as np
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[2] / "tools/sdk"), str(Path(__file__).resolve().parents[2] / "examples/python")]
 
+import goprevis  # noqa: E402
 from goprevis import Mesh, arc, around, box, circle, cylinder, extrude, in_line, lathe, loft, oval, sphere, spline, stairs, sweep, tube  # noqa: E402
 from goprevis.build import _color, _slug  # noqa: E402
 from goprevis.mesh import _places, join  # noqa: E402
@@ -163,6 +165,16 @@ class Shapes(unittest.TestCase):
         for name, mesh in meshes.items():
             self.assertEqual(mesh.problems(), [], name)
         self.assertEqual((len(names["posts"]), len(names["fence"])), (10, 10))
+
+    def test_reference(self):
+        """The table of the guide has the arguments of the library."""
+        guide = (Path(__file__).resolve().parents[2] / "docs/PYTHON-SDK.md").read_text(encoding="utf-8")
+        rows = dict(re.findall(r"^\| `(\w+)` \| `([^`]+)`", guide, re.M))
+        self.assertEqual(len(rows), 16)
+        for name, arguments in rows.items():
+            self.assertEqual(f"({arguments})", str(inspect.signature(getattr(goprevis, name))), name)
+        self.assertAlmostEqual(goprevis.dome(2, 1.5).height_at(0), 1.5)
+        self.assertEqual(goprevis.dome(2, 1.5).height_at(2), 0)
 
     def test_names(self):
         self.assertEqual(_slug("Curtain 2", 54), "Curtain-2")

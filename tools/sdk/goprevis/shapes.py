@@ -18,6 +18,10 @@ class Shape:
     type: str
     values: dict
 
+    def height_at(self, distance):
+        """How high the surface is at this distance from the middle, without ribs. For parts that hang from a dome or stand on it."""
+        return self.values["height"] * max(0.0, 1 - (distance / self.values["radius"]) ** 2) ** 0.5
+
 
 def dome(radius, height, ribs=0, rib_depth=0.03, thickness=0, sides=64, rings=16, smooth=40):
     """A dome on its lower ring, with ribs around it. Its values stay editable in the editor; for a mesh of your own use lathe().

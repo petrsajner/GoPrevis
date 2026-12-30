@@ -26,6 +26,8 @@ editor.save()
 
 `connect()` finds the running editor. With more editors open, choose one by its project or process: `connect(project="D:/film/Set.goprevis")`, `connect(pid=1234)`. `editors()` lists them. `editor.new(path)` starts an empty project and `editor.open(path)` opens one; both need the current work saved.
 
+The format of the project gives pictures their shape: `editor.shot(width=1120, height=700)`. `editor.preview(file, camera, width=1120)` then renders the whole frame. `b.light(studio=True, background="#9fb8cc")` turns on a key light with shadows and sets the background.
+
 Building changes the scene only. `editor.save()` writes the project to disk, `editor.save(path)` saves it under a new name.
 
 ## Axes and pivots
@@ -47,6 +49,29 @@ ball = sphere(0.4)
 steps = stairs(5, width=2, rise=0.17, run=0.3)
 bracket = extrude([(0, 0), (0.4, 0), (0.4, 0.1), (0.1, 0.4), (0, 0.4)], depth=0.05)
 ```
+
+| Shape or path | Arguments and defaults |
+|---|---|
+| `box` | `width, height, depth, bevel=0, segments=3` |
+| `cylinder` | `radius, height, top=None, bevel=0, sides=48, segments=3`; `top` is the upper radius, 0 makes a cone |
+| `sphere` | `radius, sides=48, rings=24` |
+| `stairs` | `steps, width, rise, run` |
+| `extrude` | `outline, depth` |
+| `lathe` | `profile, sides=48, sweep=360, start=0, ribs=0, rib_depth=0.1, smooth=40` |
+| `dome` | `radius, height, ribs=0, rib_depth=0.03, thickness=0, sides=64, rings=16, smooth=40` |
+| `loft` | `sections, steps=1, caps=True, smooth=40` |
+| `oval` | `radius_x, radius_z=None, y=0, ribs=0, rib_depth=0.1, sides=64, at=(0, 0)` |
+| `sweep` | `section, path, scale=1, upright=True, smooth=40`; `scale` can be a list with a number for every point |
+| `tube` | `path, radius, sides=12, scale=1` |
+| `arc` | `radius, start=0, sweep=180, y=0, sides=48` |
+| `circle` | `radius, y=0, sides=64` |
+| `spline` | `points, closed=False, steps=12` |
+| `around` | `count, radius, start=0, sweep=360, y=0, skip=(), face=True`; `face` turns every copy outwards |
+| `in_line` | `count, step, start=(0, 0, 0), turn=0, skip=()` |
+
+Angles around Y start at +Z, towards the camera, and grow to +X, to the right. Rib depth is a fraction of the radius.
+
+A build has `material(name, color)`, `group(name, at=(0, 0, 0), turn=0)`, `add(key, mesh, material=None, at=(0, 0, 0), turn=0, scale=1, name=None, places=None)`, `change(key, ...)` with the same values, `camera(key, position, target=None, rotation=None, lens=35)`, `ground(height=None, visible=None)` and `light(studio=None, brightness=None, background=None)`.
 
 A bevel larger than half of the shortest side is reduced to that half, with a warning that says so.
 
@@ -138,6 +163,8 @@ with editor.build("Pavilion") as b:
     b.add("Dome", dome(2.24, height, ribs=24), "#f0b750", at=(0, 4.9, 0))
     b.add("Finial", cylinder(0.1, 0.6, top=0), "#f0b750", at=(0, 4.85 + height, 0))
 ```
+
+`roof.height_at(0.8)` says how high the dome is 0.8 m from its middle, for something that hangs from it. A dome is a set of numbers, not a mesh; `lathe` makes a vault that can be joined with other meshes.
 
 `by_hand` works for every number of a shape and for `position`, `rotation`, `scale` and `color` of any part. **Convert to ordinary model** in Properties ends the editing by numbers; look, pivot, ID and links stay.
 

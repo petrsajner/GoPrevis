@@ -294,6 +294,28 @@ editor.open(shapes)
 equal(picture(editor.preview(camera="Shapes.Side")), "after opening again")
 editor.open(part)
 equal(picture(editor.preview(camera="Shapes.Side")), "exported selection")
+# Format and light of the scene; what somebody sets by hand stays.
+def lit(studio):
+    with editor.build("Lit") as b:
+        b.add("Box", box(1, 1, 1), "#ff0000")
+        b.light(studio=studio, brightness=1.5, background="#336699")
+    return b.result
+
+
+def scenery():
+    return {p["path"][6:]: round(p["value"], 3) for p in editor.call("get_properties", id="scene")["properties"]}
+
+
+editor.new(folder / "Lit.goprevis")
+editor.shot(width=1120, height=700)
+lit(True)
+check(picture(editor.preview(width=1120)).size == (1120, 700), "the format gives pictures their shape")
+check((scenery()["StudioKeyEnabled"], scenery()["Brightness"], scenery()["BackgroundColor.B"]) == (1, 1.5, 0.6), f"light: {scenery()}")
+check(not lit(True).updated, "nothing to write again")
+editor.edit({"op": "set_property", "id": "scene", "path": "Scene.Brightness", "value": 2})
+check("Scene.Brightness" in str(lit(False)) and (scenery()["StudioKeyEnabled"], scenery()["Brightness"]) == (0, 2), "a light changed by hand stays")
+editor.save()
+
 # Every example of the guide that talks to the editor, each in its own project.
 guide = (ROOT / "docs/PYTHON-SDK.md").read_text(encoding="utf-8")
 examples = [block for block in re.findall(r"```python\n(.*?)```", guide, re.S) if "editor" in block]

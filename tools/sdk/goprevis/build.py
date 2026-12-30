@@ -167,6 +167,16 @@ class Build:
         if visible is not None:
             self._scene["Scene.GroundVisible"] = float(bool(visible))
 
+    def light(self, studio=None, brightness=None, background=None):
+        """The light and the background of the scene: studio turns on a key light with shadows, brightness 1 is the usual one,
+        background is a colour."""
+        if studio is not None:
+            self._scene["Scene.StudioKeyEnabled"] = float(bool(studio))
+        if brightness is not None:
+            self._scene["Scene.Brightness"] = float(brightness)
+        if background is not None:
+            self._scene |= {f"Scene.BackgroundColor.{c}": float(v) for c, v in zip("RGB", _color(background))}
+
     def _world(self, point):
         return tuple(np.array(self.at, float) + rotation(self.turn) @ np.array(point, float))
 
@@ -351,10 +361,10 @@ class Build:
                     missing.append(part.values["parent"])
 
     def _compare_scene(self, noted):
-        """The ground, as the last step: the editor takes values after new parts."""
+        """The ground and the light, as the last step: the editor takes values after new parts."""
         if not self._scene:
             return []
-        current = {p["path"]: p["value"] for p in self.editor.call("get_properties", id="scene", query="Ground")["properties"]}
+        current = {p["path"]: p["value"] for p in self.editor.call("get_properties", id="scene")["properties"]}
         operations, differs = [], False
         for path, wanted in self._scene.items():
             written, value = noted.get(path), current.get(path)
