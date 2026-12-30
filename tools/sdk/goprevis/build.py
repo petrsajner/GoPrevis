@@ -195,6 +195,15 @@ class Build:
         return mesh, mesh.key()
 
     def _put(self, key, values, form=None, mesh=None, camera=False, id=None):
+        there = self._parts.get(key)
+        if there and there.camera != camera and there.key == key:
+            # A camera may have the name of what it looks at. Whichever comes first, the camera gets the longer key.
+            if camera:
+                key += " camera"
+            else:
+                there.key = there.label = f"{key} camera"
+                there.id = f"{self._root.id}.{_slug(there.key, 54)}"
+                self._parts = {part.key: part for part in self._parts.values()}
         if key in self._parts:
             raise ValueError(f"The part {key!r} is there twice. Give each part its own key.")
         if not camera:

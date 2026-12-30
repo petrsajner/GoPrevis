@@ -245,7 +245,7 @@ public partial class GoPrevisApp
     {
         string query=args["query"]?.GetValue<string>()??"";
         int offset=args["offset"]?.GetValue<int>()??0,limit=args["limit"]?.GetValue<int>()??50;
-        if(offset<0||limit<1||limit>200)throw new ArgumentException("Offset must be nonnegative and limit must be 1–200.");
+        if(offset<0||limit<0)throw new ArgumentException("offset and limit cannot be negative.");
         return(query,offset,limit);
     }
     JsonObject McpScene(JsonObject args)

@@ -33,7 +33,7 @@ Building changes the scene only. `editor.save()` writes the project to disk, `ed
 ## Axes and pivots
 
 - Metres and degrees. X goes right, Y up, and -Z away from a camera that is not turned.
-- Shapes stand on Y = 0 with the pivot in the middle under them. `centered()` moves the pivot to the middle of the shape. `extrude()` keeps the coordinates of its outline, with half of the thickness on each side of Z = 0. Stairs start at Z = 0 and climb towards -Z.
+- Shapes stand on Y = 0 with the pivot in the middle under them. `centered()` moves the pivot to the middle of the shape. `extrude()` keeps the coordinates of its outline, with half of the thickness on each side of Z = 0. Stairs start at Z = 0 and climb towards -Z. When the floor above is the last step, make one step fewer, so that two surfaces do not lie in one plane.
 - `turn` is an angle around Y, or `(X, Y, Z)` like in Properties.
 - `at` and `turn` of `editor.build()` move the whole set.
 
@@ -71,14 +71,15 @@ bracket = extrude([(0, 0), (0.4, 0), (0.4, 0.1), (0.1, 0.4), (0, 0.4)], depth=0.
 
 Angles around Y start at +Z, towards the camera, and grow to +X, to the right. Rib depth is a fraction of the radius.
 
-A build has `material(name, color)`, `group(name, at=(0, 0, 0), turn=0)`, `add(key, mesh, material=None, at=(0, 0, 0), turn=0, scale=1, name=None, places=None)`, `change(key, ...)` with the same values, `camera(key, position, target=None, rotation=None, lens=35)`, `ground(height=None, visible=None)` and `light(studio=None, brightness=None, background=None)`.
+A build has `material(name, color)`, `group(name, at=(0, 0, 0), turn=0)`, `add(key, mesh, material=None, at=(0, 0, 0), turn=0, scale=1, name=None, places=None)`, `change(key, ...)` with the same values, `camera(key, position, target=None, rotation=None, lens=35, name=None)`, `ground(height=None, visible=None)` and `light(studio=None, brightness=None, background=None)`.
 
 A bevel larger than half of the shortest side is reduced to that half, with a warning that says so.
 
-**Turned profiles.** `lathe` turns `(radius, height)` points around Y. With `sweep` it makes only a part of the circle and closes it with cut faces.
+**Turned profiles.** `lathe` turns `(radius, height)` points around Y. With `sweep` it makes only a part of the circle and closes it with cut faces. `spline` rounds the profile.
 
 ```python
 column = lathe([(0, 0), (0.29, 0), (0.29, 0.13), (0.18, 0.34), (0.15, 4), (0.3, 4.3), (0, 4.3)])
+vase = lathe(spline([(0, 0), (0.12, 0.02), (0.2, 0.2), (0.07, 0.45), (0.1, 0.5)]).tolist() + [(0, 0.5)])
 niche = lathe([(1, 0), (1.2, 0), (1.2, 2.4), (1, 2.4), (1, 0)], sweep=180)
 onion = lathe([(2, 0), (2.2, 0.6), (1.4, 1.5), (0.2, 2), (0, 2.4)], ribs=24, rib_depth=0.03, sides=192)
 ```
@@ -90,7 +91,7 @@ rail = sweep([(-0.05, 0), (0.05, 0), (0.05, 0.06), (-0.05, 0.06)], arc(4, start=
 rope = tube(spline([(-1, 2, 0), (0, 1.6, 0), (1, 2, 0)]), radius=0.02)
 ```
 
-**Surfaces over sections.** `loft` joins closed sections, usually `oval`. The first and the last stay exactly where they are, so a curtain tied higher keeps both ends. `ribs` makes pleats, `steps` rounds the way between sections.
+**Surfaces over sections.** `loft` joins closed sections, usually `oval`. The first and the last stay exactly where they are, so a curtain tied higher keeps both ends. `ribs` makes pleats, `steps` rounds the way between sections. A section of your own is a list of `(x, y, z)` points; all sections need the same number.
 
 ```python
 def curtain(tie):
@@ -100,7 +101,7 @@ def curtain(tie):
 canopy = loft([oval(1.5, 0.9, 0), oval(0.4, 0.25, 0.3), oval(0.03, 0.02, 0.6)], steps=6)
 ```
 
-**Repeating.** `around` gives places on a circle or an arc, `in_line` in a row. `skip` leaves places out, for example the way in. A full circle does not repeat its first place.
+**Repeating.** `around` gives places on a circle or an arc, `in_line` in a row. `skip` leaves places out, for example the way in. A full circle does not repeat its first place. A plain list of `(x, y, z)` points is a list of places as well; `Place(position, turn)` adds an angle around Y.
 
 ```python
 posts = around(12, 4, skip=(0, 1))
@@ -110,7 +111,7 @@ balusters = cylinder(0.04, 0.8, sides=12).repeat(posts)
 
 `mesh.repeat(places)` makes one object. `b.add(..., places=places)` makes a separate object on every place, named `Column 1`, `Column 2` and so on, which can be moved, painted and animated on its own.
 
-**Own meshes.** `Mesh(vertices, triangles)` takes counterclockwise triangles seen from outside. Every mesh has `moved`, `turned`, `scaled`, `centered`, `flipped`, `with_smooth` and `repeat`, and `a + b` joins two. `flipped()` is for a room or a vault seen from inside. `problems()` lists what will look wrong: triangles without an area, edges shared by more than two faces, neighbours facing opposite sides. A build puts the same list in `result.problems`.
+**Own meshes.** `Mesh(vertices, triangles)` takes counterclockwise triangles seen from outside. Every mesh has `moved(x, y, z)`, `turned(degrees)` around Y or `turned((x, y, z))`, `scaled(size)` or `scaled(x, y, z)`, `centered()`, `flipped()`, `with_smooth(degrees)` and `repeat(places)`, and `a + b` joins two. `flipped()` is for a room or a vault seen from inside. `problems()` lists what will look wrong: triangles without an area, edges shared by more than two faces, neighbours facing opposite sides. A build puts the same list in `result.problems`.
 
 ## Smooth surfaces and sharp edges
 
@@ -130,7 +131,7 @@ with editor.build("Pavilion") as b:
     b.camera("Front", (0, 1.9, 15), target=(0, 2.7, 0))
 ```
 
-Groups can lie in groups. IDs do not change when a part moves to another group: `Pavilion` is the whole set, `Pavilion:Roof` the group and `Pavilion.Dome` the part. Cameras stay outside, so moving the set does not move them.
+Groups can lie in groups. An ID is the name of the set and the key, with a hyphen for every space: `Pavilion.Curtain-2`. IDs do not change when a part moves to another group: `Pavilion` is the whole set, `Pavilion:Roof` the group and `Pavilion.Dome` the part. A camera with the same key as a part gets the ID `Pavilion.Divan-camera`. Cameras stay outside, so moving the set does not move them.
 
 ## Several objects with one shape
 

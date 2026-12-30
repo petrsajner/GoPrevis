@@ -52,6 +52,9 @@ class Mesh:
     # ---- Placing ----
 
     def moved(self, x=0, y=0, z=0):
+        """By three numbers, or by one (x, y, z)."""
+        if not np.isscalar(x):
+            x, y, z = x
         return replace(self, vertices=self.vertices + (x, y, z))
 
     def turned(self, degrees):
@@ -59,6 +62,9 @@ class Mesh:
         return replace(self, vertices=self.vertices @ rotation(degrees).T)
 
     def scaled(self, x, y=None, z=None):
+        """By one number, by three, or by one (x, y, z)."""
+        if not np.isscalar(x):
+            x, y, z = x
         size = (x, x, x) if y is None and z is None else (x, 1 if y is None else y, 1 if z is None else z)
         result = replace(self, vertices=self.vertices * size)
         return result.flipped() if np.prod(size) < 0 else result

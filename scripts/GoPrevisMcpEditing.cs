@@ -139,8 +139,8 @@ public partial class GoPrevisApp
         if(creating)
         {
             AiId(id);
-            if(id is "scene" or "selected" || item!=null || camera!=null)
-                throw new ArgumentException("Choose a new, unique ID for "+kind+".");
+            string? taken=id is "scene" or "selected"?"is a reserved word":item!=null?$"belongs to the object '{item.Name}'":camera!=null?$"belongs to the camera '{camera.Name}'":null;
+            if(taken!=null)throw new ArgumentException($"Choose a new, unique ID for {kind}: {id} {taken}. Objects and cameras share one set of IDs.");
         }
         float[] VectorArg(string key) => op[key]?.Deserialize<float[]>()??Array.Empty<float>();
         string label=op["name"]?.GetValue<string>()??id;

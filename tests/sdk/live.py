@@ -309,6 +309,15 @@ def scenery():
 editor.new(folder / "Lit.goprevis")
 editor.shot(width=1120, height=700)
 lit(True)
+with editor.build("Named") as b:
+    b.camera("Box", (0, 2, 6), target=(0, 0.5, 0), name="Look")
+    b.add("Box", box(1, 1, 1), "#00ff00")
+check(not b.result.kept and editor.preview(camera="Look") == editor.preview(camera="Named.Box-camera"), "a camera has the key of a part and is found by name")
+try:
+    editor.preview(camera="Nobody")
+    check(False, "an unknown camera")
+except GoPrevisError as error:
+    check("'Look'" in str(error), f"an unknown camera names the others: {error}")
 check(picture(editor.preview(width=1120)).size == (1120, 700), "the format gives pictures their shape")
 check((scenery()["StudioKeyEnabled"], scenery()["Brightness"], scenery()["BackgroundColor.B"]) == (1, 1.5, 0.6), f"light: {scenery()}")
 check(not lit(True).updated, "nothing to write again")

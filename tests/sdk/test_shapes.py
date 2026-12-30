@@ -13,7 +13,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parents[2] / "tools/sdk"), str(Path
 
 import goprevis  # noqa: E402
 from goprevis import Mesh, arc, around, box, circle, cylinder, extrude, in_line, lathe, loft, oval, sphere, spline, stairs, sweep, tube  # noqa: E402
-from goprevis.build import _color, _slug  # noqa: E402
+from goprevis.build import Build, _color, _slug  # noqa: E402
 from goprevis.mesh import _places, join  # noqa: E402
 
 SQUARE = [(-0.1, -0.1), (0.1, -0.1), (0.1, 0.1), (-0.1, 0.1)]
@@ -161,7 +161,7 @@ class Shapes(unittest.TestCase):
             exec(example, names)
         names["curtains"] = names["curtain"](1.3)
         meshes = {name: value for name, value in names.items() if isinstance(value, Mesh)}
-        self.assertEqual(len(meshes), 14)
+        self.assertEqual(len(meshes), 15)
         for name, mesh in meshes.items():
             self.assertEqual(mesh.problems(), [], name)
         self.assertEqual((len(names["posts"]), len(names["fence"])), (10, 10))
@@ -175,6 +175,34 @@ class Shapes(unittest.TestCase):
             self.assertEqual(f"({arguments})", str(inspect.signature(getattr(goprevis, name))), name)
         self.assertAlmostEqual(goprevis.dome(2, 1.5).height_at(0), 1.5)
         self.assertEqual(goprevis.dome(2, 1.5).height_at(2), 0)
+
+    def test_points(self):
+        rounded = spline([(0.2, 0), (0.1, 0.5), (0.2, 1)])
+        self.assertEqual((rounded.shape[1], tuple(rounded[-1])), (2, (0.2, 1)))
+        self.raises("(x, y, z)", lambda: tube([(0, 0), (1, 1), (2, 0)], 0.1))
+        self.raises("two numbers", lambda: extrude([(0, 0, 0), (1, 0, 0), (1, 1, 0)], 1))
+        np.testing.assert_allclose(box(1, 1, 1).moved((1, 2, 3)).vertices, box(1, 1, 1).moved(1, 2, 3).vertices)
+        np.testing.assert_allclose(box(1, 1, 1).scaled((1, 2, 3)).vertices, box(1, 1, 1).scaled(1, 2, 3).vertices)
+        # Pleats of a long oval are equally wide and equally deep.
+        ring = np.array(oval(1.5, 0.9, ribs=16, rib_depth=0.05, sides=256))[:, [0, 2]]
+        crests = ring[::16]
+        gaps = np.linalg.norm(np.roll(crests, -1, 0) - crests, axis=1)
+        self.assertLess(gaps.max() / gaps.min(), 1.25)
+        plain = np.array(oval(1.5, 0.9, sides=256))[:, [0, 2]]
+        self.assertAlmostEqual(np.linalg.norm(ring - plain, axis=1).max(), 0.045, 6)
+
+    def test_camera_named_like_a_part(self):
+        class Editor:
+            def scene(self, **_):
+                return {"projectPath": None}
+
+        def ids(first, second):
+            build = Build(Editor(), "Set")
+            for what in (first, second):
+                build.add("Divan", box(1, 1, 1)) if what == "part" else build.camera("Divan", (0, 1, 5), target=(0, 0, 0))
+            return {part.camera: part.id for part in build._parts.values()}
+        self.assertEqual(ids("part", "camera"), {False: "Set.Divan", True: "Set.Divan-camera"})
+        self.assertEqual(ids("part", "camera"), ids("camera", "part"))
 
     def test_names(self):
         self.assertEqual(_slug("Curtain 2", 54), "Curtain-2")

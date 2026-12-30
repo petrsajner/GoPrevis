@@ -156,7 +156,9 @@ def lathe(profile, sides=48, sweep=360, start=0, ribs=0, rib_depth=0.1, smooth=4
 # ---- Curves ----
 
 def spline(points, closed=False, steps=12):
-    """A smooth curve through 3D points, as a list of points. steps between each two."""
+    """A smooth curve through points, steps between each two. 3D points give a path, (radius, height) points a rounded profile."""
+    if len(points) and all(len(p) == 2 for p in points):
+        return spline([(x, y, 0) for x, y in points], closed, steps)[:, :2]
     points = _path(points)
     if closed and np.allclose(points[0], points[-1]):
         points = points[:-1]
@@ -191,10 +193,19 @@ def circle(radius, y=0, sides=64):
 def oval(radius_x, radius_z=None, y=0, ribs=0, rib_depth=0.1, sides=64, at=(0, 0)):
     """A horizontal ring, a section for loft(). ribs pleats it; at is its middle (x, z)."""
     sides = max(int(sides), int(ribs) * 8)
-    angle = np.linspace(0, 2 * np.pi, sides, endpoint=False)
-    wave = 1 + rib_depth * np.cos(ribs * angle) if ribs else 1
     radius_z = radius_x if radius_z is None else radius_z
-    return np.column_stack((at[0] + radius_x * wave * np.sin(angle), np.full(sides, y), at[1] + radius_z * wave * np.cos(angle)))
+    # Equal steps along the edge, so pleats of a long oval do not crowd at its ends.
+    fine = np.linspace(0, 2 * np.pi, 2049)
+    edge = np.concatenate(([0], np.cumsum(np.hypot(np.diff(radius_x * np.sin(fine)), np.diff(radius_z * np.cos(fine))))))
+    share = np.linspace(0, 1, sides, endpoint=False)
+    angle = np.interp(share * edge[-1], edge, fine) if radius_x != radius_z and edge[-1] > 0 else share * 2 * np.pi
+    x, z = np.sin(angle), np.cos(angle)
+    # A pleat goes straight out from the edge, as deep all the way round.
+    out = np.column_stack((radius_z * x, radius_x * z))
+    length = np.linalg.norm(out, axis=1, keepdims=True)
+    out = np.divide(out, length, out=np.column_stack((x, z)), where=length > 0)
+    deep = min(radius_x, radius_z) * rib_depth * np.cos(ribs * share * 2 * np.pi)[:, None] * out if ribs else np.zeros((sides, 2))
+    return np.column_stack((at[0] + radius_x * x + deep[:, 0], np.full(sides, y), at[1] + radius_z * z + deep[:, 1]))
 
 
 # ---- Surfaces along curves ----
@@ -295,7 +306,9 @@ def _bevel(bevel, most, limit):
 
 
 def _path(points):
-    points = np.array(points, float).reshape(-1, 3)
+    points = np.array(points, float)
+    if points.size and (points.ndim != 2 or points.shape[1] != 3):
+        raise ValueError("A path is a list of (x, y, z) points.")
     points = points[np.concatenate(([True], np.linalg.norm(np.diff(points, axis=0), axis=1) > 1e-9))] if len(points) else points
     if len(points) < 2:
         raise ValueError("A path needs at least two different points.")
@@ -309,7 +322,9 @@ def _area(points):
 
 def _outline(points):
     """Counterclockwise, without repeated points."""
-    points = np.array(points, float).reshape(-1, 2)
+    points = np.array(points, float)
+    if points.ndim != 2 or points.shape[1] != 2:
+        raise ValueError("An outline is a list of points with two numbers.")
     points = points[np.linalg.norm(points - np.roll(points, 1, 0), axis=1) > 1e-9]
     if len(points) < 3 or abs(_area(points)) < 1e-12:
         raise ValueError("An outline needs at least three points that enclose an area.")

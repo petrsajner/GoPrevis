@@ -234,7 +234,14 @@ class Editor:
         self.edit({"op": "set_shot", "id": "scene"} | {k: v for k, v in dict(width=width, height=height, fps=fps, duration=duration).items() if v is not None})
 
     def preview(self, file=None, camera=None, time=None, width=960):
-        """The picture of a shot camera, as high as the format of shot() says. Returns the file when one is given, otherwise PNG bytes."""
+        """The picture of a shot camera, given by its name or ID, as high as the format of shot() says. Returns the file when one is given, otherwise PNG bytes."""
+        if camera is not None:
+            cameras = self.scene(limit=1)["cameras"]
+            if camera not in [c["id"] for c in cameras]:
+                named = [c["id"] for c in cameras if c["name"] == camera]
+                if not named:
+                    raise GoPrevisError(f"There is no camera {camera!r}. Cameras: {', '.join(repr(c['name']) for c in cameras)}.")
+                camera = named[0]
         return _picture(file, self.call("preview_frame", cameraId=camera, time=time, width=width))
 
     def look(self, position, target, file=None, width=960, **arguments):
