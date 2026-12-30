@@ -374,6 +374,13 @@ editor.edit({"op": "set_property", "id": "scene", "path": "Scene.Brightness", "v
 check("Scene.Brightness" in str(lit(False)) and (scenery()["StudioKeyEnabled"], scenery()["Brightness"]) == (0, 2), "a light changed by hand stays")
 editor.save()
 
+# A hand comes to an object; the arm follows.
+editor.edit({"op": "add_object", "id": "anna", "assetId": "human-average", "position": [20, 0, 0]}, {"op": "add_object", "id": "jar", "assetId": "cylinder", "position": [20, 1.1, -0.45], "scale": [0.08, 0.1, 0.08]})
+near = editor.reach("anna", 1, "jar", until=1.5, back=2)
+far = editor.reach("anna", 3, at=(20, 1.2, -3))
+check(near["reached"] and near["until"] == 1.5 and not far["reached"] and far["moveBy"][2] < -1 and "too far" in far["note"], f"reach: {near} {far}")
+editor.save()
+
 # Every example of the guide that talks to the editor, each in its own project.
 guide = (ROOT / "docs/PYTHON-SDK.md").read_text(encoding="utf-8")
 examples = [block for block in re.findall(r"```python\n(.*?)```", guide, re.S) if "editor" in block]

@@ -99,6 +99,29 @@ Find a prepared human model with `search_library` using `kind=models`. Search `k
 
 Inspect the start, turn and end from an oblique camera. Check that the face and feet point along the route. For animals, choose the exact prepared rig family. Character correction keys can be added to joint channels returned by `get_properties`; the **manual/poses** and **manual/keyframes** topics explain how these combine with source motion.
 
+## Reach for something
+
+`reach` brings a hand of a person to an object or a place at a `time`. The shoulder, the elbow, the wrist and, when the arm is too short, the torso follow. Do not compute arm angles yourself. The result is ordinary pose keys.
+
+```json
+{
+  "expectedRevision": "<revision from get_scene>",
+  "operations": [
+    {"op":"reach","id":"<actor-id>","hand":"RightHand","time":2,"targetId":"<cup-id>"},
+    {"op":"attach_object","id":"<cup-id>","time":2,"targetId":"<actor-id>","bone":"RightHand"},
+    {"op":"reach","id":"<actor-id>","hand":"RightHand","time":3.5,"targetId":"<actor-id>","bone":"Head","until":4},
+    {"op":"reach","id":"<actor-id>","hand":"RightHand","time":5.5,"targetId":"<table-id>","back":6.5},
+    {"op":"release_object","id":"<cup-id>","time":5.5}
+  ]
+}
+```
+
+- `targetId` alone: the hand grasps a small object from the side and touches a large one in front of the shoulder. With `position` it is a point in the space of the target, or of its `bone` or `part`; without `targetId`, `position` is in world metres. `bone: "Head"` is the mouth.
+- What the hand holds at that time comes to the place instead of the fingers and stays upright. On a `targetId` it is put on top, at a `position` its origin arrives there.
+- `from` is when the arm starts to move (0.6 s before, or the previous key), `until` keeps the hand there while the body or the target moves, `back` is when the arm is again in its own motion. Without `back` it stays. Without `hand` the closer one is used. `lean: false` keeps the torso.
+- Write the operations in the order of time, and a reach before the hand-over at the same time.
+- The answer has `reached`, `point` and `leanDegrees`. When a place is too far, `note` says by how much and `moveBy` where to move the figure.
+
 ## Hand a prop over
 
 Use `attach_object` when an actor or another object takes hold of a prop during the shot, and `release_object` when it lets go. Both work at a `time` and the prop does not jump: it is taken where it is, and it stays where it was left. Give `position` and `rotation` (degrees) to set the grip in the space of the bone or part instead. `bone` names come from `sample_scene` with `includeBones: true`; `part` is a path from `inspect_object`. With `until`, the prop is released at that time. `targetId` can also be a table or a tray.

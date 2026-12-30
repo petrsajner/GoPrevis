@@ -61,6 +61,7 @@ public sealed class AiObject
     public string? ParentId {get;set;}
     public List<AiFollow> Follows {get;set;}=new();
     public List<AiHandOver> HandOvers {get;set;}=new();
+    public List<AiReach> Reaches {get;set;}=new();
     public List<AiPropertyKey> PropertyKeys {get;set;}=new();
 }
 public sealed class AiShape
@@ -82,6 +83,21 @@ public sealed class AiFollow
     /// <summary>Null keeps the object where it stands.</summary>
     public double? Offset {get;set;}
     public bool Overwrite {get;set;}
+}
+public sealed class AiReach
+{
+    /// <summary>LeftHand or RightHand; empty takes the closer one.</summary>
+    public string Hand {get;set;}="";
+    public double Time {get;set;}
+    public string TargetId {get;set;}="";
+    public string Bone {get;set;}="";
+    public string Part {get;set;}="";
+    public float[] Position {get;set;}=Array.Empty<float>();
+    public double? From {get;set;}
+    public double? Until {get;set;}
+    public double? Back {get;set;}
+    public bool Lean {get;set;}=true;
+    public string Easing {get;set;}="Ease in/out";
 }
 public sealed class AiHandOver
 {

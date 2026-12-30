@@ -41,12 +41,12 @@ public partial class GoPrevisApp
                 var op=node as JsonObject ?? throw new ArgumentException("Each operation must be an object.");
                 string kind=McpText(op,"op"),id=McpId(op);
                 GoPrevis.Mcp.EditorToolCatalog.ValidateEdit(op,kind);
-                if(kind is "key_property" or "set_property" or "import_motion" or "attach_object" or "release_object" or "move_hand_over" or "remove_hand_over")
+                if(kind is "key_property" or "set_property" or "import_motion" or "reach" or "attach_object" or "release_object" or "move_hand_over" or "remove_hand_over")
                 {
                     propertyOps.Add((kind,id,op));
                     continue;
                 }
-                if(propertyOps.Count!=0)throw new ArgumentException("Put operations that add or change items before those that write keys (set_property, key_property, import_motion, attach_object, release_object and hand-overs).");
+                if(propertyOps.Count!=0)throw new ArgumentException("Put operations that add or change items before those that write keys (set_property, key_property, import_motion, reach, attach_object, release_object and hand-overs).");
                 Dictionary<string,FollowedPlace>? places=null;
                 if(NeedsShownScene(staged,kind,id,op)){ShowStaged();places=FollowedNow();}
                 // What belongs to a removed object or is held by it stays where it stands, as when it is deleted by hand.
@@ -89,7 +89,7 @@ public partial class GoPrevisApp
                 {
                     touched=true;
                     if(kind=="import_motion")foreach(var item in McpImportMotion(id,op).ToArray())results.Add(item!.DeepClone());
-                    else results.Add(McpHandOver(kind,id,op));
+                    else results.Add(kind=="reach"?McpReach(id,op):McpHandOver(kind,id,op));
                     continue;
                 }
                 string path=McpText(op,"path");

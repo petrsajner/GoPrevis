@@ -174,6 +174,16 @@ class Editor:
         """Ends following a point, on one axis or on all. The object stays where it is."""
         return self.edit({"op": "unfollow_point", "id": target, **({} if axis is None else {"axis": axis.upper()})})
 
+    def reach(self, person, time, target=None, at=None, hand=None, bone=None, start=None, until=None, back=None, lean=True):
+        """A hand of a person comes to an object or a place at a time; the shoulder and the elbow follow from that.
+
+        target is an ID. at is a point in the space of the target, or in the world without one. What the hand holds comes
+        there instead of the fingers. until keeps the hand there, back is when the arm is in its own motion again.
+        Returns what happened: reached, point, moveBy and note tell how to move the figure when the place is too far.
+        """
+        given = {"targetId": target, "position": None if at is None else [float(v) for v in at], "hand": hand, "bone": bone, "from": start, "until": until, "back": back}
+        return self.edit({"op": "reach", "id": person, "time": time, "lean": lean, **{k: v for k, v in given.items() if v is not None}})["results"][0]
+
     def _fresh(self, name, **arguments):
         while True:
             revision = self.scene(limit=1)["revision"]

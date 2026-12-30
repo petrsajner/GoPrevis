@@ -61,7 +61,7 @@ public partial class GoPrevisApp
         for(int i=0;i<_poseJointChoice.ItemCount;i++)if(_poseJointChoice.GetItemMetadata(i).AsString()==_poseBone)_poseJointChoice.Select(i);
         Vector3 rotation=native.GetPoseBoneRotationDegrees(_poseBone),position=native.GetPoseJointWorld(_poseBone);
         for(int i=0;i<3;i++){_poseRotationFields[i].Value=rotation[i];_poseRotationFields[i].Editable=_poseEditing;_posePositionFields[i].Value=position[i];_posePositionFields[i].Editable=_poseEditing;}
-        _poseHipHeight.GetParent<Control>().Visible=false;_poseKeepFeet.Visible=false;_poseJointChoice.Disabled=false;
+        UpdateReachInspector();_poseHipHeight.GetParent<Control>().Visible=false;_poseKeepFeet.Visible=false;_poseJointChoice.Disabled=false;
         _poseAnchorZeroToggle.Disabled=false;_poseAnchorZeroToggle.ButtonPressed=ShouldAnchorPoseAtZero(_selected);
         _poseMoveButton.Disabled=!_poseEditing;_poseRotateButton.Disabled=!_poseEditing;_poseMoveButton.ButtonPressed=EffectivePoseTool=="Move";_poseRotateButton.ButtonPressed=EffectivePoseTool=="Rotate";
         _poseKeyJoint.Disabled=false;_poseKeyAll.Disabled=false;_poseResetJointButton.Disabled=!_poseEditing;_poseResetFrameButton.Disabled=!_poseEditing;_poseMirrorButton.Disabled=!_poseEditing;_poseCopyButton.Disabled=false;_posePasteButton.Disabled=_poseClipboard==null||_poseClipboard.RigSignature!=CurrentPoseRigSignature(_selected);

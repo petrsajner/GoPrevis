@@ -586,7 +586,7 @@ public partial class GoPrevisApp : Control
             return;
         }
         if(HandleViewportZoom(input))return;
-        if(HandlePlacementInput(input))return;
+        if(HandlePlacementInput(input)||HandleReachInput(input))return;
         if(HandleObjectGizmoInput(input))return;
         if(HandlePathWaypointInput(input))return;
         if(HandleArrangeDrag(input))return;
@@ -692,6 +692,7 @@ public partial class GoPrevisApp : Control
         if(PathWaypointDragging&&key.Keycode==Key.Escape){CancelPathWaypointDrag();GetViewport().SetInputAsHandled();return;}
         if(HasActiveTransformDrag&&key.Keycode==Key.Escape){CancelActiveTransformDrag();GetViewport().SetInputAsHandled();return;}
         if(_viewportMarqueePending&&key.Keycode==Key.Escape){CancelViewportMarquee();return;}
+        if(_reachPicking&&key.Keycode==Key.Escape){CancelReach();Status("Reach cancelled.");return;}
         if(_placeOnObject&&key.Keycode==Key.Escape){CancelPlacement();Status("Placement cancelled.");return;}
         if(_drawingPath&&key.Keycode==Key.Escape){CancelDrawingPath();return;}if(_drawingPath&&key.Keycode==Key.Enter){FinishDrawingPath();return;}
         if (GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit) return;

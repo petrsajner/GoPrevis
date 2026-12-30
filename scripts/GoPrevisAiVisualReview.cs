@@ -112,6 +112,7 @@ public partial class GoPrevisApp
                 review.Images.Add(new("Actual side-view gait sequence of "+entry.Data.Name+", nine chronological frames in three rows. The character travels LEFT TO RIGHT in this camera. Inspect foot contact, limb stepping, body/front direction and sliding; this is the actual retargeted skeleton, not a direction arrow. Measures: stance-opposition="+measured.OppositionScore.ToString("0.00",System.Globalization.CultureInfo.InvariantCulture)+", toe/travel dot="+measured.ToeDirectionDot.ToString("0.00",System.Globalization.CultureInfo.InvariantCulture)+".",Sheet(images,3)));
                 foreach(var image in images)image.Dispose();images.Clear();
             }
+            foreach(var reach in _aiReaches)review.Measurements.Add(reach);
             review.Summary="Actual program rehearsal completed. Inspect all attached rendered sequences before accepting; forward walking should advance left-to-right in the side view and planted feet should move opposite travel relative to the hips.";
             if(DiagnosticRun)
             {

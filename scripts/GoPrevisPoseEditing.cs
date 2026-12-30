@@ -76,7 +76,7 @@ public partial class GoPrevisApp
         _poseEditInfo=Text("Select a human or animal figure.",11,true);_poseEditInfo.AutowrapMode=TextServer.AutowrapMode.WordSmart;_posePanel.AddChild(_poseEditInfo);
         _poseStartButton=Button("Edit pose",StartPoseEditing);_poseStartButton.TooltipText="Edit a keyed correction above the current motion. Source clips are preserved.";_posePanel.AddChild(_poseStartButton);
         _poseJointChoice=new OptionButton{FitToLongestItem=false,ClipText=true};_poseJointChoice.ItemSelected+=i=>{if(!_refreshing&&i>=0)SelectPoseBone(_poseJointChoice.GetItemMetadata((int)i).AsString());};_posePanel.AddChild(_poseJointChoice);
-        _poseMoveButton=Button("Move",()=>SetPoseTool("Move"),true);_poseRotateButton=Button("Rotate",()=>SetPoseTool("Rotate"),true);_posePanel.AddChild(Row(_poseMoveButton,_poseRotateButton));
+        _poseMoveButton=Button("Move",()=>SetPoseTool("Move"),true);_poseRotateButton=Button("Rotate",()=>SetPoseTool("Rotate"),true);_posePanel.AddChild(Row(_poseMoveButton,_poseRotateButton));BuildReachInspector();
         _poseKeyJoint=Button("◇ Key joint",()=>CapturePoseCorrectionKey(_poseBone));_poseKeyAll=Button("◆ Key pose",()=>CapturePoseCorrectionKey("All"));_posePanel.AddChild(Row(_poseKeyJoint,_poseKeyAll));
         _poseResetJointButton=Button("↺ Reset joint",ResetSelectedPoseJoint);_poseResetJointButton.TooltipText="Reset only the selected bone's correction back to the source animation at this frame.";
         _poseResetFrameButton=Button("↺ Reset frame",ResetPoseAtCurrentFrame);_poseResetFrameButton.TooltipText="Reset ALL pose corrections to neutral strictly at this frame, keeping other keyframes untouched.";
@@ -348,7 +348,7 @@ public partial class GoPrevisApp
         if(_selected?.NativeTrack!=null&&_posePanel!=null){UpdateAnimalPoseInspector();return;}
         if(_posePanel==null)return;bool old=_refreshing;_refreshing=true;
         var actor=_selected?.Node as RiggedActor;bool human=actor!=null;
-        _poseHipHeight.GetParent<Control>().Visible=true;_poseKeepFeet.Visible=true;
+        _poseHipHeight.GetParent<Control>().Visible=true;_poseKeepFeet.Visible=true;UpdateReachInspector();
         if(human&&!actor!.PoseBoneNames.Contains(_poseBone))_poseBone="Head";
         _poseToolbarButton.Disabled=!human;_poseToolbarButton.ButtonPressed=_poseEditing&&human;_editPoseShortcut.Visible=human&&_inspectorSection=="Object";
         _poseStartButton.Visible=human&&!_poseEditing;_poseEditInfo.Text=!human?"Select a prepared human figure.":_poseEditing?"Edits add correction keys at the playhead. Existing motion stays active.":actor!.MotionTrackClipCount>0?"Adjust this motion with an additive pose correction.":"Edit this figure's head, body, arms and legs.";

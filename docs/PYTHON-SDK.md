@@ -167,6 +167,8 @@ with editor.build("Pavilion") as b:
 
 The editor works this out itself, so the finial moves while somebody drags the height, without running the script. `offset` is in metres along Y, in the group of the part; `axis="x"` or `"z"` follows along another axis. On a followed axis the `at` of the part does not count. An offset changed or a part disconnected in Properties stays that way in later runs, and the result names it `follow Y`. Without a script, `editor.follow(target, source)` connects two objects by ID and `editor.unfollow(target)` disconnects them. Both leave the object where it is at the playhead. `editor.scene()` lists under `follows` what an object follows.
 
+To bring the hand of a person to something, use `editor.reach(person, time, target)` with IDs, or `at=(x, y, z)` for a place. The shoulder, the elbow and the torso follow. `until` keeps the hand there, `back` is when the arm is in its own motion again, and what the hand holds is put there. The answer has `reached`; when the place is too far, `moveBy` says where to move the figure.
+
 `roof.height_at(0.8)` says how high the dome is 0.8 m from its middle, for something that hangs from it. A dome is a set of numbers, not a mesh; `lathe` makes a vault that can be joined with other meshes.
 
 `b.by_hand("Dome", "height", otherwise=1.5)` returns what somebody set in the editor, for shapes that have to be built differently then, for example a curtain as long as the dome is high. It works for every number of a shape and for `position`, `rotation`, `scale` and `color` of any part. **Convert to ordinary model** in Properties ends the editing by numbers; look, pivot, ID and links stay.

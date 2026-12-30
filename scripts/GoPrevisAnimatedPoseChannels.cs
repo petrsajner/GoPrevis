@@ -111,7 +111,7 @@ public partial class GoPrevisApp
     {
         var data = entry.Data.PoseCorrections;
         var hash = new HashCode(); hash.Add(_fps);
-        var authored = new List<(double Time, Vector3 Value, KeyInterpolationData? Interp)>();
+        var authored = new List<(double Time, Vector3 Value, KeyInterpolationData? Interp)>(); var reached = new HashSet<double>();
         if (bone == null)
         {
             foreach (var key in data.Root.Where(k => double.IsFinite(k.Time) && k.Time >= 0).OrderBy(k => k.Time))
@@ -131,7 +131,7 @@ public partial class GoPrevisApp
                 var r = key.Rotation!;
                 var q = new Quaternion(r[0], r[1], r[2], r[3]).Normalized();
                 var deg = q.GetEuler() * (180f / Mathf.Pi);
-                authored.Add((key.Time, deg, key.Interpolation));
+                authored.Add((key.Time, deg, key.Interpolation)); if (OfReach(key.Id)) { reached.Add(key.Time); hash.Add(key.Time); }
             }
         }
         string cacheId = entry.Data.Id + "/" + (bone == null ? "root-offset" : "bone/" + bone);
@@ -157,7 +157,7 @@ public partial class GoPrevisApp
                 {
                     var sample = unwrapped[i];
                     var key = PropertyCurveRuntime.Upsert(curves[axis], sample.Time, sample.Value[axis]);
-                    key.Id = "legacy-pose:" + (bone ?? "Root offset") + ":" + axis + ":" + sample.Time.ToString("R", CultureInfo.InvariantCulture);
+                    key.Id = (reached.Contains(sample.Time) ? ReachKeyId : "") + "legacy-pose:" + (bone ?? "Root offset") + ":" + axis + ":" + sample.Time.ToString("R", CultureInfo.InvariantCulture);
                     string mode = sample.Interp?.Mode ?? "Linear";
                     key.Interpolation = mode == "Curved" ? "Bezier" : mode;
                     if (key.Interpolation == "Bezier" && i + 1 < unwrapped.Count && sample.Interp != null)
@@ -171,7 +171,7 @@ public partial class GoPrevisApp
                         key.OutWeight = w1;
                         key.OutSlope = dt > 1e-6 ? dy * c1[1] / (dt * w1) : 0;
                         var nextKey = PropertyCurveRuntime.Upsert(curves[axis], nextSample.Time, nextSample.Value[axis]);
-                        nextKey.Id = "legacy-pose:" + (bone ?? "Root offset") + ":" + axis + ":" + nextSample.Time.ToString("R", CultureInfo.InvariantCulture);
+                        nextKey.Id = (reached.Contains(nextSample.Time) ? ReachKeyId : "") + "legacy-pose:" + (bone ?? "Root offset") + ":" + axis + ":" + nextSample.Time.ToString("R", CultureInfo.InvariantCulture);
                         nextKey.InWeight = w2;
                         nextKey.InSlope = dt > 1e-6 ? dy * (1 - c2[1]) / (dt * w2) : 0;
                     }

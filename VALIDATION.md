@@ -2,6 +2,9 @@
 
 - One request with Gemini 4 Neon (`--ai-grouping-live-test`): a gazebo as a group with a dome, a finial that follows its top and four columns, a table, and a person who takes a mug at 2 s. All of it was made with the new fields: the finial goes from 3.7 to 4.3 m with a dome 0.6 m higher, and the mug keeps its distance from the hand from 2 s on. 24 provider requests, about 1.70 USD.
 - The scene stood after the first of nine drafts. Seven corrected the arm so that the hand reaches the mug: poses are only given as rotations of bones, and there is no way to say where the hand should be.
+- **Reach**, new because of that run: a hand comes to an object or a place at a time, and the shoulder, elbow, wrist and torso follow. In the Pose panel (**Reach for…** and a click), as `reach` for agents, `editor.reach` in the SDK and `reaches` in plans of AI Director, which is told what each hand reached. It extends the solver that dragging a hand in the viewport already used, and writes ordinary pose keys.
+- `--reach-test`, new, 37 checks with pictures: grasping a cup, drinking with the cup upright and putting it down (within 5 mm), return to the own motion, Undo, saving and opening; a walking figure whose hand stays on a moving ball within 5 mm, also with curves of the graph editor; a surface, places too far and behind, the click in the panel, and a plan as JSON. `--hand-over-test`, `--ai-grouping-test`, `--ai-test` and `tests/sdk/live.py` passed.
+- Not run: another paid request, so how much a plan with a reach saves has not been measured. Reaches are for people; animals keep dragging of joints. The torso leans from the waist, the hips do not move.
 - `inspect_view` ignores `cameraId` outside `reverse_camera` instead of refusing it, and the summary of a plan describes the complete shot. `--ai-test` and `--agent-construction-test` passed.
 
 # GoPrevis 0.34.4 Alpha — AI Director with groups, domes and hand-overs

@@ -94,14 +94,19 @@ public partial class GoPrevisApp
                 AiTime(hand.Time, doc.Duration, "Hand-over time"); if (hand.Action is not ("Attach" or "Release" or "Remove")) throw new ArgumentException("The action of a hand-over is Attach, Release or Remove.");
                 if (hand.Action == "Attach") Known(hand.TargetId, "to be held by");
             }
+            foreach (var reach in item.Reaches ?? new())
+            {
+                if (data.Kind != "actor") throw new ArgumentException($"{data.Name} has no hands to reach with. Reaches belong to people.");
+                AiTime(reach.Time, doc.Duration, "Reach time"); if (reach.TargetId != "") Known(reach.TargetId, "to reach"); else if (!Given(reach.Position)) throw new ArgumentException($"{data.Name}: a reach needs a targetId or a position.");
+            }
         }
     }
 
-    void AiEdit(List<JsonObject> operations)
+    JsonObject? AiEdit(List<JsonObject> operations)
     {
-        if (operations.Count == 0) return;
+        if (operations.Count == 0) return null;
         string? undoable = _lastMcpUndoRevision;
-        try { McpEdit(new() { ["expectedRevision"] = McpDocumentRevision(), ["operations"] = new JsonArray(operations.Select(o => (JsonNode)o).ToArray()) }, CancellationToken.None); }
+        try { return McpEdit(new() { ["expectedRevision"] = McpDocumentRevision(), ["operations"] = new JsonArray(operations.Select(o => (JsonNode)o).ToArray()) }, CancellationToken.None); }
         finally { _lastMcpUndoRevision = undoable; }
     }
     static JsonNode Json3(float[] value) => JsonSerializer.SerializeToNode(value)!;
@@ -136,9 +141,22 @@ public partial class GoPrevisApp
         SetTime(_time);
     }
 
-    void ApplyAiHandOvers(AiScenePlan plan)
+    /// <summary>What the hands of the last plan reached, for the review of the plan.</summary>
+    readonly List<object> _aiReaches = new();
+
+    /// <summary>In the order of time, so that a hand is at a prop before it takes it and carries it from then on.</summary>
+    void ApplyAiReachesAndHandOvers(AiScenePlan plan)
     {
-        var operations = new List<JsonObject>();
+        var operations = new List<JsonObject>(); _aiReaches.Clear();
+        foreach (var item in plan.Objects)
+            foreach (var reach in item.Reaches ?? new())
+            {
+                var op = new JsonObject { ["op"] = "reach", ["id"] = item.Id, ["time"] = reach.Time, ["lean"] = reach.Lean, ["easing"] = reach.Easing };
+                foreach (var (key, value) in new[] { ("hand", reach.Hand), ("targetId", reach.TargetId), ("bone", reach.Bone), ("part", reach.Part) }) if (value != "") op[key] = value;
+                foreach (var (key, value) in new[] { ("from", reach.From), ("until", reach.Until), ("back", reach.Back) }) if (value is { } time) op[key] = time;
+                if (Given(reach.Position)) op["position"] = Json3(reach.Position); operations.Add(op);
+            }
+        bool reaches = operations.Count > 0;
         foreach (var item in plan.Objects)
             foreach (var hand in item.HandOvers ?? new())
             {
@@ -150,7 +168,8 @@ public partial class GoPrevisApp
                 }
                 operations.Add(op);
             }
-        AiEdit(operations);
+        if (reaches) operations = operations.OrderBy(o => o["op"]!.GetValue<string>() == "remove_hand_over" ? -1 : o["time"]!.GetValue<double>()).ToList();
+        if (AiEdit(operations)?["content"]?[0]?["text"]?.GetValue<string>() is { } answer && JsonNode.Parse(answer)?["results"] is JsonArray results) foreach (var result in results.OfType<JsonObject>().Where(r => r["op"]?.GetValue<string>() == "reach")) _aiReaches.Add(new { target = result["id"]!.GetValue<string>(), reach = result.DeepClone() });
     }
 
     /// <summary>A key on a value the target does not have would be saved and never do anything.</summary>
@@ -184,6 +203,7 @@ public partial class GoPrevisApp
         if (item.Shape != null) review.Operations.Add(data.Name + ": " + data.Shape!.Type + " · " + string.Join(", ", data.Shape.Values.Select(v => v.Key + " " + v.Value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture))));
         foreach (var follow in item.Follows ?? new()) review.Operations.Add(data.Name + ": position " + follow.Axis + (follow.SourceId == "" ? " disconnected" : " follows the " + follow.Point + " of " + Name(follow.SourceId)));
         foreach (var hand in item.HandOvers ?? new()) review.Operations.Add(FormattableString.Invariant($"{data.Name}: {(hand.Action == "Attach" ? "held by " + Name(hand.TargetId) + (hand.Bone != "" ? " · " + hand.Bone : "") : hand.Action == "Release" ? "released" : "hand-over removed")} at {hand.Time:0.###} s"));
+        foreach (var reach in item.Reaches ?? new()) review.Operations.Add(FormattableString.Invariant($"{data.Name}: {(reach.Hand == "" ? "closer hand" : reach.Hand)} reaches {(reach.TargetId == "" ? "a place" : Name(reach.TargetId))} at {reach.Time:0.##} s"));
         var kept = data.Follows.Where(f => f.Index >= 0 && (item.Follows ?? new()).All(n => n.Axis != f.Axis)).ToList();
         if (Given(item.Position) && FollowedNote(doc, data, item.Position, kept) is { } note) review.Warnings.Add(new("followed_position", item.Id, note, "To change it, give follows with the same axis, sourceId and point and a new offset, or an empty sourceId to disconnect it."));
         foreach (var follow in kept.Where(f => item.Keys.Any(k => k.Channel == "Position" && k.Value[f.Index] != 0))) review.Warnings.Add(new("followed_keys", item.Id, $"Position {follow.Axis} of {data.Name} follows {PointName(doc, follow)}, so position keys do not move it on this axis.", "Disconnect the follow on this axis if the keys should count."));

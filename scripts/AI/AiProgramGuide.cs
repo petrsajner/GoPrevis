@@ -13,7 +13,7 @@ public static class AiProgramGuide
             "After stage_scene_changes, use inspect_view(source=draft) to inspect off-camera work from the same reverse, top or custom view. A draft view is temporary. Rehearse and visually assess the complete shot with inspect_staged_scene before committing.",
             "Compound objects are groups: create one object with assetId=group and give its parts parentId with the id of the group. Positions of the parts are inside the group. Animate, turn or copy the group as a whole; copyObjectId copies everything in it.",
             "A dome comes from shape with values (radius, height, ribs, ribDepth, thickness, sides, rings, smooth), not from the library or from geometry. Its values stay editable. Put what sits on its top there with follows on axis Y, so it stays on when the height changes.",
-            "A prop that changes hands uses handOvers: Attach at the time a hand reaches it, with the bone from get_asset_details, and Release or until when it is put down. Match the pose of the arm with poseKeys. Never imitate holding with position keys.",
+            "A prop that changes hands uses handOvers: Attach at the time a hand reaches it, with the bone from get_asset_details, and Release or until when it is put down. Bring the hand there with reaches of the person at the same time, not with poseKeys. Never imitate holding with position keys.",
             "Character/car travel is an ActorPathData curve in world metres, with orientToPath=true. Mocap animates the body, not its route.",
             "For normal forward walking/running, use travelFacing=Forward, base rotation Y=0, no yaw correction keys, path enabled and in-place mocap. The runtime adds path tangent orientation after mocap blending.",
             "Use travelFacing=Backward/Left/Right only for an explicit artistic request, with the matching yaw correction. Manual and InPlace are explicit exceptions; do not use them to bypass a forward-walk request.",
@@ -35,7 +35,7 @@ public static class AiProgramGuide
             forwardWalk=new{pathTiming="Constant speed",orientToPath=true,travelFacing="Forward",rotation=new[]{0,0,0},inPlace=true,positionKeys=0},
             fullOrbit=new{intent="Orbit",mode="Orbit",radius=7,orbitDegrees=360,startAngleDegrees=180,startHeight=1.5,endHeight=1.5,easing="Linear",positionKeys=0,rotationKeys=0},
             domeWithFinial=new{objects=new object[]{new{id="roof",assetId="group"},new{id="dome",parentId="roof",shape=new{type="dome",values=new[]{new{name="radius",value=3.0},new{name="height",value=2.2}}}},new{id="finial",assetId="cylinder",parentId="roof",follows=new[]{new{axis="Y",sourceId="dome",point="top",offset=0.0,overwrite=false}}}}},
-            pickUp=new{id="cup",handOvers=new[]{new{action="Attach",time=2.0,targetId="person",bone="RightHand",until=5.0}}},
+            pickUpDrinkPutDown=new{objects=new object[]{new{id="person",reaches=new object[]{new{hand="RightHand",time=2.0,targetId="cup"},new{hand="RightHand",time=3.5,targetId="person",bone="Head",until=4.0},new{hand="RightHand",time=5.0,targetId="table",back=6.0}}},new{id="cup",handOvers=new object[]{new{action="Attach",time=2.0,targetId="person",bone="RightHand"},new{action="Release",time=5.0}}}}},
             dolly=new{intent="Dolly",mode="Path",pathTiming="Constant speed",aimAtTarget=true,positionKeys=0}
         }},AiDirectorClient.Json);
 }

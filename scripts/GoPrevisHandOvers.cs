@@ -321,15 +321,12 @@ public partial class GoPrevisApp
     {
         var entry = _entries.FirstOrDefault(e => e.Data.Id == id) ?? throw new ArgumentException("Unknown object for " + kind + ": " + id);
         double time = McpNumber(op, "time"); double? until = op.ContainsKey("until") ? McpNumber(op, "until") : null;
-        Vector3? Given(string key) => op[key] is JsonArray array ? array.Count == 3 ? new Vector3((float)array[0]!.GetValue<double>(), (float)array[1]!.GetValue<double>(), (float)array[2]!.GetValue<double>()) : throw new ArgumentException(key + " needs three numbers.") : null;
         if (kind == "attach_object")
         {
             string targetId = McpText(op, "targetId"), bone = op["bone"]?.GetValue<string>() ?? "", part = op["part"]?.GetValue<string>() ?? "";
             var target = _entries.FirstOrDefault(e => e.Data.Id == targetId) ?? throw new ArgumentException("Unknown object to attach to: " + targetId);
-            var bones = target.Node is RiggedActor human ? human.PoseBoneNames : target.NativeTrack?.PoseBoneNames;
-            if (bone != "" && bones?.Contains(bone) != true) throw new ArgumentException($"{target.Data.Name} has no bone {bone}." + (bones?.Count > 0 ? " Its bones: " + string.Join(", ", bones) : " It has no skeleton; use part or no bone."));
-            if (part != "" && target.Node.GetNodeOrNull<Node3D>(part) == null) throw new ArgumentException($"{target.Data.Name} has no part {part}. Use a path returned by inspect_object.");
-            AttachAt(entry, time, new AttachmentKeyData { TargetId = targetId, BoneName = bone, PartPath = part, InheritRotation = op["inheritRotation"]?.GetValue<bool>() ?? true }, until, Given("position"), Given("rotation"), op["keepMotion"]?.GetValue<bool>() ?? false);
+            CheckGrip(target, bone, part);
+            AttachAt(entry, time, new AttachmentKeyData { TargetId = targetId, BoneName = bone, PartPath = part, InheritRotation = op["inheritRotation"]?.GetValue<bool>() ?? true }, until, GivenVector(op, "position"), GivenVector(op, "rotation"), op["keepMotion"]?.GetValue<bool>() ?? false);
         }
         else if (kind == "release_object") ReleaseAt(entry, time);
         else if (kind == "move_hand_over") MoveHandOver(entry, HandOverNear(entry, time), McpNumber(op, "to"));

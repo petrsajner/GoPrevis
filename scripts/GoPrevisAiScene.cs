@@ -338,7 +338,7 @@ public partial class GoPrevisApp
                 }
                 bool keying=_autoKey;_autoKey=false;try{Select(entry);MovePlacement(entry,destination-support);}finally{_autoKey=keying;}
             }
-            ApplyAiHandOvers(plan);_projectPath=replace?"":path;
+            ApplyAiReachesAndHandOvers(plan);_projectPath=replace?"":path;
             SetTime(0);_undo.Clear();foreach(var state in undo.Reverse())_undo.Push(state);_undo.Push((before,path));_redo.Clear();RefreshHistoryControls();
             Select(_entries.FirstOrDefault(e=>plan.Objects.Any(item=>item.Id==e.Data.Id)));if(_selected==null&&_cameras.Count>0)SelectCamera(_cameras.First(c=>c.Id==ActiveCameraId));
             RefreshTimelineSize();Status("AI Director · "+plan.Summary+" · Ctrl+Z to undo this shot.");
