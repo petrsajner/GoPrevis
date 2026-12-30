@@ -9,5 +9,6 @@
     <EmbeddedResource Include="../../docs/WINDOWS-INSTALLATION.md" LogicalName="GoPrevis.Help.Installation.md" />
     <EmbeddedResource Include="../../docs/MCP.md" LogicalName="GoPrevis.Help.Connection.md" />
     <EmbeddedResource Include="../../docs/MCP-AGENT-GUIDE.md" LogicalName="GoPrevis.Help.Recipes.md" />
+    <EmbeddedResource Include="../../docs/PYTHON-SDK.md" LogicalName="GoPrevis.Help.Python.md" />
   </ItemGroup>
 </Project>

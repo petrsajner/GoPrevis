@@ -50,7 +50,7 @@ Source: "{#ExportDir}\tools\runtime-setup\GoPrevis-Python-Setup.exe"; DestDir: "
 Source: "{#ExportDir}\assets\goprevis.ico"; DestDir: "{app}\assets"; Flags: ignoreversion
 Source: "{#ExportDir}\assets\goprevis.png"; DestDir: "{app}\assets"; Flags: ignoreversion
 Source: "{#ExportDir}\catalog\*.json"; DestDir: "{app}\catalog"; Flags: ignoreversion
-Source: "{#ExportDir}\examples\*"; DestDir: "{app}\examples"; Excludes: ".gdignore,*.import,*.tmp"; Flags: ignoreversion recursesubdirs
+Source: "{#ExportDir}\examples\*"; DestDir: "{app}\examples"; Excludes: ".gdignore,*.import,*.tmp,__pycache__"; Flags: ignoreversion recursesubdirs
 Source: "{#ExportDir}\samples\*"; DestDir: "{app}\samples"; Excludes: ".gdignore,*.import,*.tmp"; Flags: ignoreversion recursesubdirs
 Source: "{#ExportDir}\LICENSES\*"; DestDir: "{app}\LICENSES"; Flags: ignoreversion recursesubdirs
 Source: "{#ExportDir}\THIRD-PARTY-NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion

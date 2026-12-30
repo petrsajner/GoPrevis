@@ -252,9 +252,15 @@ public partial class GoPrevisApp
         string? file = op["file"]?.GetValue<string>() is { Length: > 0 } given ? FindMcpModel(given) : null; string scope = op["scope"]?.GetValue<string>() ?? "all";
         if (scope is not ("all" or "this")) throw new ArgumentException("scope is all (every object with this model) or this (only this object).");
         StateChangeData? change = op["stateChangeId"]?.GetValue<string>() is { Length: > 0 } changeId ? doc.StateChanges.FirstOrDefault(c => c.Id == changeId && c.TargetId == id && !string.IsNullOrEmpty(c.ModelPath)) ?? throw new ArgumentException("This object has no other model in the state change " + changeId + ".") : null;
+        var geometry = op["geometry"]?.Deserialize<AiMeshGeometry>(AiDirectorClient.Json);
+        if (geometry != null && file != null) throw new ArgumentException("Give either a file or geometry.");
+        if (geometry != null) file = AgentBuildMesh(id, "", geometry).ModelPath;
         var plan = PlanModelReplacement(doc, id, file, scope == "all", change); var result = DescribeReplacement(doc, plan); result["op"] = "replace_model"; result["id"] = id;
         var map = op["partMap"]?.AsObject().ToDictionary(p => p.Key, p => p.Value?.GetValue<string>() ?? "", StringComparer.Ordinal);
-        ApplyModelReplacement(doc, plan, map, op["drop"]?.Deserialize<string[]>()); return result;
+        ApplyModelReplacement(doc, plan, map, op["drop"]?.Deserialize<string[]>());
+        // Written geometry has no file of its own that could be read again.
+        if (geometry != null) { foreach (var item in plan.Objects) item.ModelSource = null; foreach (var held in plan.Changes) held.ModelSource = null; }
+        return result;
     }
 
     // ---- By hand ----

@@ -14,7 +14,8 @@ SOURCE = Path(__file__).resolve().parent
 REPO = SOURCE.parents[1]
 CACHE = REPO / ".tools" / "python-runtime-cache"
 DEFAULT_OUTPUT = REPO / "build" / "python-runtime-windows-x64"
-SCRIPTS = ("runtime.json", "manage_runtime.py", "check_runtime.py")
+SCRIPTS = ("manage_runtime.py", "check_runtime.py")
+SDK = REPO / "tools" / "sdk" / "goprevis"
 INVENTORY = "payload-files.json"
 
 
@@ -60,10 +61,22 @@ def inventory(output):
             if p.is_file() and p != output / INVENTORY}
 
 
+def runtime_manifest():
+    """runtime.json with the digest of the SDK, so that Setup sees an SDK that changed as an environment to renew."""
+    manifest = json.loads((SOURCE / "runtime.json").read_text(encoding="utf-8"))
+    sha = hashlib.sha256()
+    for file in sorted(SDK.glob("*.py")):
+        sha.update(file.name.encode() + b"\0" + file.read_bytes().replace(b"\r\n", b"\n") + b"\0")
+    manifest["sdk"] = sha.hexdigest()
+    return manifest
+
+
 def validate(output):
     if any(not (output / name).is_file() or digest(output / name) != digest(SOURCE / name) for name in SCRIPTS):
         return False
     try:
+        if json.loads((output / "runtime.json").read_text(encoding="utf-8")) != runtime_manifest():
+            return False
         recorded = json.loads((output / INVENTORY).read_text(encoding="utf-8"))
         return recorded["builder"] == digest(Path(__file__)) and recorded["files"] == inventory(output)
     except (OSError, KeyError, ValueError, TypeError):
@@ -71,7 +84,7 @@ def validate(output):
 
 
 def build(output):
-    manifest = json.loads((SOURCE / "runtime.json").read_text(encoding="utf-8"))
+    manifest = runtime_manifest()
     output.parent.mkdir(parents=True, exist_ok=True)
     if output.is_dir() and any(output.iterdir()) and not (output / INVENTORY).is_file():
         raise ValueError(f"Choose an empty destination or a previous GoPrevis runtime build: {output}")
@@ -91,6 +104,8 @@ def build(output):
                 raise ValueError(f"Missing third-party licenses in {wheel.name}")
         for name in SCRIPTS:
             shutil.copyfile(SOURCE / name, stage / name)
+        (stage / "runtime.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        shutil.copytree(SDK, stage / "sdk" / "goprevis", ignore=shutil.ignore_patterns("__pycache__"))
         base = stage / "base"
         for relative in ("python.exe", "LICENSE.txt", "Lib/venv/scripts/nt/venvlauncher.exe",
                          "vcruntime140.dll", "vcruntime140_1.dll"):

@@ -1,3 +1,15 @@
+# GoPrevis 0.34.0 Alpha — modelling sets with the Python SDK (GP-015, GP-016, GP-017)
+
+Verified on Windows x64 with Godot 4.7.2 .NET and .NET 10 from source. Guide: [Model a set with Python](docs/PYTHON-SDK.md).
+
+- **GP-015.** The runtime payload was installed offline into an empty folder; its interpreter imports `goprevis` without any setting. From there `examples/python/pavilion.py` builds the pavilion in a new empty project, saves it and renders three pictures in 2.3 s, start of Python included. `tests/sdk/live.py` makes 36 checks against a running editor: a second run writes nothing, a dome 35 cm higher writes two parts of 48, a camera, a color and a position changed by hand stay, also when the camera moves between two batches, one Undo takes the set back, another project stays the same byte for byte, and everything holds after saving, opening again, saving a copy and losing the record of the build. With two editors open, `connect()` asks which one.
+- **GP-016.** `tests/sdk/test_shapes.py` checks every shape for closed, outward faces, volume and dimensions, invalid input with a message that names the value, and runs every example of the guide.
+- **GP-017.** `--agent-construction-test` reads the normals back from the finished models: a column is round across its texture seam, its lid has a sharp edge, marked edges and given normals are respected, and a reversed face does no harm. A side-lit test scene has the same pixels in the editor, after opening again and in an exported selection. In `render_batch` 0.3 % of the pixels differ, at anti-aliased edges.
+
+Differences from the request: after a change by somebody else between two batches the SDK compares the scene again and goes on instead of stopping, because nothing made by hand is overwritten. The comparison of an agent working with plain MCP and with the SDK from an assignment was not measured.
+
+Limits are listed in the guide. Groups and linked copies (GP-018), checks of ground and collisions (GP-019) and parameters in Properties (GP-020) are not part of this version.
+
 # GoPrevis 0.33.1 Alpha — exact frame times and shadows of distant buildings (GP-013, GP-014)
 
 Verified on Windows x64 with Godot 4.7.2 .NET and .NET 10 from source, on a copy of scene 7 of the Anka film (730 objects, 12 fps).

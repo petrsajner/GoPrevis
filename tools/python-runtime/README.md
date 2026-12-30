@@ -1,6 +1,6 @@
 # GoPrevis private Python runtime
 
-The Windows installer carries a private x64 CPython distribution, the pinned Windows NumPy and Pillow wheels, the offline setup script and a health check. The bundled PSF distribution includes `venv`, its Windows launchers, Microsoft runtime DLLs and the local `ensurepip` bootstrap. NumPy's wheel includes the matching OpenBLAS library. The original package licenses are distributed with the payload.
+The Windows installer carries a private x64 CPython distribution, the pinned Windows NumPy and Pillow wheels, the offline setup script and a health check. The bundled PSF distribution includes `venv`, its Windows launchers, Microsoft runtime DLLs and the local `ensurepip` bootstrap. NumPy's wheel includes the matching OpenBLAS library. The original package licenses are distributed with the payload. The `goprevis` SDK from `tools/sdk` is copied to `sdk` beside the environment, which finds it through `goprevis-sdk.pth`; its digest in the payload's `runtime.json` makes Setup renew the environment when the SDK changes.
 
 ## Build and verify
 

@@ -18,6 +18,7 @@ internal static class ProgramKnowledge
         "Use get_program_guide for GoPrevis capabilities, editing workflows, and the topic index. " +
         "Search or read the English manual with search_program_help and read_program_help. " +
         "Knowledge and tool discovery work before the editor starts. For local Python asset scripts, call get_python_environment for GoPrevis's checked virtual environment and interpreter path. " +
+        "To model a set, write a script with its goprevis SDK (topic agent/python): shapes, curves and repeated parts without hand-made triangles, and later runs keep what the user changed by hand. " +
         "Before editing, read get_scene for object IDs and the current revision. Inspect get_properties for exact channels. " +
         "For scene extensions scout top and reverse views with inspect_view. Read inspect_object for mesh paths, dimensions and source materials. Use copy_geometry to repeat details, extrude_profile for a planar outline, create_mesh for a custom 3D surface, create_image_plane for a textured panel in metres, or set_part_visibility and override_part_material to hide or re-texture individual parts without repacking GLBs. " +
         "Prefer native travel paths for characters and native orbit/follow/path controls for cameras. " +
@@ -49,7 +50,7 @@ internal static class ProgramKnowledge
                 ["annotations"] = new JsonObject { ["readOnlyHint"] = true, ["openWorldHint"] = false }
             });
         Add("get_program_guide", "Read the offline GoPrevis guide index, machine-readable tool and editing capabilities, and recommended workflows.", new());
-        Add("get_python_environment", "Check the private Python virtual environment belonging to this GoPrevis MCP installation. Returns the verified interpreter path and NumPy/Pillow versions. Works with the editor closed.", new());
+        Add("get_python_environment", "Check the private Python virtual environment belonging to this GoPrevis MCP installation. Returns the verified interpreter path and the versions of NumPy, Pillow and the goprevis modelling SDK, which scripts run by it can import. Works with the editor closed.", new());
         Add("search_program_help", "Search manual chapters, animation workflows, agent recipes, archives and connection help. Returns ranked excerpts and topic IDs; does not start GoPrevis.",
             new() { ["query"] = new JsonObject { ["type"] = "string", ["minLength"] = 1, ["maxLength"] = 256 },
                 ["limit"] = Integer(1, 25, 8) }, "query");
@@ -141,7 +142,7 @@ internal static class ProgramKnowledge
                 new { topic = "manual/ai", workflow = "Use the optional in-app AI Director and its visual rehearsal" },
                 new { topic = "manual/export", workflow = "Render MP4/PNG and synchronized depth, normal, instance mask and pose passes" }
             },
-            workflowTopics = new { begin = "agent/recipes", build = "manual/build", paths = "manual/paths",
+            workflowTopics = new { begin = "agent/recipes", python = "agent/python", build = "manual/build", paths = "manual/paths",
                 motion = "manual/motions", cameras = "manual/camera-motion", files = "current/archive" },
             sourceEditions = "Each manual topic identifies its English user guide edition and chapter in the source field. The current reference topics and agent recipes provide additional workflows and command examples.",
             topics = Topics.Value.Values.Select(topic => topic.Summary())
@@ -226,6 +227,7 @@ internal static class ProgramKnowledge
                 resource, reader.ReadToEnd().Replace("\r\n", "\n", StringComparison.Ordinal).Trim()));
         }
         Markdown("agent/recipes", "Direct a shot with MCP: door, curved walk, tracking and orbit", "Recipes.md");
+        Markdown("agent/python", "Model a set with the Python SDK: shapes, curves, repeated parts and later changes", "Python.md");
         Markdown("current/connection", "Connect MCP clients and choose an editor", "Connection.md");
         Markdown("current/animated-export", "Export the animated shot to Blender or glTF", "AnimatedExport.md");
         Markdown("current/installation", "Install, update and uninstall on Windows", "Installation.md");

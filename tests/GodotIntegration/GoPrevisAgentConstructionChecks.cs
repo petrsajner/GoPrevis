@@ -101,6 +101,8 @@ public partial class GoPrevisApp
             Reject(new(){Vertices=tetrahedron.Vertices,Triangles=tetrahedron.Triangles,Uvs=new[]{new[]{0f,1}}}) &&
             Reject(new(){Vertices=new[]{new[]{float.NaN,0,0},new[]{1f,0,0},new[]{2f,1,0}},Triangles=new[]{0,1,2}}),
             "out-of-range indices, degenerate faces, incomplete triangles, invalid UV counts and nonfinite vertices are rejected");
+        CheckSmoothing(Check);
+        CheckWrittenParts(Check);
         var onlyCopy=Snapshot();
         onlyCopy.Objects.RemoveAll(item=>item.Id!=copied.Id && item.Id!=authored.Id);
         Restore(onlyCopy,"");
@@ -122,5 +124,84 @@ public partial class GoPrevisApp
         Check(OutwardWinding(movedMesh.Mesh) && bakedTexture!=null && bakedTexture.GetPixel(0,0).G>.65f,
             "archive roundtrip preserves an independently authored solid and its borrowed material and texture");
         GD.Print("AGENT_CONSTRUCTION_OK checks="+checks+" archive="+archive);
+    }
+
+    /// <summary>The outer face of a drum with a texture seam, a lid and a floor.</summary>
+    static AiMeshGeometry Drum(int sides,double smooth)
+    {
+        var points=new System.Collections.Generic.List<float[]>();var triangles=new System.Collections.Generic.List<int>();
+        for(int i=0;i<=sides;i++)
+        {
+            double a=i%sides*Math.Tau/sides;
+            foreach(float y in new[]{0f,2f})points.Add(new[]{(float)Math.Sin(a),y,(float)Math.Cos(a)});
+        }
+        points.Add(new[]{0f,0,0});points.Add(new[]{0f,2,0});int floor=points.Count-2,lid=points.Count-1;
+        for(int i=0;i<sides*2;i+=2)triangles.AddRange(new[]{i,i+2,i+3,i,i+3,i+1,lid,i+1,i+3,floor,i+2,i});
+        return new(){Vertices=points.ToArray(),Triangles=triangles.ToArray(),SmoothAngle=smooth};
+    }
+
+    void CheckSmoothing(Action<bool,string> check)
+    {
+        // Normals as the finished GLB brings them back.
+        (Vector3 Point,Vector3 Normal)[] Baked(AiMeshGeometry geometry)
+        {
+            var model=AssetRuntimeCache.ReadModel(AgentBuildMesh("drum","Drum",geometry).ModelPath!);
+            try
+            {
+                var arrays=Descendants(model).OfType<MeshInstance3D>().Single().Mesh.SurfaceGetArrays(0);
+                return arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array().Zip(arrays[(int)Mesh.ArrayType.Normal].AsVector3Array()).ToArray();
+            }
+            finally{model.Free();}
+        }
+        static bool Radial((Vector3 Point,Vector3 Normal) v)=>v.Normal.DistanceTo(new Vector3(v.Point.X,0,v.Point.Z))<.01f;
+        static bool Level((Vector3 Point,Vector3 Normal) v)=>Math.Abs(v.Normal.Y)<.01f;
+        var smooth=Baked(Drum(12,40));var rim=smooth.Where(v=>Math.Abs(v.Point.X)+Math.Abs(v.Point.Z)>.1f).ToArray();
+        check(rim.Where(Level).Any()&&rim.Where(Level).All(Radial),"a column is round all the way, across its texture seam too");
+        check(rim.Where(v=>!Level(v)).Any()&&rim.Where(v=>!Level(v)).All(v=>Math.Abs(v.Normal.Y)>.99f),"its lid meets the side in a sharp edge");
+        check(Baked(Drum(12,0)).Where(Level).All(v=>!Radial(v)),"without an angle every face stays flat");
+        check(Baked(Drum(12,20)).Where(Level).All(v=>!Radial(v)),"a smaller angle keeps the faces apart");
+        var marked=Drum(12,40);marked.SharpEdges=new[]{new[]{6,7}};var edge=marked.Vertices[6];
+        var beside=Baked(marked).Where(v=>Level(v)&&v.Point.DistanceTo(new Vector3(edge[0],edge[1],edge[2]))<.001f).ToArray();
+        check(beside.Length==2&&beside.All(v=>!Radial(v)),"a marked edge stays sharp");
+        var given=Drum(12,40);given.Normals=given.Vertices.Select(_=>new[]{0f,3f,0f}).ToArray();
+        check(Baked(given).All(v=>v.Normal.DistanceTo(Vector3.Up)<.001f),"given normals are used as they are");
+        var turned=Drum(12,40);(turned.Triangles[1],turned.Triangles[2])=(turned.Triangles[2],turned.Triangles[1]);
+        check(Baked(turned).All(v=>v.Normal.IsFinite()&&v.Normal.LengthSquared()>.9f),"a face turned the wrong way does not spoil the normals");
+    }
+
+    void CheckWrittenParts(Action<bool,string> check)
+    {
+        System.Text.Json.Nodes.JsonObject Call(string tool,object arguments)
+        {
+            var args=System.Text.Json.JsonSerializer.SerializeToNode(arguments,AiDirectorClient.Json)!.AsObject();
+            var result=tool=="get_scene"?McpScene(args):McpEdit(args,default);
+            return System.Text.Json.Nodes.JsonNode.Parse(result["content"]![0]!["text"]!.GetValue<string>())!.AsObject();
+        }
+        System.Text.Json.Nodes.JsonNode Edit(params object[] operations)=>Call("apply_edits",new{expectedRevision=McpDocumentRevision(),operations});
+        System.Text.Json.Nodes.JsonNode Part(string id)=>Call("get_scene",new{query=id,includeBase=true})["objects"]!.AsArray().Single()!;
+        object Shape(double height)
+        {
+            var drum=Drum(12,40);foreach(var point in drum.Vertices)point[1]*=(float)height/2;
+            return new{vertices=drum.Vertices,triangles=drum.Triangles,smoothAngle=drum.SmoothAngle};
+        }
+        Edit(new{op="create_mesh",id="pillar-1",geometry=Shape(2),color=new[]{.2f,.4f,.6f}},new{op="create_mesh",id="pillar-2",geometry=Shape(2),position=new[]{3f,0,0}});
+        check(Part("pillar-1")["base"]!["model"]!.GetValue<string>()==Part("pillar-2")["base"]!["model"]!.GetValue<string>(),"equal shapes share one model");
+        Edit(new{op="key_property",id="pillar-1",path="Transform.Position.X",time=1,value=2});
+        string before=Part("pillar-2").ToJsonString();
+        Edit(new{op="replace_model",id="pillar-1",scope="this",geometry=Shape(3)});
+        var data=_entries.Single(e=>e.Data.Id=="pillar-1").Data;
+        check(Math.Abs(Part("pillar-1")["bounds"]!["max"]![1]!.GetValue<float>()-3)<.001f&&data.Appearance.ColorOverride![2]>.59f&&AnimationBindings("pillar-1").Single(b=>b.Path=="Transform.Position.X").Curve()!.Keys.Count>0&&data.ModelSource==null,
+            "written geometry replaces a model and keeps the ID, color and keys");
+        check(Part("pillar-2").ToJsonString()==before,"the other object with the same shape stays");
+        Edit(new{op="set_item",id="pillar-1",name="Tall pillar",position=new[]{5f,0,0},color=new[]{1f,0,0}});
+        check(Part("pillar-1")["name"]!.GetValue<string>()=="Tall pillar"&&Part("pillar-1")["base"]!["position"]![0]!.GetValue<float>()==5&&AnimationBindings("pillar-1").Single(b=>b.Path=="Transform.Position.X").Curve()!.Keys.Count==1,
+            "stored values change without adding keys");
+        string camera=ActiveCameraId;Edit(new{op="set_item",id=camera,position=new[]{1f,2,3},focalLength=50});
+        var shown=Call("get_scene",new{includeBase=true})["cameras"]!.AsArray().Single(c=>c!["id"]!.GetValue<string>()==camera)!;
+        check(shown["base"]!["focalLength"]!.GetValue<float>()==50&&shown["position"]![2]!.GetValue<float>()==3,"so do the values of a camera");
+        string revision=McpDocumentRevision(),message="";
+        try{Edit(new{op="set_item",id="pillar-1",position=new[]{9f,0,0}},new{op="create_mesh",id="flat",geometry=new{vertices=new[]{new[]{0,0,0},new[]{1,0,0},new[]{2,0,0}},triangles=new[]{0,1,2}}});}
+        catch(ArgumentException error){message=error.Message;}
+        check(message.Contains("create_mesh flat",StringComparison.Ordinal)&&McpDocumentRevision()==revision,"an error in a batch names its operation and changes nothing");
     }
 }

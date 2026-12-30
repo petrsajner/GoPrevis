@@ -36,6 +36,9 @@ internal static class EditorToolCatalog
         ("depth",Number()),("materialObjectId",Text()),("materialPart",Text()),("materialSurface",Type("integer")));
     static JsonObject Geometry() => Fields("vertices triangles",
         ("vertices",Items(XYZ())),("triangles",Items(Type("integer"))),("uvs",Items(Vector(2))),
+        ("smoothAngle",new JsonObject {["type"]="number",["description"]="Faces meeting at a smaller angle in degrees look like one curved surface, e.g. 40 for a column. Without it every face is flat."}),
+        ("sharpEdges",Items(new JsonObject {["type"]="array",["minItems"]=2,["maxItems"]=2,["items"]=Type("integer"),["description"]="Two vertex indices of an edge that stays sharp."})),
+        ("normals",Items(XYZ())),
         ("materialObjectId",Text()),("materialPart",Text()),("materialSurface",Type("integer")));
     static JsonObject Operations()
     {
@@ -48,7 +51,7 @@ internal static class EditorToolCatalog
             Edit("create_image_plane","image width height",("image",Text("Project-relative path to a local image (.png, .jpg, .jpeg, .webp, .bmp) inside the saved project folder, e.g. 'oberon_clean.png'. Packed directly inside the generated GLB.")),("width",Number()),("height",Number()),("name",Text()),("position",XYZ()),("rotation",XYZ()),("scale",XYZ()),("unshaded",Type("boolean")),("doubleSided",Type("boolean")),("alphaMode",Text("opaque, alpha, or scissor")),("uvRect",Vector(4)),("roughness",Number()),("metallic",Number())),
             Edit("set_part_visibility","part visible",("part",Text("Part path returned by inspect_object.")),("visible",Type("boolean"))),
             Edit("override_part_material","part",("part",Text("Part path returned by inspect_object.")),("surfaceIndex",Type("integer")),("image",Text("Project-relative path to an image inside the saved project folder, bundled into .assets on Save/Save As.")),("color",Items(Number())),("unshaded",Type("boolean")),("doubleSided",Type("boolean")),("alphaMode",Text("opaque, alpha, or scissor")),("roughness",Number()),("metallic",Number()),("uvScale",Vector(2)),("uvOffset",Vector(2)),("clear",Type("boolean"))),
-            Edit("replace_model","",("file",Text("Project-relative .glb. Without it the file the model was imported from is read again.")),("scope",Text("all (every object and state with this model, the default) or this (only this object)")),("stateChangeId",Text("Replace the other model of this state change instead of the object's own one.")),("partMap",new JsonObject{["type"]="object",["description"]="Old part to new part, for parts with settings that were not recognised."}),("drop",Items(Text("Part whose settings are given up on purpose.")))),
+            Edit("replace_model","",("geometry",Geometry()),("file",Text("Project-relative .glb. Without it the file the model was imported from is read again.")),("scope",Text("all (every object and state with this model, the default) or this (only this object)")),("stateChangeId",Text("Replace the other model of this state change instead of the object's own one.")),("partMap",new JsonObject{["type"]="object",["description"]="Old part to new part, for parts with settings that were not recognised."}),("drop",Items(Text("Part whose settings are given up on purpose.")))),
             Edit("set_state","",("name",Text()),("notes",Text()),("copyFrom",Text("State whose changes a new one starts with."))),
             Edit("remove_state",""),
             Edit("set_working_state",""),
@@ -57,6 +60,7 @@ internal static class EditorToolCatalog
             Edit("set_check","",("name",Text()),("cameraId",Text()),("stateId",Text("State to check, or scene for the shared scene.")),("start",Number()),("end",Number()),("expect",Text("visible (in the picture and not covered, the default), in_frame (may be covered) or hidden (must not be seen)")),("points",Items(Fields("",("name",Text()),("objectId",Text()),("part",Text()),("bone",Text()),("position",XYZ())))),("allowBlockers",Items(Text("Object that may cover the points on purpose.")))),
             Edit("remove_check",""),
             Edit("remove_item",""),
+            Edit("set_item","",("name",Text()),("position",XYZ()),("rotation",XYZ()),("scale",XYZ()),("color",XYZ()),("focalLength",Number())),
             Edit("set_shot","",("duration",Number()),("fps",Number()),("width",Type("integer")),("height",Type("integer"))),
             Edit("set_shots","shots",("shots",Items(Fields("cameraId start end",("id",Text("Keep the id of an existing shot. Omit it for a new one.")),("name",Text()),("cameraId",Text()),("start",Number()),("end",Number()),("stateId",Text("State of the scene in this shot. Without it an existing shot keeps its state.")),("notes",Text("Storyboard notes: action, dialogue.")))))),
             Edit("set_sounds","sounds",("sounds",Items(Fields("start",("id",Text("Keep the id of an existing sound. Omit it for a new one.")),("name",Text()),("path",Text("Absolute path of a sound or video file. An existing sound keeps its file without it.")),("start",Number()),("offset",Number()),("duration",Number()),("volumeDb",Number()),("muted",Type("boolean")))))),
@@ -109,7 +113,7 @@ internal static class EditorToolCatalog
             tools.Add(new JsonObject { ["name"]=name, ["description"]=description, ["inputSchema"]=schema,
                 ["annotations"]=new JsonObject {["readOnlyHint"]=readOnly,["openWorldHint"]=false} });
         }
-        Add("get_scene","Inspect the live document, including unsaved edits, selectedId, camera, playhead and evaluated world bounds in metres. Y up, camera forward -Z. Page objects with offset/limit. Use revision for edits.",Fields("",("query",Text()),("offset",Type("integer")),("limit",Type("integer"))),true);
+        Add("get_scene","Inspect the live document, including unsaved edits, selectedId, camera, playhead and evaluated world bounds in metres. Y up, camera forward -Z. Page objects with offset/limit. Use revision for edits.",Fields("",("query",Text()),("offset",Type("integer")),("limit",Type("integer")),("includeBase",new JsonObject {["type"]="boolean",["description"]="Add each object's stored values without keys and states: local position, rotation, scale, color and the content key of its model. Cameras: position, rotation and focalLength."})),true);
         Add("open_project","Open a local .goprevis project or .goprevispack archive by absolute path. Call get_scene first and pass its revision. If the current scene has unsaved edits, save it before switching.",Fields("path expectedRevision",("path",Text()),("expectedRevision",Text())),false);
         Add("save_project","Save the current named project or archive with its live edits. For an untitled scene use save_project_as. Pass the revision from get_scene or apply_edits.",Fields("expectedRevision",("expectedRevision",Text())),false);
         Add("save_project_as","Save the current scene as a new .goprevis project or .goprevispack archive at an absolute local path. The newly saved copy becomes the active project. Choose an unused filename.",Fields("path expectedRevision",("path",Text()),("expectedRevision",Text())),false);

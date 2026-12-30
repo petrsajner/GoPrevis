@@ -35,10 +35,15 @@ public partial class GoPrevisApp
                 continue;
             }
             if(propertyOps.Count!=0)throw new ArgumentException("Put operations that add or change items before those that write keys (set_property, key_property, import_motion, attach_object, release_object and hand-overs).");
-            if(kind=="replace_model")results.Add(StageModelReplacement(staged,id,op));
-            else if(kind is "set_state" or "remove_state" or "set_working_state" or "set_state_change" or "remove_state_change")StageState(staged,kind,id,op,results);
-            else if(kind is "set_check" or "remove_check")StageCheck(staged,kind,id,op);
-            else StageMcpOperation(staged,kind,id,op);
+            try
+            {
+                if(kind=="replace_model")results.Add(StageModelReplacement(staged,id,op));
+                else if(kind is "set_state" or "remove_state" or "set_working_state" or "set_state_change" or "remove_state_change")StageState(staged,kind,id,op,results);
+                else if(kind is "set_check" or "remove_check")StageCheck(staged,kind,id,op);
+                else StageMcpOperation(staged,kind,id,op);
+            }
+            // In a batch of many operations the message alone does not say which one it is about.
+            catch(ArgumentException error) when(operations.Count>1&&!error.Message.Contains(id,StringComparison.Ordinal)){throw new ArgumentException($"{error.Message} ({kind} {id})",error);}
             structural=true;
         }
         double oldTime=_time;
@@ -202,6 +207,24 @@ public partial class GoPrevisApp
                     if(focusTarget!=""&&doc.Objects.All(o=>o.Id!=focusTarget))throw new ArgumentException("Unknown focus target: "+focusTarget);
                     optics.FocusTargetId=focusTarget;
                 }
+                return;
+            case "set_item":
+                // Stored values only. Keys, paths, tracking and states stay as they are.
+                if(item==null&&camera==null)throw new ArgumentException("Unknown object or camera: "+id);
+                float[] moveTo=VectorArg("position"),rotationTo=VectorArg("rotation"),scaleTo=VectorArg("scale"),colorTo=VectorArg("color");
+                AiVector(moveTo,"Position");AiVector(rotationTo,"Rotation");AiVector(scaleTo,"Scale",scale:true);AiVector(colorTo,"Color");
+                if(camera!=null)
+                {
+                    if(scaleTo.Length>0||colorTo.Length>0)throw new ArgumentException("A camera has no scale or color.");
+                    if(op.ContainsKey("name"))camera.Name=label;
+                    if(moveTo.Length==3)camera.Position=moveTo;if(rotationTo.Length==3)camera.Rotation=rotationTo;
+                    if(op.ContainsKey("focalLength"))camera.FocalLength=(float)McpNumber(op,"focalLength") is >0 and var lens?lens:throw new ArgumentException("Camera lens must be a positive number of millimetres.");
+                    return;
+                }
+                if(op.ContainsKey("focalLength"))throw new ArgumentException("Only a camera has a focal length.");
+                if(op.ContainsKey("name"))item!.Name=label;
+                if(moveTo.Length==3)item!.Position=moveTo;if(rotationTo.Length==3)item!.Rotation=rotationTo;if(scaleTo.Length==3)item!.Scale=scaleTo;
+                if(colorTo.Length==3){item!.Appearance??=new();item.Appearance.ColorOverride=colorTo;}
                 return;
             case "remove_item":
                 if(camera!=null && doc.Cameras.Count==1)throw new ArgumentException("The shot needs a camera. Add a replacement before removing this one.");

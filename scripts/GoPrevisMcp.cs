@@ -250,6 +250,8 @@ public partial class GoPrevisApp
     JsonObject McpScene(JsonObject args)
     {
         var (query,offset,limit)=McpPage(args);
+        var stored=args["includeBase"]?.GetValue<bool>()==true?Snapshot():null;
+        var storedObjects=stored?.Objects.ToDictionary(o=>o.Id,StringComparer.Ordinal);
         var matched=_entries.Where(e=>e.Data.Name.Contains(query,StringComparison.OrdinalIgnoreCase)||e.Data.Id==query).ToArray();
         var objects=matched.Skip(offset).Take(limit).Select(e=>
         {
@@ -257,14 +259,15 @@ public partial class GoPrevisApp
             return new {id=e.Data.Id,name=e.Data.Name,kind=e.Data.Kind,assetId=e.Data.LibraryModelId,
                 position=Array3(e.Node.GlobalPosition),rotation=Array3(e.Node.GlobalRotationDegrees),scale=Array3(e.Node.Scale),
                 parent=ParentIdAt(e.Data,_time) is {Length:>0} holder?holder:null, attachments=e.Data.Attachments.Count>0?DescribeAttachments(e):null, visible=e.Shown, hiddenBy=VisibilityReason(e).HiddenBy, model=e.Data.ModelSource==null?null:ModelLabel(e.Data.ModelPath,e.Data.ModelSource), bounds=new {min=Array3(b.Position),max=Array3(b.End)},
-                pathPoints=e.Data.Path.Points.Count,faceTravel=e.Data.Path.OrientToPath,motionClips=e.Data.MotionClips.Count};
+                pathPoints=e.Data.Path.Points.Count,faceTravel=e.Data.Path.OrientToPath,motionClips=e.Data.MotionClips.Count,
+                @base=storedObjects?.GetValueOrDefault(e.Data.Id) is {} d?new{position=d.Position,rotation=d.Rotation,scale=d.Scale,color=d.Appearance?.ColorOverride,model=d.Kind=="imported"&&AssetLocator.Exists(d.ModelPath)?AssetRuntimeCache.ContentKey(d.ModelPath!):null}:null};
         });
         string revision=McpDocumentRevision();
         return McpResult(new {project=ProjectDisplayName,projectPath=_projectPath,editorPid=System.Environment.ProcessId,version=AppVersion,mcpUrl=_mcpHttp?.EndpointUrl,revision,unsaved=_projectDirty,selectedId=McpSelection,
             activeCameraId=ActiveCameraId,time=_time,duration=_duration,fps=_fps,width=ProjectResolution.X,height=ProjectResolution.Y,totalObjects=matched.Length,offset,workingStateId=_states.Count==0?null:_workingStateId==""?"scene":_workingStateId,states=_states.Count==0?null:_states.Select(s=>new{id=s.Id,name=s.Name}),
             shots=PlacedShots().Select(s=>new{id=s.Shot.Id,name=s.Shot.Name,cameraId=s.Shot.CameraId,start=s.Shot.Start,end=s.Shot.End,stateId=s.Shot.StateId==""?null:s.Shot.StateId,cutStart=s.CutStart,notes=s.Shot.Notes}),sounds=_sounds.Select(s=>new{id=s.Id,name=s.Name,path=s.Path,start=s.Start,offset=s.Offset,duration=s.Duration,volumeDb=s.Volume,muted=s.Muted,problem=FileOf(s).Problem}),
             coordinates="Y up; metres; Euler degrees; camera looks down local -Z",objects,
-            cameras=_cameras.Select(c=>new{id=c.Id,name=c.Name,position=Array3(c.Rig.GlobalPosition),rotation=Array3(c.Rig.GlobalRotationDegrees),forward=Array3(-c.Rig.ShotCamera.GlobalBasis.Z.Normalized()),lens=c.Rig.FocalLengthMm,optics=c.Optics})});
+            cameras=_cameras.Select(c=>new{id=c.Id,name=c.Name,position=Array3(c.Rig.GlobalPosition),rotation=Array3(c.Rig.GlobalRotationDegrees),forward=Array3(-c.Rig.ShotCamera.GlobalBasis.Z.Normalized()),lens=c.Rig.FocalLengthMm,optics=c.Optics,@base=stored?.Cameras.FirstOrDefault(k=>k.Id==c.Id) is {} d?new{position=d.Position,rotation=d.Rotation,focalLength=d.FocalLength}:null})});
     }
     JsonObject McpProperties(JsonObject args)
     {

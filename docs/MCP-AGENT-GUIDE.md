@@ -39,7 +39,9 @@ For example, the following batch builds a 1.2-metre-wide door panel with clipped
 
 Check the join from the side, the open silhouette from above and the result from the actual shot camera at the beginning, turn and end. For an enclosed room, a plan below the lintel shows the remaining clear width. Use `save_project_as` with a new archive name when a single transferable file is needed.
 
-For a faceted finial, folded canopy or other nonplanar shape, use `create_mesh`. Supply `geometry.vertices` in local XYZ metres and `geometry.triangles` as a flat list of zero-based indices, counterclockwise when viewed from outside. Supply one pair in `geometry.uvs` per vertex for custom texture placement. Duplicate a vertex when its UV differs across a seam. The same material reference fields work on this geometry. Each creation makes an independent static mesh with animatable object properties.
+For a faceted finial, folded canopy or other nonplanar shape, use `create_mesh`. Supply `geometry.vertices` in local XYZ metres and `geometry.triangles` as a flat list of zero-based indices, counterclockwise when viewed from outside. Supply one pair in `geometry.uvs` per vertex for custom texture placement. Duplicate a vertex when its UV differs across a seam. The same material reference fields work on this geometry. Each creation makes an independent static mesh with animatable object properties. Faces are flat unless `geometry.smoothAngle` is set: faces that meet at a smaller angle then look like one curved surface, and `geometry.sharpEdges` lists edges, as pairs of vertex indices, that stay sharp.
+
+For a whole set with columns, stairs, curtains or railings, write a script with the `goprevis` Python SDK instead of long lists of triangles; see [Model a set with Python](PYTHON-SDK.md), topic `agent/python`. It can be run again after a change and keeps what somebody adjusted by hand.
 
 ## World space and timing
 

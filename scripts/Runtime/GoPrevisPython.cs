@@ -10,7 +10,7 @@ namespace GoPrevis;
 
 internal sealed record PythonEnvironmentStatus(
     string Status, string Message, string ApplicationDirectory, string ExpectedExecutable,
-    string? SetupExecutable, string? Python = null, string? Numpy = null, string? Pillow = null)
+    string? SetupExecutable, string? Python = null, string? Numpy = null, string? Pillow = null, string? Sdk = null)
 {
     public bool Ready => Status == "ready";
     public string? Executable => Ready ? ExpectedExecutable : null;
@@ -66,12 +66,12 @@ internal static class GoPrevisPython
                 string? Value(string key) => report.TryGetProperty(key,out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
                 if (process.ExitCode != 0 || !report.TryGetProperty("ready", out var ready) || ready.ValueKind != JsonValueKind.True)
                     return Result("needs_repair", Value("error") ?? "The Python package check failed.");
-                string? py = Value("python"), numpy = Value("numpy"), pillow = Value("pillow");
-                if (string.IsNullOrWhiteSpace(py) || string.IsNullOrWhiteSpace(numpy) || string.IsNullOrWhiteSpace(pillow) ||
+                string? py = Value("python"), numpy = Value("numpy"), pillow = Value("pillow"), sdk = Value("sdk");
+                if (string.IsNullOrWhiteSpace(py) || string.IsNullOrWhiteSpace(numpy) || string.IsNullOrWhiteSpace(pillow) || string.IsNullOrWhiteSpace(sdk) ||
                     !SameLocation(Value("executable"), python) || !SameLocation(Value("prefix"), environment) ||
                     !SameLocation(Value("basePrefix"), Path.Combine(runtime, "base")))
                     return Result("needs_repair", "The interpreter did not confirm the expected private virtual environment and packages.");
-                return new("ready", "The private Python environment is ready.", app, python, setup, py, numpy, pillow);
+                return new("ready", "The private Python environment is ready.", app, python, setup, py, numpy, pillow, sdk);
             }
             catch (OperationCanceledException)
             {

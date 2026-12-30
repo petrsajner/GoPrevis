@@ -9,6 +9,12 @@ public sealed class AiMeshGeometry
     public float[][] Vertices { get; set; } = Array.Empty<float[]>();
     public int[] Triangles { get; set; } = Array.Empty<int>();
     public float[][] Uvs { get; set; } = Array.Empty<float[]>();
+    /// <summary>Faces that meet at a smaller angle (degrees) share a smooth normal. Zero keeps every face flat.</summary>
+    public double SmoothAngle { get; set; }
+    /// <summary>Pairs of vertex indices whose edge stays sharp whatever its angle.</summary>
+    public int[][] SharpEdges { get; set; } = Array.Empty<int[]>();
+    /// <summary>One local normal per vertex. Given normals win over SmoothAngle.</summary>
+    public float[][] Normals { get; set; } = Array.Empty<float[]>();
     public string? MaterialObjectId { get; set; }
     public string? MaterialPart { get; set; }
     public int? MaterialSurface { get; set; }
@@ -27,8 +33,17 @@ public partial class GoPrevisApp
             : throw new ArgumentException("Vertices must be finite local XYZ coordinates within ±10,000 metres.")).ToArray();
         var uvs = geometry.Uvs.Select(uv => ValidCoordinates(uv, 2) ? new Vector2(uv[0], uv[1])
             : throw new ArgumentException("UV coordinates must be finite pairs within ±10,000.")).ToArray();
+        if (geometry.Normals is { Length: > 0 } && geometry.Normals.Length != vertices.Length)
+            throw new ArgumentException($"Provide one normal per vertex ({vertices.Length}), not {geometry.Normals.Length}, or leave normals out.");
+        var given = (geometry.Normals ?? Array.Empty<float[]>()).Select((n, i) => ValidCoordinates(n, 3) ? new Vector3(n[0], n[1], n[2])
+            : throw new ArgumentException($"Normal {i} must be a finite XYZ direction.")).ToArray();
+        if (!double.IsFinite(geometry.SmoothAngle)) throw new ArgumentException("smoothAngle must be a number of degrees.");
+        foreach (var edge in geometry.SharpEdges ?? Array.Empty<int[]>())
+            if (edge is not { Length: 2 } || edge.Any(i => (uint)i >= vertices.Length))
+                throw new ArgumentException("Each sharp edge is a pair of vertex indices, e.g. [4, 5].");
         Material? material = AgentSurfaceMaterial(geometry.MaterialObjectId, geometry.MaterialPart, geometry.MaterialSurface);
 
+        var faces = new Vector3[geometry.Triangles.Length / 3];
         using var surface = new SurfaceTool();
         surface.Begin(Mesh.PrimitiveType.Triangles);
         surface.SetMaterial(material ?? new StandardMaterial3D { ResourceName = "Mesh finish" });
@@ -42,11 +57,16 @@ public partial class GoPrevisApp
             var cross = first.Cross(second);
             if (cross.LengthSquared() <= 1e-12 * (double)first.LengthSquared() * second.LengthSquared())
                 throw new ArgumentException($"Triangle {i / 3} has coincident or collinear vertices.");
-            var normal = cross.Normalized();
+            faces[i / 3] = cross.Normalized();
+        }
+        var corners = given.Length == 0 && geometry.SmoothAngle > 0
+            ? MeshSmoothing.CornerNormals(vertices, geometry.Triangles, faces, geometry.SmoothAngle, geometry.SharpEdges ?? Array.Empty<int[]>()) : null;
+        for (int i = 0; i < geometry.Triangles.Length; i += 3)
+        {
             // The API uses counterclockwise outward faces. Godot's front faces are clockwise.
-            AddVertex(a, normal);
-            AddVertex(c, normal);
-            AddVertex(b, normal);
+            AddVertex(i);
+            AddVertex(i + 2);
+            AddVertex(i + 1);
         }
         surface.Index();
         surface.GenerateTangents();
@@ -61,11 +81,12 @@ public partial class GoPrevisApp
         }
         finally { root.Free(); }
 
-        void AddVertex(int index, Vector3 normal)
+        void AddVertex(int corner)
         {
-            Vector3 point = vertices[index];
-            surface.SetNormal(normal);
-            surface.SetUV(uvs.Length > 0 ? uvs[index] : ProjectUv(point, normal));
+            int index = geometry.Triangles[corner];
+            Vector3 point = vertices[index], face = faces[corner / 3];
+            surface.SetNormal(given.Length > 0 && given[index].LengthSquared() > 1e-12f ? given[index].Normalized() : corners?[corner] ?? face);
+            surface.SetUV(uvs.Length > 0 ? uvs[index] : ProjectUv(point, face));
             surface.AddVertex(point);
         }
     }

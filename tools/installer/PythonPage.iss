@@ -64,7 +64,7 @@ procedure InitializePythonPage;
 begin
   PythonPage := CreateCustomPage(wpSelectDir, 'Python environment',
     'Choose whether to install the private environment used for scripting.');
-  PythonPageLabel(0, 36, 'Python, NumPy and Pillow run in a virtual environment inside GoPrevis. All installation files are included for offline use.');
+  PythonPageLabel(0, 36, 'Python, NumPy, Pillow and the GoPrevis SDK run in a virtual environment inside GoPrevis. All installation files are included for offline use.');
   PythonStatus := PythonPageLabel(42, 18, '');
   PythonStatus.Font.Style := [fsBold];
   PythonPageLabel(61, 26, '{#RuntimeLabel} (64-bit)');

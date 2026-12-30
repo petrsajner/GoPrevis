@@ -107,9 +107,11 @@ def repair():
             invoke([BASE, "-I", "-B", "-m", "venv", "--copies", ENVIRONMENT], env)
             invoke([PYTHON, "-I", "-B", "-m", "pip", "--isolated", "--disable-pip-version-check",
                     "install", "--no-index", "--no-deps", "--no-cache-dir", "--no-compile", *wheels], env)
+            # The GoPrevis SDK stays readable next to the environment, which finds it from any script.
+            (ENVIRONMENT / "Lib" / "site-packages" / "goprevis-sdk.pth").write_text("../../../sdk\n", encoding="ascii")
             healthy = check(env)
             if not healthy:
-                raise RuntimeError("The new virtual environment did not pass the NumPy and Pillow check.")
+                raise RuntimeError("The new virtual environment did not pass the NumPy, Pillow and GoPrevis SDK check.")
         except BaseException:
             if ENVIRONMENT.exists():
                 shutil.rmtree(ENVIRONMENT)

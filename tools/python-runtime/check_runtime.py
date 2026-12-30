@@ -45,7 +45,11 @@ def check():
             if decoded.getpixel((1, 1)) != (3, 14, 10):
                 raise RuntimeError("The Pillow PNG check failed.")
 
-    return {"ready": True, **versions, "architecture": "x64", "executable": sys.executable,
+    import goprevis
+    if Path(goprevis.__file__).resolve().parent != root / "sdk" / "goprevis":
+        raise RuntimeError("The GoPrevis SDK was loaded from outside this GoPrevis installation.")
+
+    return {"ready": True, **versions, "sdk": goprevis.__version__, "architecture": "x64", "executable": sys.executable,
             "prefix": sys.prefix, "basePrefix": sys.base_prefix}
 
 

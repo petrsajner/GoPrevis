@@ -67,6 +67,8 @@ Removing a motion preserves the actor's path, transforms and additive pose layer
 
 ## AI Director
 
+A set can also be written as a Python script with the `goprevis` SDK of the private Python environment (`tools/sdk`, [guide](docs/PYTHON-SDK.md)). It works through the MCP server of the open editor.
+
 For extensions to an existing set, choose **Edit current scene**. The director can inspect the space behind a shot camera, render a top section through a roof and look closely at a named mesh. It can measure existing parts, reuse their geometry and materials, extrude a new planar outline into a solid or construct a custom triangle mesh from local vertices and UV coordinates. It can repeat a view on its staged draft to check the changes before applying them. The original camera and playhead are restored after inspection. The same construction operations are available through MCP. [Agent workflows](docs/MCP-AGENT-GUIDE.md)
 
 The default is **GPT-6.2 Sol / High through OpenRouter**. Featured alternatives are GPT-6.2 Astra, Claude Fable 5.2 and Gemini 4 Neon. Budget choices are GPT-6 Luna, Claude Haiku 5.5 and Gemini 3.8 Flash. Existing direct OpenAI and Google connections remain available. Choose **Browse models…** to search compatible OpenRouter models by display name, provider or model ID and select a result. AI Director stores the canonical model ID for later requests.

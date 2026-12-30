@@ -102,7 +102,7 @@ var
 begin
   if Step <> ssPostInstall then Exit;
   Directory := PythonFolder;
-  WizardForm.StatusLabel.Caption := 'Creating the Python virtual environment and testing NumPy and Pillow…';
+  WizardForm.StatusLabel.Caption := 'Creating the Python virtual environment and testing its packages…';
   WizardForm.StatusLabel.Update;
   if ExecAndLogOutput(Directory + '\base\python.exe', '-I -B "' + Directory + '\manage_runtime.py" install',
       Directory, SW_HIDE, ewWaitUntilTerminated, Code, nil) and (Code = 0) and
@@ -133,13 +133,13 @@ begin
     PreviousState := PythonHealth(PythonFolder);
     WizardForm.ReadyMemo.Text := 'Environment status: ' + PythonStatusText(PreviousState) + #13#10#13#10 +
       '{#RuntimeLabel} (64-bit)' + #13#10 + PythonFolder + #13#10#13#10 +
-      'Setup will create a private virtual environment and check NumPy and Pillow. Close any scripts using the existing environment before continuing.';
+      'Setup will create a private virtual environment and check its packages. Close any scripts using the existing environment before continuing.';
     if PreviousState = PythonMissing then WizardForm.NextButton.Caption := '&Install environment'
     else WizardForm.NextButton.Caption := '&Repair environment';
   end;
   if Id = wpFinished then begin
     if RuntimeFailed then WizardForm.FinishedLabel.Caption := 'Setup could not create a working Python environment. Close any scripts using this environment and run the repair again.'
-    else WizardForm.FinishedLabel.Caption := 'The GoPrevis virtual environment is ready. Python, NumPy and Pillow passed their checks.';
+    else WizardForm.FinishedLabel.Caption := 'The GoPrevis virtual environment is ready. Python, NumPy, Pillow and the GoPrevis SDK passed their checks.';
   end;
 end;
 

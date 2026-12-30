@@ -4,7 +4,7 @@
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <Nullable>enable</Nullable>
     <RootNamespace>GoPrevis</RootNamespace>
-    <Version>0.33.1</Version>
+    <Version>0.34.0</Version>
     <Authors>Petr Sajner</Authors>
     <Copyright>Copyright © Petr Sajner 2026</Copyright>
     <AnalysisLevel>latest-recommended</AnalysisLevel>
@@ -21,6 +21,7 @@
     <EmbeddedResource Include="docs/WINDOWS-INSTALLATION.md" LogicalName="GoPrevis.Help.Installation.md" />
     <EmbeddedResource Include="docs/MCP.md" LogicalName="GoPrevis.Help.Connection.md" />
     <EmbeddedResource Include="docs/MCP-AGENT-GUIDE.md" LogicalName="GoPrevis.Help.Recipes.md" />
+    <EmbeddedResource Include="docs/PYTHON-SDK.md" LogicalName="GoPrevis.Help.Python.md" />
     <Compile Remove=".tools/**;build/**;output/**;tmp/**;tests/**;tools/**" />
     <Compile Include="tests/GodotIntegration/**/*.cs;tools/content/**/*.cs" Condition="'$(IncludeIntegrationTests)' == 'true'" />
   </ItemGroup>

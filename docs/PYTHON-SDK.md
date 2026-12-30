@@ -1,0 +1,129 @@
+# Model a set with Python
+
+The `goprevis` SDK builds sets for previs in the open editor: shapes, curves and repeated parts instead of hand-made triangles. It comes with the Python environment of GoPrevis and talks to the editor through the same MCP tools. A script holds the parameters of the set. Run it again after a change: only the parts that differ are written, and what somebody moved, painted or framed by hand stays.
+
+The complete sample is `examples/python/pavilion.py`: terrace, balustrade, columns, curtains, ribbed dome and furniture.
+
+## Start
+
+1. Ask `get_python_environment` for the interpreter path, or copy it from **Tools > Python environment…**.
+2. Open GoPrevis with **Allow local AI agents (MCP)** on.
+3. Write a script in the project folder and run it with that interpreter.
+
+```python
+from goprevis import connect, box, cylinder, around
+
+editor = connect()
+with editor.build("Gazebo") as b:
+    stone = b.material("Stone", "#d8cbb0")
+    b.add("Floor", cylinder(3, 0.2, bevel=0.03), stone)
+    b.add("Column", cylinder(0.15, 3), stone, at=(0, 0.2, 0), places=around(8, 2.6))
+    b.camera("Front", (0, 1.7, 11), target=(0, 1.6, 0), lens=35)
+print(b.result)
+editor.preview("front.png", "Gazebo.Front")
+editor.save()
+```
+
+`connect()` finds the running editor. With more editors open, choose one by its project or process: `connect(project="D:/film/Set.goprevis")`, `connect(pid=1234)`. `editors()` lists them. `editor.new(path)` starts an empty project and `editor.open(path)` opens one; both need the current work saved.
+
+Building changes the scene only. `editor.save()` writes the project to disk, `editor.save(path)` saves it under a new name.
+
+## Axes and pivots
+
+- Metres and degrees. X goes right, Y up, and -Z away from a camera that is not turned.
+- Shapes stand on Y = 0 with the pivot in the middle under them. `centered()` moves the pivot to the middle of the shape. `extrude()` keeps the coordinates of its outline, with half of the thickness on each side of Z = 0. Stairs start at Z = 0 and climb towards -Z.
+- `turn` is an angle around Y, or `(X, Y, Z)` like in Properties.
+- `at` and `turn` of `editor.build()` move the whole set.
+
+## Shapes
+
+```python
+from goprevis import *
+
+table_top = box(1.6, 0.05, 0.8, bevel=0.01)
+pillow = box(0.45, 0.45, 0.2, bevel=0.1)
+cone = cylinder(0.5, 1.2, top=0)
+ball = sphere(0.4)
+steps = stairs(5, width=2, rise=0.17, run=0.3)
+bracket = extrude([(0, 0), (0.4, 0), (0.4, 0.1), (0.1, 0.4), (0, 0.4)], depth=0.05)
+```
+
+A bevel larger than half of the shortest side is reduced to that half, with a warning that says so.
+
+**Turned profiles.** `lathe` turns `(radius, height)` points around Y. With `sweep` it makes only a part of the circle and closes it with cut faces.
+
+```python
+column = lathe([(0, 0), (0.29, 0), (0.29, 0.13), (0.18, 0.34), (0.15, 4), (0.3, 4.3), (0, 4.3)])
+niche = lathe([(1, 0), (1.2, 0), (1.2, 2.4), (1, 2.4), (1, 0)], sweep=180)
+dome = lathe([(2, 0), (1.8, 0.8), (1.1, 1.4), (0, 1.7)], ribs=24, rib_depth=0.03, sides=192)
+```
+
+**Curves.** `sweep` leads a closed section of `(right, up)` points along a path, `tube` makes a round bar. Paths come from `arc`, `circle`, `spline` or your own points. A handrail stays level when it climbs; `upright=False` lets the section follow the curve.
+
+```python
+rail = sweep([(-0.05, 0), (0.05, 0), (0.05, 0.06), (-0.05, 0.06)], arc(4, start=20, sweep=320, y=0.9))
+rope = tube(spline([(-1, 2, 0), (0, 1.6, 0), (1, 2, 0)]), radius=0.02)
+```
+
+**Surfaces over sections.** `loft` joins closed sections, usually `oval`. The first and the last stay exactly where they are, so a curtain tied higher keeps both ends. `ribs` makes pleats, `steps` rounds the way between sections.
+
+```python
+def curtain(tie):
+    pleats = dict(ribs=12, rib_depth=0.14, sides=96)
+    return loft([oval(0.36, y=0, **pleats), oval(0.14, y=tie, **pleats), oval(0.5, y=4.4, **pleats)], steps=8)
+
+canopy = loft([oval(1.5, 0.9, 0), oval(0.4, 0.25, 0.3), oval(0.03, 0.02, 0.6)], steps=6)
+```
+
+**Repeating.** `around` gives places on a circle or an arc, `in_line` in a row. `skip` leaves places out, for example the way in. A full circle does not repeat its first place.
+
+```python
+posts = around(12, 4, skip=(0, 1))
+fence = in_line(10, (0.5, 0, 0))
+balusters = cylinder(0.04, 0.8, sides=12).repeat(posts)
+```
+
+`mesh.repeat(places)` makes one object. `b.add(..., places=places)` makes a separate object on every place, named `Column 1`, `Column 2` and so on, which can be moved, painted and animated on its own.
+
+**Own meshes.** `Mesh(vertices, triangles)` takes counterclockwise triangles seen from outside. Every mesh has `moved`, `turned`, `scaled`, `centered`, `flipped`, `with_smooth` and `repeat`, and `a + b` joins two. `flipped()` is for a room or a vault seen from inside. `problems()` lists what will look wrong: triangles without an area, edges shared by more than two faces, neighbours facing opposite sides. A build puts the same list in `result.problems`.
+
+## Smooth surfaces and sharp edges
+
+Faces that meet at a smaller angle than `smooth` look like one curved surface. The shapes set it for themselves: a column is round, its base has clear edges, steps are flat. Change it with `with_smooth(degrees)`; 0 keeps every face flat. `Mesh(..., sharp=[(a, b)])` keeps chosen edges sharp whatever their angle. The same normals are in the editor, the saved project, an exported selection and `render_batch`.
+
+`create_mesh` and `replace_model` of `apply_edits` take the same values directly: `smoothAngle`, `sharpEdges` as pairs of vertex indices, or ready `normals`.
+
+## Run the script again
+
+A part is found by the name of its set and its key, so keep both when you change a script. The result tells what happened:
+
+```text
+created 0, updated 2, removed 0, unchanged 46
+kept as changed by hand: Curtain 2 (color)
+kept as changed by hand: Front (position)
+```
+
+- An updated part keeps its ID, keys, path and attachments.
+- A value changed in the editor stays and is named in the result. `editor.build(name, keep_manual=False)` writes the values of the script again.
+- A part that is no longer in the script is removed, unless somebody changed it by hand.
+- Undo in the editor is not a manual change: the next run writes the part again.
+- A part deleted in the editor also comes back with the next run. Take it out of the script as well, or hide it instead.
+- Large sets are written in several batches, each one Undo step. When somebody works in the scene between two batches, the SDK reads it again, keeps that change and goes on.
+- When another project is opened in the editor meanwhile, the build stops and says so. That project is not changed.
+- An error in the script writes nothing. An error in one batch names the part; batches written before it stay in the scene and the next run continues from them.
+
+What the script has written is remembered in `<project>.build.json` beside the project. Keep it with the project when you move it. Without the file the parts are still found by their IDs, the values that differ are then taken as changed by hand, and the shapes are written again.
+
+## Any other tool
+
+`editor.call(name, **arguments)` calls any MCP tool. `editor.edit(operation, ...)` runs operations of `apply_edits` as one Undo step. `editor.scene()` returns all objects and cameras. `editor.look(position, target)` renders a picture from any place without adding a camera.
+
+`set_item` of `apply_edits` changes stored values of an object or a camera without adding keys: `name`, `position`, `rotation`, `scale`, `color` and `focalLength`.
+
+## Limits
+
+- Materials are named colours. For textures and surface finish use `override_part_material` or an imported model.
+- There are no boolean operations. Overlapping solids are fine for previs; leave openings out of the outline or the row.
+- An outline must not cross itself, and it has no holes.
+- Repeated parts are separate objects with one shared model. Groups and linked copies are not available yet.
+- The SDK does not check whether parts stand on the ground or run into each other. Look at the pictures.
