@@ -1,5 +1,7 @@
 # GoPrevis 0.22.0 Alpha - Fast 3D previs for AI video
 
+Version **0.34.5** adds **Reach**: say where a hand should be and when, and the arm follows. In the Pose panel, for agents, in the Python SDK and in AI Director.
+
 Version **0.34.4** teaches **AI Director** groups, domes with editable values, followed points and hand-overs, and keeps parts in place when they change groups that move.
 
 Version **0.34.3** keeps objects where they stand at the playhead when an agent disconnects a followed point or removes a moving group.
