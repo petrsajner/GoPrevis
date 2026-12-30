@@ -95,6 +95,13 @@ public partial class GoPrevisApp
         foreach (var follow in entry.Data.Follows.Where(which).ToList()) { entry.Data.Follows.Remove(follow); if (follow.Index >= 0) StorePosition(entry.Data, follow.Index, place[follow.Index]); }
     }
 
+    /// <summary>Where an object that follows a point stands at the playhead: in its parent, and in the world for one that loses the parent too.</summary>
+    readonly record struct FollowedPlace(string ParentId, Vector3 Own, Vector3 World)
+    {
+        public float On(ObjectData item, int axis) => ((item.Parent?.TargetId ?? "") == ParentId ? Own : World)[axis];
+    }
+    Dictionary<string, FollowedPlace> FollowedNow() => _entries.Where(e => e.Data.Follows.Count > 0).ToDictionary(e => e.Data.Id, e => new FollowedPlace(e.Data.Parent?.TargetId ?? "", FieldValue(e, "Position"), e.Node.GlobalPosition), StringComparer.Ordinal);
+
     // ---- In a document ----
 
     static void StorePosition(ObjectData item, int axis, float value)
@@ -124,17 +131,23 @@ public partial class GoPrevisApp
 
     /// <summary>
     /// Writes the followed places into the stored positions, so the document says where things stand. A point that no longer
-    /// exists is followed no more when a list for these is given; the object keeps its last place.
+    /// exists is followed no more when a list for these is given; the object keeps the place it had at the playhead.
     /// </summary>
-    ProjectData SettleFollows(ProjectData doc, List<(ObjectData Item, PointFollowData Follow)>? lost = null)
+    ProjectData SettleFollows(ProjectData doc, List<(ObjectData Item, PointFollowData Follow)>? lost = null, IReadOnlyDictionary<string, FollowedPlace>? places = null)
     {
         if (doc.Objects.All(o => o.Follows.Count == 0)) return doc;
         var known = new Dictionary<string, (Transform3D, Vector3)>(StringComparer.Ordinal);
         foreach (var item in doc.Objects.Where(o => o.Follows.Count > 0))
             foreach (var follow in item.Follows.ToList())
-                if (lost != null && doc.Objects.FirstOrDefault(o => o.Id == follow.SourceId)?.Shape == null) { item.Follows.Remove(follow); lost.Add((item, follow)); }
+                if (lost != null && doc.Objects.FirstOrDefault(o => o.Id == follow.SourceId)?.Shape == null) { EndFollow(item, follow, places); lost.Add((item, follow)); }
                 else if (StoredFollowed(doc, item, follow, known) is { } value) StorePosition(item, follow.Index, value);
         return doc;
+    }
+
+    /// <summary>Stored positions know nothing of keys, so the place comes from the shown scene.</summary>
+    static void EndFollow(ObjectData item, PointFollowData follow, IReadOnlyDictionary<string, FollowedPlace>? places)
+    {
+        item.Follows.Remove(follow); if (follow.Index >= 0 && places?.TryGetValue(item.Id, out var place) == true) StorePosition(item, follow.Index, place.On(item, follow.Index));
     }
 
     /// <summary>Whether an object stands where it does because of another one, through parents, hand-overs and followed points.</summary>
@@ -172,7 +185,10 @@ public partial class GoPrevisApp
         return parts.Count == 0 ? "" : $"Position {wanted.Axis} of {item.Name} {string.Join(" and ", parts)}.";
     }
 
-    /// <summary>Lets an object follow a point. Without an offset it stays where it is, or keeps the offset it follows the same point with.</summary>
+    /// <summary>
+    /// Lets an object follow a point. Without an offset it stays where it is at the playhead, or keeps the offset it follows the
+    /// same point with. The scene has to show the document then; see <see cref="NeedsShownScene"/>.
+    /// </summary>
     void StageFollow(ProjectData doc, ObjectData item, PointFollowData wanted, double? offset, bool overwrite)
     {
         var source = doc.Objects.FirstOrDefault(o => o.Id == wanted.SourceId) ?? throw new ArgumentException("Unknown object to follow: " + wanted.SourceId);
@@ -182,18 +198,16 @@ public partial class GoPrevisApp
         if (Depends(doc.Objects, source.Id, item.Id)) throw new ArgumentException($"{item.Name} cannot follow {source.Name}: {(item == source ? "it is the same object" : source.Name + " depends on " + item.Name)}, so they would move each other in a circle. Nothing changed.");
         if (!overwrite && FollowReplaces(doc, item, wanted) is { Length: > 0 } conflict) throw new ArgumentException(conflict + " Give overwrite: true to replace that.");
         if (offset is { } number && !double.IsFinite(number)) throw new ArgumentException("The offset must be a number.");
-        var before = FollowOn(item, wanted.Index); item.Follows.RemoveAll(f => f.Index == wanted.Index);
+        var before = FollowOn(item, wanted.Index);
+        if (offset == null) offset = before?.SamePoint(wanted) == true ? before.Offset
+            : _entries.FirstOrDefault(e => e.Data.Id == item.Id) is { } live && PointInWorld(wanted) is { } point ? Math.Round(PlaceNow(live)[wanted.Index] - (double)InSpaceOf(live, point)[wanted.Index], 6) : 0;
+        item.Follows.RemoveAll(f => f.Index == wanted.Index);
         if (KeyedPositionAxes(doc, item).Contains(wanted.Axis))
         {
             item.PropertyAnimation.Channels.Remove("Transform.Position." + wanted.Axis); foreach (var key in item.TransformAnimation.Position.Where(k => k.Value.Length == 3)) key.Value[wanted.Index] = 0;
             foreach (var change in doc.StateChanges.Where(c => c.TargetId == item.Id)) change.Values.Remove("Transform.Position." + wanted.Axis);
         }
-        wanted.Offset = offset ?? (before?.SamePoint(wanted) == true ? before.Offset : 0); item.Follows.Add(wanted); item.Follows.Sort((a, b) => a.Index - b.Index);
-        if (offset == null && before?.SamePoint(wanted) != true)
-        {
-            if (StoredFollowed(doc, item, wanted) is { } value) wanted.Offset = Math.Round(StoredPosition(item)[wanted.Index] - (double)value, 6);
-            else if (_entries.FirstOrDefault(e => e.Data.Id == item.Id) is { } live && PointInWorld(wanted) is { } point) wanted.Offset = Math.Round(PlaceNow(live)[wanted.Index] - (double)InSpaceOf(live, point)[wanted.Index], 6);
-        }
+        wanted.Offset = offset.Value; item.Follows.Add(wanted); item.Follows.Sort((a, b) => a.Index - b.Index);
         SettleFollows(doc);
     }
 
@@ -201,19 +215,29 @@ public partial class GoPrevisApp
 
     static string FollowAxis(JsonObject op, bool all) => op["axis"]?.GetValue<string>()?.Trim().ToUpperInvariant() is { Length: > 0 } axis ? "XYZ".Contains(axis) && axis.Length == 1 ? axis : throw new ArgumentException("The axis is X, Y or Z.") : all ? "" : "Y";
 
-    void StageFollowOperation(ProjectData doc, string kind, string id, JsonObject op)
+    /// <summary>Whether an operation keeps something where it stands now, which only the shown scene can tell: keys, paths, bones and states count.</summary>
+    static bool NeedsShownScene(ProjectData doc, string kind, string id, JsonObject op)
+    {
+        if (kind == "follow_point") return !op.ContainsKey("offset");
+        if (kind is not ("unfollow_point" or "remove_item" or "replace_model")) return false;
+        bool Changes(string source) => kind == "unfollow_point" || source == id || kind == "replace_model" && (op["scope"]?.GetValue<string>() != "this" || op["alsoIds"] is JsonArray others && others.Any(o => o?.GetValue<string>() == source));
+        return doc.Objects.Any(o => o.Follows.Any(f => Changes(f.SourceId)));
+    }
+
+    /// <returns>What stopped following, for the answer.</returns>
+    JsonObject? StageFollowOperation(ProjectData doc, string kind, string id, JsonObject op, IReadOnlyDictionary<string, FollowedPlace>? places)
     {
         var item = doc.Objects.FirstOrDefault(o => o.Id == id) ?? throw new ArgumentException(doc.Cameras.Any(c => c.Id == id) ? "A camera does not follow points of shapes. Aim it with Look at or Follow of the camera instead." : "Unknown object: " + id);
         string axis = FollowAxis(op, kind == "unfollow_point");
-        if (kind == "unfollow_point") { item.Follows.RemoveAll(f => axis == "" || f.Axis == axis); return; }
-        StageFollow(doc, item, new() { Axis = axis, SourceId = McpText(op, "sourceId"), Point = op["point"]?.GetValue<string>() is { Length: > 0 } point ? point : "top" }, op.ContainsKey("offset") ? McpNumber(op, "offset") : null, op["overwrite"]?.GetValue<bool>() ?? false);
+        if (kind == "unfollow_point") { var ended = item.Follows.Where(f => axis == "" || f.Axis == axis).ToList(); foreach (var follow in ended) EndFollow(item, follow, places); return ended.Count == 0 ? null : DescribeLostFollows(kind, id, ended.Select(f => (item, f)).ToList(), places); }
+        StageFollow(doc, item, new() { Axis = axis, SourceId = McpText(op, "sourceId"), Point = op["point"]?.GetValue<string>() is { Length: > 0 } point ? point : "top" }, op.ContainsKey("offset") ? McpNumber(op, "offset") : null, op["overwrite"]?.GetValue<bool>() ?? false); return null;
     }
 
-    /// <summary>Follows that ended because their point is gone, for the answer of an operation.</summary>
-    static JsonObject DescribeLostFollows(string kind, string id, List<(ObjectData Item, PointFollowData Follow)> lost) => new()
+    /// <summary>Follows that ended, for the answer of an operation.</summary>
+    static JsonObject DescribeLostFollows(string kind, string id, List<(ObjectData Item, PointFollowData Follow)> lost, IReadOnlyDictionary<string, FollowedPlace>? places) => new()
     {
-        ["op"] = kind, ["id"] = id, ["disconnected"] = new JsonArray(lost.Select(l => (JsonNode)new JsonObject { ["id"] = l.Item.Id, ["name"] = l.Item.Name, ["axis"] = l.Follow.Axis, ["sourceId"] = l.Follow.SourceId, ["point"] = l.Follow.Point, ["keeps"] = l.Follow.Index < 0 ? null : StoredPosition(l.Item)[l.Follow.Index] }).ToArray()),
-        ["note"] = "The point these followed is gone. They stay where they were."
+        ["op"] = kind, ["id"] = id, ["disconnected"] = new JsonArray(lost.Select(l => (JsonNode)new JsonObject { ["id"] = l.Item.Id, ["name"] = l.Item.Name, ["axis"] = l.Follow.Axis, ["sourceId"] = l.Follow.SourceId, ["point"] = l.Follow.Point, ["keeps"] = l.Follow.Index < 0 ? null : places?.TryGetValue(l.Item.Id, out var place) == true ? place.On(l.Item, l.Follow.Index) : StoredPosition(l.Item)[l.Follow.Index] }).ToArray()),
+        ["note"] = (kind == "unfollow_point" ? "" : "The point these followed is gone. ") + "They stay where they were at the current time."
     };
 
     object? DescribeFollows(Entry entry) => entry.Data.Follows.Count == 0 ? null

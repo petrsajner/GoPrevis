@@ -23,41 +23,49 @@ public partial class GoPrevisApp
         var propertyOps=new List<(string Kind,string Id,JsonObject Args)>();
         bool structural=false,dryRun=args["dryRun"]?.GetValue<bool>()??false;
         var results=new JsonArray();
-        foreach(var node in operations)
-        {
-            token.ThrowIfCancellationRequested();
-            var op=node as JsonObject ?? throw new ArgumentException("Each operation must be an object.");
-            string kind=McpText(op,"op"),id=McpId(op);
-            GoPrevis.Mcp.EditorToolCatalog.ValidateEdit(op,kind);
-            if(kind is "key_property" or "set_property" or "import_motion" or "attach_object" or "release_object" or "move_hand_over" or "remove_hand_over")
-            {
-                propertyOps.Add((kind,id,op));
-                continue;
-            }
-            if(propertyOps.Count!=0)throw new ArgumentException("Put operations that add or change items before those that write keys (set_property, key_property, import_motion, attach_object, release_object and hand-overs).");
-            try
-            {
-                if(kind=="replace_model")results.Add(StageModelReplacement(staged,id,op));
-                else if(kind is "set_state" or "remove_state" or "set_working_state" or "set_state_change" or "remove_state_change")StageState(staged,kind,id,op,results);
-                else if(kind is "set_check" or "remove_check")StageCheck(staged,kind,id,op);
-                else
-                {
-                    if(kind=="remove_item")ForgetBuilt(staged,id,op);
-                    if(kind is "follow_point" or "unfollow_point")StageFollowOperation(staged,kind,id,op);else StageMcpOperation(staged,kind,id,op);
-                    if(StageGrouping(staged,kind,id,op) is {} note)results.Add(note);
-                }
-            }
-            // In a batch of many operations the message alone does not say which one it is about.
-            catch(ArgumentException error) when(operations.Count>1&&!error.Message.Contains(id,StringComparison.Ordinal)){throw new ArgumentException($"{error.Message} ({kind} {id})",error);}
-            var lost=new List<(ObjectData,PointFollowData)>();SettleFollows(staged,lost);if(lost.Count>0)results.Add(DescribeLostFollows(kind,id,lost));
-            structural=true;
-        }
         double oldTime=_time;
         bool playing=_playing;
         string? selectedObject=_selected?.Data.Id,selectedCamera=_selectedCamera?.Id;
-        bool touched=false;
+        bool touched=false,ahead=false;
+        // What an operation measures in the scene counts from the operations before it.
+        void ShowStaged()
+        {
+            if(!ahead)return;
+            touched=true;ahead=false;StopHistoryPlayback();Restore(AiClone(staged),"",true);SetTime(oldTime);
+        }
         try
         {
+            foreach(var node in operations)
+            {
+                token.ThrowIfCancellationRequested();
+                var op=node as JsonObject ?? throw new ArgumentException("Each operation must be an object.");
+                string kind=McpText(op,"op"),id=McpId(op);
+                GoPrevis.Mcp.EditorToolCatalog.ValidateEdit(op,kind);
+                if(kind is "key_property" or "set_property" or "import_motion" or "attach_object" or "release_object" or "move_hand_over" or "remove_hand_over")
+                {
+                    propertyOps.Add((kind,id,op));
+                    continue;
+                }
+                if(propertyOps.Count!=0)throw new ArgumentException("Put operations that add or change items before those that write keys (set_property, key_property, import_motion, attach_object, release_object and hand-overs).");
+                Dictionary<string,FollowedPlace>? places=null;
+                if(NeedsShownScene(staged,kind,id,op)){ShowStaged();places=FollowedNow();}
+                try
+                {
+                    if(kind=="replace_model")results.Add(StageModelReplacement(staged,id,op));
+                    else if(kind is "set_state" or "remove_state" or "set_working_state" or "set_state_change" or "remove_state_change")StageState(staged,kind,id,op,results);
+                    else if(kind is "set_check" or "remove_check")StageCheck(staged,kind,id,op);
+                    else
+                    {
+                        if(kind=="remove_item")ForgetBuilt(staged,id,op);
+                        if(kind is "follow_point" or "unfollow_point"){if(StageFollowOperation(staged,kind,id,op,places) is {} ended)results.Add(ended);}else StageMcpOperation(staged,kind,id,op);
+                        if(StageGrouping(staged,kind,id,op) is {} note)results.Add(note);
+                    }
+                }
+                // In a batch of many operations the message alone does not say which one it is about.
+                catch(ArgumentException error) when(operations.Count>1&&!error.Message.Contains(id,StringComparison.Ordinal)){throw new ArgumentException($"{error.Message} ({kind} {id})",error);}
+                var lost=new List<(ObjectData,PointFollowData)>();SettleFollows(staged,lost,places);if(lost.Count>0)results.Add(DescribeLostFollows(kind,id,lost,places));
+                structural=ahead=true;
+            }
             StopHistoryPlayback();
             if(structural)
             {
@@ -128,7 +136,7 @@ public partial class GoPrevisApp
                 SetTime(oldTime);
                 RefreshProjectDirtyState();
             }
-            SetPlaying(playing);
+            if(_playing!=playing)SetPlaying(playing);
             throw;
         }
         PushUndoSnapshot(before);

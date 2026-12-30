@@ -120,6 +120,30 @@ public partial class GoPrevisApp
             Check(finial.Follows.Single() is var kept && exported.Objects.Single(o => o.Id == kept.SourceId).Shape?.Type == "dome", "an exported finial takes its dome along");
             LoadProjectFromPath(part); Check(Near(PlacementWorldBounds(_entries.Single(e => e.Data.Name == "Finial")).Position.Y - PlacementWorldBounds(_entries.Single(e => e.Data.Shape != null)).End.Y, -.04), "and stands on it there"); LoadProjectFromPath(file); Edit(new { op = "set_item", id = "dome", shape = new { height = 1.6 } });
 
+            // What moves in time: whatever ends or starts following leaves the finial where it stands at the playhead, on a key and between keys.
+            object Key(string id, string path, double time, double value) => new { op = "key_property", id, path = "Transform." + path, time, value };
+            Edit(Key("dome", "Position.Y", 0, .49), Key("dome", "Position.Y", 1, .79), Key("dome", "Position.Y", 2, .49), Key("dome", "Rotation.X", 0, 0), Key("dome", "Rotation.X", 1, 20), Key("finial", "Position.X", 0, .1), Key("finial", "Position.X", 2, .5));
+            void Keeps(string label, Action act, bool ends = true)
+            {
+                foreach (double time in new[] { 0, .5, 1, 1.37 })
+                {
+                    SetTime(time); var before = Of("finial").Node.GlobalPosition; act(); SetTime(time); var after = Of("finial").Node.GlobalPosition;
+                    Check(before.DistanceTo(after) < .001f && Of("finial").Data.Follows.Count == (ends ? 0 : 1), $"{label} at {time} s: {before} {after}"); Undo(); SetTime(time); Check(Of("finial").Node.GlobalPosition.DistanceTo(before) < .001f, "and Undo at " + time);
+                }
+            }
+            JsonNode Dry(params object[] operations) => Call("apply_edits", new { expectedRevision = McpDocumentRevision(), dryRun = true, operations });
+            Keeps("the source is removed", () => { float own = FieldValue(Of("finial"), "Position").Y; string revision = McpDocumentRevision(); var dry = Dry(new { op = "remove_item", id = "dome" }); Require(McpDocumentRevision() == revision && Of("finial").Data.Follows.Count == 1, "a dry run changes nothing"); var real = Edit(new { op = "remove_item", id = "dome" }); foreach (var answer in new[] { dry, real }) Require(Near(answer["results"]![0]!["disconnected"]![0]!["keeps"]!.GetValue<float>(), own), "the answer says the same place"); });
+            Keeps("an agent disconnects", () => Edit(new { op = "unfollow_point", id = "finial" }));
+            Keeps("the source gets another model", () => Edit(new { op = "replace_model", id = "dome", scope = "this", geometry = spike }));
+            Keeps("the same in the editor", () => ReplaceModel("dome", Of("finial").Data.ModelPath!, false));
+            Keeps("AI Director removes the source", () => ReplaceDocument(CompileAiPlan(new AiScenePlan { Summary = "", RemoveIds = { "dome" } }, false)));
+            Keeps("disconnected in Properties", () => { Pick("finial"); StopFollowing("Y"); });
+            SetTime(1); Edit(new { op = "set_item", id = "dome", shape = new { height = 1.9 } }); var higher = Of("finial").Node.GlobalPosition; Undo(); SetTime(1);
+            Edit(new { op = "set_item", id = "dome", shape = new { height = 1.9 } }, new { op = "remove_item", id = "dome" }); Check(Of("finial").Node.GlobalPosition.DistanceTo(higher) < .001f, "after a change in the same batch it keeps the changed place"); Undo();
+            string calm = McpContentRevision(); SetTime(1); Check(Refused(new { op = "set_item", id = "dome", shape = new { height = 1.9 } }, new { op = "remove_item", id = "dome" }, new { op = "remove_item", id = "nobody" }) != "" && McpContentRevision() == calm && _entries.Any(e => e.Data.Id == "dome"), "a batch that fails after that leaves the scene as it was");
+            Edit(new { op = "unfollow_point", id = "finial" }); Edit(Key("finial", "Position.Y", 0, 2.05), Key("finial", "Position.Y", 1, 3), Key("finial", "Position.Y", 2, 2.05));
+            Keeps("following in place of keys", () => Edit(new { op = "follow_point", id = "finial", sourceId = "dome", overwrite = true }), false); LoadProjectFromPath(file); Edit(new { op = "set_item", id = "dome", shape = new { height = 1.6 } });
+
             // Disconnecting.
             Pick("finial"); StopFollowing("Y"); Check(Of("finial").Data.Follows.Count == 0 && Stand(1.6), "disconnected it stays"); Pick("dome"); _shapeFields["height"].Value = 1.9; Check(Near(Y("finial").Low, 6.44) && Near(Y("dome").High, 6.78), "and the dome changes alone"); Undo(); Undo(); Check(Of("finial").Data.Follows.Count == 1, "Undo connects it again");
             Edit(new { op = "unfollow_point", id = "finial" }); Check(Of("finial").Data.Follows.Count == 0 && Stand(1.6), "an agent disconnects as well"); Undo();

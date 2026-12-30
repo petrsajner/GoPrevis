@@ -1,3 +1,11 @@
+# Development after 0.34.2 — followed points that move in time (GP-021)
+
+Verified on Windows x64 from source, with the tests of this correction and of the edits of agents only.
+
+- **The object stays where it is at the playhead.** With a dome moved by keys, `remove_item`, `unfollow_point` and `replace_model` of an agent, a removal by AI Director and another model in the editor wrote the place without keys: at 1 s the finial fell from 6.99 to 6.69 m. They now measure the shown scene, also after earlier operations of the same batch, and `dryRun` names the same value. **Disconnect** in Properties was right before.
+- **Following in place of keys** without an offset keeps the present place too: +0.26 m at 1 s, where it was −0.04 m.
+- Measured on copies of the two reported projects at 0, 0.5, 1 and 1.37 s: no movement, other axes unchanged at six times, the same after saving and opening, and Undo restores the whole movement. `--follow-test`, now 122 checks, repeats it with a source that also turns.
+
 # GoPrevis 0.34.2 Alpha — objects that follow a point (GP-021)
 
 Verified on Windows x64 from source, with the tests of this change and of the parts it touches.

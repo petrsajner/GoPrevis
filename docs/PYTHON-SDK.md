@@ -165,7 +165,7 @@ with editor.build("Pavilion") as b:
     b.follow("Finial", "Dome", "top", offset=-0.05)
 ```
 
-The editor works this out itself, so the finial moves while somebody drags the height, without running the script. `offset` is in metres along Y, in the group of the part; `axis="x"` or `"z"` follows along another axis. On a followed axis the `at` of the part does not count. An offset changed or a part disconnected in Properties stays that way in later runs, and the result names it `follow Y`. Without a script, `editor.follow(target, source)` connects two objects by ID and leaves them where they are, and `editor.unfollow(target)` disconnects them. `editor.scene()` lists under `follows` what an object follows.
+The editor works this out itself, so the finial moves while somebody drags the height, without running the script. `offset` is in metres along Y, in the group of the part; `axis="x"` or `"z"` follows along another axis. On a followed axis the `at` of the part does not count. An offset changed or a part disconnected in Properties stays that way in later runs, and the result names it `follow Y`. Without a script, `editor.follow(target, source)` connects two objects by ID and `editor.unfollow(target)` disconnects them. Both leave the object where it is at the playhead. `editor.scene()` lists under `follows` what an object follows.
 
 `roof.height_at(0.8)` says how high the dome is 0.8 m from its middle, for something that hangs from it. A dome is a set of numbers, not a mesh; `lathe` makes a vault that can be joined with other meshes.
 

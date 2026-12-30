@@ -344,7 +344,7 @@ public partial class GoPrevisApp
 
     void ReplaceModel(string id, string file, bool all, IReadOnlyDictionary<string, string>? map = null, IReadOnlyCollection<string>? drop = null)
     {
-        var doc = Snapshot(); var plan = PlanModelReplacement(doc, id, file, all); ApplyModelReplacement(doc, plan, map, drop); SettleFollows(doc, new());
+        var doc = Snapshot(); var plan = PlanModelReplacement(doc, id, file, all); ApplyModelReplacement(doc, plan, map, drop); SettleFollows(doc, new(), FollowedNow());
         ReplaceDocument(doc); int count = plan.Objects.Count + plan.Changes.Count; Status($"{plan.From} replaced by {plan.To} in {count} {(count == 1 ? "place" : "places")}.");
     }
 
