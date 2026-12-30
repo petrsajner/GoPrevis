@@ -74,9 +74,10 @@ public partial class GoPrevisApp
 
         _workingViewButton=ToolBtn("Working view","Look around the scene freely (Numpad 0 switches).",()=>{if(_pilot)TogglePilot();else RefreshUnifiedWorkflow();});
         _viewportCameraButton=ToolBtn("Through camera","See and move the active camera (Numpad 0 switches).",()=>{if(!_pilot)TogglePilot();else RefreshUnifiedWorkflow();});
+        _monitorButton=ToolBtn("Picture","A window with the film, or with what the active camera sees (M). The film shows every moment through the camera of its shot.",()=>{ToggleCameraMonitor();ArrangeCameraMonitor();});
         var viewMenu=(MenuButton)BuildViewportViewMenu();ApplyCompact(viewMenu);
         var sep1=new VSeparator();
-        var bar=Row(_arrangeButton,_moveToolButton,_rotateToolButton,_scaleToolButton,_gizmoSpaceButton,_gizmoSnapButton,sep1,_poseToolbarButton,_drawPathButton,_finishPathButton,Space(),_workingViewButton,_viewportCameraButton,viewMenu);
+        var bar=Row(_arrangeButton,_moveToolButton,_rotateToolButton,_scaleToolButton,_gizmoSpaceButton,_gizmoSnapButton,sep1,_poseToolbarButton,_drawPathButton,_finishPathButton,Space(),_workingViewButton,_viewportCameraButton,BuildCameraTools(),_monitorButton,viewMenu);
         bar.AddThemeConstantOverride("separation",2);
         RefreshUnifiedWorkflow();
         return bar;
@@ -91,7 +92,7 @@ public partial class GoPrevisApp
         var normal=CompactStyle(new Color("222228"),padX,4);
         var hover=CompactStyle(new Color("303039"),padX,4);
         var pressed=CompactStyle(new Color("383045"),padX,4);pressed.BorderColor=new Color("706185");pressed.SetBorderWidthAll(1);
-        foreach(var b in new Button?[]{_arrangeButton,_moveToolButton,_rotateToolButton,_scaleToolButton,_gizmoSpaceButton,_gizmoSnapButton,_poseToolbarButton,_drawPathButton,_finishPathButton,_workingViewButton,_viewportCameraButton,_viewportViewMenu})
+        foreach(var b in new Button?[]{_arrangeButton,_moveToolButton,_rotateToolButton,_scaleToolButton,_gizmoSpaceButton,_gizmoSnapButton,_poseToolbarButton,_drawPathButton,_finishPathButton,_workingViewButton,_viewportCameraButton,_monitorButton,_viewportViewMenu})
         {
             if(b==null)continue;
             b.AddThemeFontSizeOverride("font_size",fontSize);
@@ -105,6 +106,8 @@ public partial class GoPrevisApp
         if(_scaleToolButton!=null)_scaleToolButton.Text=compact?"R":"Scale";
         if(_poseToolbarButton!=null)_poseToolbarButton.Text=compact?"Pos":"Pose";
         if(_drawPathButton!=null)_drawPathButton.Text=compact?"Pth":"Path";
+        if(_monitorButton!=null)_monitorButton.Text=compact?"Pic":"Picture";
+        ShowCameraTools();
         RefreshUnifiedWorkflow();
         RefreshViewportViewMenu();
     }

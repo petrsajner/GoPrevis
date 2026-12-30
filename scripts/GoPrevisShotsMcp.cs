@@ -90,10 +90,12 @@ public partial class GoPrevisApp
         string? asked = args["workspace"]?.GetValue<string>(), workspace = asked == null ? null : WorkspaceName(asked) ?? throw new ArgumentException("The workspaces are " + string.Join(", ", Workspaces.Select(w => w.Name)) + ".");
         string? picture = args["cameraPicture"]?.GetValue<string>() ?? (asked?.Equals("Camera", StringComparison.OrdinalIgnoreCase) == true ? "Large" : null);
         if (picture != null) picture = CameraPictures.FirstOrDefault(p => p.Equals(picture, StringComparison.OrdinalIgnoreCase)) ?? throw new ArgumentException("The camera picture is " + string.Join(", ", CameraPictures) + ".");
+        string? source = args["pictureSource"]?.GetValue<string>(); bool? film = source == null ? null : source.Equals("Film", StringComparison.OrdinalIgnoreCase) ? true : source.Equals("Camera", StringComparison.OrdinalIgnoreCase) ? false : throw new ArgumentException("The picture shows Camera or Film.");
+        if (film == true && _shots.Count == 0) throw new ArgumentException("There are no shots yet, so the film has no picture. Make them with edit_shots, or use pictureSource Camera.");
         var shot = McpShot(args); double? time = args["time"] == null && args["filmTime"] == null ? null : shot?.Time ?? McpNumber(args, "time");
-        if (workspace == null && shot == null && time == null && picture == null) throw new ArgumentException("Say what to show: workspace, cameraPicture, shotId, filmTime or time.");
+        if (workspace == null && shot == null && time == null && picture == null && film == null) throw new ArgumentException("Say what to show: workspace, cameraPicture, pictureSource, shotId, filmTime or time.");
         if (time is { } at) AiTime(at, _duration, "Playhead");
-        StopHistoryPlayback(); if (picture != null) ChooseCameraPicture(picture);
+        StopHistoryPlayback(); if (picture != null || film != null) ChooseCameraPicture(picture ?? (UiPrefs.MonitorOpen ? CameraPicture : "Small"), film);
         if (shot is { } chosen)
         {
             double show = time ?? (ShotHolds(chosen.Shot.Shot, _time) ? _time : chosen.Shot.Start);
@@ -101,7 +103,7 @@ public partial class GoPrevisApp
             else { if (workspace != null) ApplyWorkspacePreset(workspace); if (CutMode) LookThroughCamera(); GoToShot(chosen.Shot.Shot, show); }
         }
         else { if (workspace != null) ApplyWorkspacePreset(workspace); if (time is { } moment) { SetTime(moment); if (CutMode) FollowCut(); } }
-        return McpResult(new { workspace = _workspacePreset, cameraPicture = CameraPicture, currentShotId = CurrentShot?.Id, activeCameraId = ActiveCameraId, selectedId = McpSelection, time = _time, revision = McpDocumentRevision() });
+        return McpResult(new { workspace = _workspacePreset, cameraPicture = CameraPicture, pictureSource = FilmPicture ? "Film" : "Camera", currentShotId = CurrentShot?.Id, activeCameraId = ActiveCameraId, selectedId = McpSelection, time = _time, revision = McpDocumentRevision() });
     }
 
     // ---- Pictures of the film ----

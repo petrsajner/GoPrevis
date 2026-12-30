@@ -56,8 +56,8 @@ public partial class PropertyGraphEditor : Control
 
     double _timeFrom, _timeTo = 8, _low = -1, _high = 1;
     Vector2 _down, _last, _hoverPos = new(-1000, -1000);
-    bool _gesture, _mouseInside, _altHeld;
-    enum DragMode { None, Keys, InHandle, OutHandle, BoxScale, Marquee, Pan, Scrub }
+    bool _gesture, _mouseInside, _altHeld, _zoomValuesOnly;
+    enum DragMode { None, Keys, InHandle, OutHandle, BoxScale, Marquee, Pan, Zoom, Scrub }
     enum BoxHandle { None, Left, Right, Top, Bottom, TopLeft, TopRight, BottomLeft, BottomRight }
     enum AxisLock { None, Time, Value }
     DragMode _drag;
@@ -133,7 +133,7 @@ public partial class PropertyGraphEditor : Control
         FocusMode = FocusModeEnum.All;
         MouseFilter = MouseFilterEnum.Stop;
         CustomMinimumSize = new Vector2(280, 146);
-        TooltipText = "Property curve graph · Alt+Click curve to add key · Drag selection box handles to scale group · Ctrl+C/V to copy/paste keys · Wheel zooms time · Ctrl+wheel zooms values · Space+drag pans · F fits";
+        TooltipText = "Property curve graph · Alt+Click curve to add key · Drag selection box handles to scale group · Ctrl+C/V to copy/paste keys · Wheel zooms time and values at the mouse, Alt+wheel only time, Ctrl+wheel only values · Middle button or Space+drag pans · Alt+middle button zooms each way by dragging · Drag the numbers on the left to stretch values · F frames the selected keys or the curves, Shift+F the whole shot";
         MouseEntered += () => { _mouseInside = true; QueueRedraw(); };
         MouseExited += () => { _mouseInside = false; _hoverChannelId = ""; _hoverBoxHandle = BoxHandle.None; MouseDefaultCursorShape = CursorShape.Arrow; QueueRedraw(); };
     }
@@ -263,31 +263,45 @@ public partial class PropertyGraphEditor : Control
         else { _timeFrom = 0; _timeTo = Math.Max(.1, Duration); }
         FitValues();
     }
-    public void FitValues()
+    public void FitValues() => FitValues(Channels, _timeFrom, _timeTo);
+    void FitValues(IReadOnlyCollection<AnimationChannelBinding> channels, double from, double to)
     {
         double min = double.PositiveInfinity, max = double.NegativeInfinity;
-        foreach (var channel in Channels)
+        foreach (var channel in channels)
         {
             var curve = channel.Curve();
             for (int i = 0; i <= 192; i++)
             {
-                double t = _timeFrom + (_timeTo - _timeFrom) * i / 192.0;
+                double t = from + (to - from) * i / 192.0;
                 double v = SpeedMode ? PropertyCurveRuntime.Velocity(curve, t)
                     : PropertyCurveRuntime.Evaluate(curve, t, channel.Read());
                 if (!double.IsFinite(v)) continue;
                 min = Math.Min(min, v); max = Math.Max(max, v);
             }
             if (!SpeedMode && curve != null)
-                foreach (var key in curve.Keys.Where(k => k.Time >= _timeFrom && k.Time <= _timeTo)) { min = Math.Min(min, key.Value); max = Math.Max(max, key.Value); }
+                foreach (var key in curve.Keys.Where(k => k.Time >= from && k.Time <= to)) { min = Math.Min(min, key.Value); max = Math.Max(max, key.Value); }
         }
         if (!double.IsFinite(min) || !double.IsFinite(max)) { min = -1; max = 1; }
-        if (SpeedMode) { min = Math.Min(0, min); max = Math.Max(0, max); }
+        if (SpeedMode && channels == Channels) { min = Math.Min(0, min); max = Math.Max(0, max); }
         double span = max - min;
         if (span < .000001) span = Math.Max(1, Math.Abs(max) * .2);
         _low = min - span * .18;
         _high = max + span * .18;
         InvalidateCurveCache();
         QueueRedraw();
+    }
+    /// <summary>Fills the graph, in time and in value, with the selected keys, or with all keys of the shown curves.</summary>
+    /// <returns>False when the curves have no keys.</returns>
+    public bool FrameSelection()
+    {
+        var keys = SelectedKeys().ToArray(); if (keys.Length == 0) keys = AllKeys().ToArray();
+        if (keys.Length == 0) return false;
+        double from = keys.Min(k => k.Key.Time), to = keys.Max(k => k.Key.Time);
+        if (_navigation != null) { if (!_navigation.FitKeys(new[] { from, to })) return false; }
+        else { double around = Math.Max(.25, (to - from) * .12); _timeFrom = from - around; _timeTo = to + around; }
+        // One moment has no height of its own, so the curve around it decides.
+        if (to - from < 1e-6) (from, to) = (_timeFrom, _timeTo);
+        FitValues(keys.Select(k => k.Binding).Distinct().ToArray(), from, to); return true;
     }
 
     CurveCacheKey BuildCurveCacheKey(AnimationChannelBinding channel, ScalarAnimationCurve? curve, Rect2 plot)
@@ -477,6 +491,10 @@ public partial class PropertyGraphEditor : Control
         var plot = Plot;
         DrawRect(plot, new Color("1c1e26"));
 
+        // Before the beginning and after the end of the shot there is nothing to edit.
+        foreach (var (from, to) in new[] { (_timeFrom, 0.0), (Duration, _timeTo) })
+            if (to > from && _navigation?.Minimum >= 0) { float a = Math.Max(plot.Position.X, Point(from, 0).X), b = Math.Min(plot.End.X, Point(to, 0).X); if (b > a) DrawRect(new Rect2(a, plot.Position.Y, b - a, plot.Size.Y), new Color(0, 0, 0, .28f)); }
+
         // Nice-step value gridlines
         double vRange = Math.Max(1e-9, _high - _low);
         double vStep = NiceStep(vRange, Math.Clamp((int)(plot.Size.Y / 38f), 3, 8));
@@ -635,7 +653,7 @@ public partial class PropertyGraphEditor : Control
             ? $"{SelectedKeyCount} keys · Box handles: scale (Alt=center) · Shift+drag: lock axis · F9: Easy Ease · Ctrl+X/C/V · Del"
             : SelectedKeyCount == 1
                 ? "1 key · Shift+drag: lock Time/Value · Alt+Click curve: add key · F9: Easy Ease · Ctrl+X/C/V · RMB: easing"
-                : "Alt+Click curve: add key · Shift+scrub: snap to key · Shift+click tree: multi-curve · Ctrl+A · F: fit";
+                : "Alt+Click curve: add key · Shift+scrub: snap to key · Shift+click tree: multi-curve · Ctrl+A · F: frame";
         DrawString(font, new Vector2(8, Size.Y - 4), hint, fontSize: 10, modulate: _muted);
     }
 
@@ -832,7 +850,7 @@ public partial class PropertyGraphEditor : Control
             _altHeld = hoverMotion.AltPressed;
             _hoverBoxHandle = HitKey(_hoverPos) == null && HitHandle(_hoverPos) == null ? HitBoxHandle(_hoverPos) : BoxHandle.None;
             _hoverChannelId = _hoverBoxHandle == BoxHandle.None ? (HitCurve(_hoverPos, 15f)?.Identity ?? "") : "";
-            MouseDefaultCursorShape = _hoverBoxHandle != BoxHandle.None ? CursorForBoxHandle(_hoverBoxHandle) : CursorShape.Arrow;
+            MouseDefaultCursorShape = _hoverBoxHandle != BoxHandle.None ? CursorForBoxHandle(_hoverBoxHandle) : _hoverPos.X < Plot.Position.X && _hoverPos.Y >= Plot.Position.Y ? CursorShape.Vsize : CursorShape.Arrow;
             QueueRedraw();
             return;
         }
@@ -851,7 +869,7 @@ public partial class PropertyGraphEditor : Control
                 AcceptEvent();
             }
             else if (key.Keycode == Key.Delete) { DeleteSelectedKeys(); AcceptEvent(); }
-            else if (key.Keycode == Key.F) { FitCurves(); AcceptEvent(); }
+            else if (key.Keycode == Key.F) { if (key.ShiftPressed || !FrameSelection()) FitCurves(); AcceptEvent(); }
             else if (key.Keycode == Key.Escape)
             {
                 if (_drag is DragMode.Keys or DragMode.InHandle or DragMode.OutHandle or DragMode.BoxScale && _original.Count > 0)
@@ -884,11 +902,16 @@ public partial class PropertyGraphEditor : Control
                 double change = (_timeTo - _timeFrom) * (mouse.ButtonIndex == MouseButton.WheelUp ? -.12 : .12);
                 PanTime(change);
             }
-            else Zoom(mouse.Position, mouse.ButtonIndex == MouseButton.WheelUp ? .8 : 1.25, !mouse.CtrlPressed, mouse.CtrlPressed);
+            else
+            {
+                // Over the numbers on the left only values are meant, above and below the curves only time.
+                bool values = mouse.CtrlPressed || mouse.Position.X < Plot.Position.X, time = !values && (mouse.AltPressed || mouse.Position.Y < Plot.Position.Y || mouse.Position.Y > Plot.End.Y);
+                Zoom(mouse.Position, mouse.ButtonIndex == MouseButton.WheelUp ? .8 : 1.25, !values, !time);
+            }
             AcceptEvent(); return;
         }
         if (mouse.ButtonIndex == MouseButton.Middle || mouse.ButtonIndex == MouseButton.Left && SpaceHeld?.Invoke() == true)
-        { _drag = DragMode.Pan; _down = _last = mouse.Position; PanStarted?.Invoke(); AcceptEvent(); return; }
+        { _drag = mouse.ButtonIndex == MouseButton.Middle && (mouse.AltPressed || mouse.CtrlPressed) ? DragMode.Zoom : DragMode.Pan; _zoomValuesOnly = false; _down = _last = mouse.Position; PanStarted?.Invoke(); AcceptEvent(); return; }
         if (mouse.ButtonIndex == MouseButton.Right)
         {
             var hit = HitKey(mouse.Position);
@@ -900,6 +923,12 @@ public partial class PropertyGraphEditor : Control
         _gesture = false; _axisLock = AxisLock.None; _down = _last = mouse.Position;
         if (mouse.Position.Y < Plot.Position.Y)
         { _drag = DragMode.Scrub; Scrub?.Invoke(SnapScrubTime(mouse.Position.X, mouse.ShiftPressed)); AcceptEvent(); return; }
+
+        if (mouse.Position.X < Plot.Position.X && HitKey(mouse.Position) == null && HitHandle(mouse.Position) == null && HitBoxHandle(mouse.Position) == BoxHandle.None)
+        {
+            if (mouse.DoubleClick) FitValues(); else { _drag = DragMode.Zoom; _zoomValuesOnly = true; }
+            AcceptEvent(); return;
+        }
 
         // Priority 1: existing keyframe diamond
         var picked = HitKey(mouse.Position);
@@ -992,6 +1021,13 @@ public partial class PropertyGraphEditor : Control
             var change = at - _last;
             double panTime = -change.X / Plot.Size.X * (_timeTo - _timeFrom), panValue = change.Y / Plot.Size.Y * (_high - _low);
             PanTime(panTime); _low += panValue; _high += panValue; _last = at; QueueRedraw(); return;
+        }
+        if (_drag == DragMode.Zoom)
+        {
+            // Right and up come closer, each way by itself, around the point where the drag began.
+            var change = at - _last; _last = at; var pivot = _zoomValuesOnly ? Plot.GetCenter() : _down;
+            if (!_zoomValuesOnly && change.X != 0) Zoom(pivot, Math.Exp(-change.X * .008), true, false);
+            if (change.Y != 0) Zoom(pivot, Math.Exp(change.Y * .008), false, true); return;
         }
         if (_drag == DragMode.Scrub) { Scrub?.Invoke(SnapScrubTime(at.X, shift)); QueueRedraw(); return; }
         if (_drag == DragMode.Marquee)
@@ -1329,7 +1365,8 @@ public partial class PropertyGraphEditor : Control
             _selected.Add(target.Identity + "/" + pasted.Id);
         }
         NotifyChanged();
-        FitValues();
+        // A detail somebody zoomed into stays, unless the pasted keys are outside of it.
+        if (!SpeedMode && SelectedKeys().Any(k => k.Key.Value < _low || k.Key.Value > _high)) FitValues();
         var targetNames = destinations.Select(d => d.Target.Group.Split('/').Last() + " / " + d.Target.Label).Distinct().ToArray();
         StatusMessage?.Invoke($"{verb} {destinations.Count} key(s) to {(targetNames.Length == 1 ? targetNames[0] : targetNames.Length + " curves")} at {start:0.##} s.");
     }
@@ -1342,7 +1379,8 @@ public partial class PropertyGraphEditor : Control
             {
                 if (id >= 0 && id < Presets.Length) SetPreset(Presets[id]);
                 else if (id == 20) DeleteSelectedKeys();
-                else if (id == 21) FitCurves();
+                else if (id == 21) { if (!FrameSelection()) FitCurves(); }
+                else if (id == 27) FitCurves();
                 else if (id == 22) CopySelectedKeys();
                 else if (id == 23) PasteKeys();
                 else if (id == 24) DuplicateSelectedKeys();
@@ -1378,7 +1416,7 @@ public partial class PropertyGraphEditor : Control
         _menu.AddItem("Select all visible keys (Ctrl+A)", 26); _menu.SetItemDisabled(_menu.ItemCount - 1, Channels.Count == 0);
         _menu.AddSeparator();
         _menu.AddItem("Delete selected keys (Del)", 20); _menu.SetItemDisabled(_menu.ItemCount - 1, empty);
-        _menu.AddItem("Fit curves (F)", 21);
+        _menu.AddItem(empty ? "Frame curves (F)" : "Frame selected keys (F)", 21); _menu.AddItem("Whole shot (Shift+F)", 27);
         _menu.Position = (Vector2I)(GetViewport().GuiEmbedSubwindows ? GetGlobalTransformWithCanvas() * point : GetScreenTransform() * point);
         _menu.Popup();
     }

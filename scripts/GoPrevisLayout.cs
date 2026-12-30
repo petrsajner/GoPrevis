@@ -191,7 +191,7 @@ public partial class GoPrevisApp
 
         _fileDialog=new FileDialog{Access=FileDialog.AccessEnum.Filesystem,UseNativeDialog=SystemFileWindows};void Chosen(string path){var action=_fileAction;_fileAction=null;_fileCancelled=null;_fileDialog.Hide();try{action?.Invoke(path);}catch(Exception ex){Error(ex.Message);}}_fileDialog.FileSelected+=Chosen;_fileDialog.DirSelected+=Chosen;_fileDialog.Canceled+=()=>{var cancelled=_fileCancelled;_fileCancelled=null;_fileAction=null;cancelled?.Invoke();};AddChild(_fileDialog);
         _message=new AcceptDialog{Title="GoPrevis"};AddChild(_message);
-        ArrangeWorkspace();Resized+=ApplyResponsiveLayout;ApplyResponsiveLayout();Callable.From(ApplyResponsiveLayout).CallDeferred();
+        GetViewport().GuiFocusChanged+=RememberTimeFocus;ArrangeWorkspace();Resized+=ApplyResponsiveLayout;ApplyResponsiveLayout();Callable.From(ApplyResponsiveLayout).CallDeferred();
     }
 
     StyleBoxFlat CompactStyle(Color color,int horizontal,int vertical)

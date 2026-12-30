@@ -41,22 +41,25 @@ Editing an already keyed property writes a key at the playhead. With **Auto key*
 The slim time navigator is an overview of the complete shot. Its highlighted window is the portion currently shown in the editor. Drag the middle of that window to move to an earlier or later section; drag either edge to change its range. Dope sheet, Graph and Clips share this time window, including when you change the selected object. Zooming is a view operation: it does not move keys, change the shot length or change the export range. Shots can be up to 600 seconds long.
 
 1. Use **Fit shot** to see the full sequence. The time labels switch to minutes for long shots.
-2. Point at the moment you want to inspect and roll the wheel over the tracks or graph. Zoom stays anchored under the pointer. Alt+wheel also zooms time.
+2. Point at the moment you want to inspect and roll the wheel over the tracks or graph. Zoom stays anchored under the pointer. Over the graph the wheel zooms time and values together and Alt+wheel only time.
 3. Hold **Space** and drag to pan around the enlarged view. In Graph this moves both time and values. Middle-button dragging remains available. A tap of Space without dragging starts or pauses playback.
 4. To adjust a small ease or settle, point at the value of interest in Graph and use **Ctrl+wheel** to zoom the vertical scale independently. Your value range stays in place while you edit keys or change time.
-5. Select keys and use **Fit keys / Shift+F** to frame them. **Fit values** fits the graph height to the current time window. **F** fits the shot and graph values.
+5. Select keys and press **F** with the mouse over the timeline to frame them, in Graph in time and value. Without selected keys F frames the shown curves. **Shift+F** shows the whole shot. **Fit values** fits the graph height to the current time window.
 
 | Control in the animation workspace | Action |
 | --- | --- |
-| Wheel, or Alt+wheel | Zoom time around the pointer. |
+| Wheel | Zoom time around the pointer, over Graph time and values. |
+| Alt+wheel | Zoom only time. |
 | Ctrl+wheel over Graph | Zoom values around the pointer. |
 | Shift+wheel | Pan time. |
 | Space+drag, or middle drag | Pan the view. |
+| Alt+middle drag over Graph | Zoom time to the sides and values up and down. |
+| Drag the numbers on the left of Graph | Stretch the values. |
 | + / = and - | Zoom time in and out. |
 | ; | Toggle a single-frame time window. |
 | Shift+; | Toggle the full shot range. |
 | Home / End | Go to the first / last shot frame. |
-| F / Shift+F | Fit shot / fit selected keys. |
+| F / Shift+F | Frame the selected keys, clip or curves / the whole shot. |
 | B / N | Set Work Area In / Out at the playhead. |
 | Shift+B / Shift+N | Toggle Work Area on or off. |
 
@@ -143,7 +146,7 @@ Select one or more property rows, then choose Graph. XYZ curves are independent.
 - Drag the incoming/outgoing tangent handles to adjust influence and slope. In the speed graph, handles change the underlying key velocities.
 - Use the **Time**, **Value** and **Speed** fields for exact selected-key edits.
 - The interpolation menu and key context menu offer Linear, Bezier, Ease in/out, Stop, Hold, Auto and Flat. Tangents can be broken or unified.
-- Wheel zooms time; Ctrl+wheel zooms values. Space+drag or middle-button drag pans, and the navigator's Fit controls frame the required range.
+- Wheel zooms time and values, Alt+wheel only time, Ctrl+wheel only values. Space+drag or middle-button drag pans, and the navigator's Fit controls frame the required range.
 - Ctrl+C / Ctrl+V copies and pastes selected keys at the playhead. Ctrl+D duplicates selected animation when the animation editor has focus: each selected key gets a copy one frame later on its own curve, and the clipboard is left as it was. When the selection already reaches the last frame of the shot, nothing is duplicated and the status line says so. The graph and dope sheet share the clipboard.
 
 Linear keeps a constant interval rate. Bezier allows independent weighted handles and overshoot within the property's valid range. Ease in/out accelerates and settles. Stop settles at the interval ends. Hold keeps a value until the next key. Auto computes smooth tangents; Flat zeroes the selected tangents. Rotation channels retain authored turns: 0 to 720 degrees is two turns.

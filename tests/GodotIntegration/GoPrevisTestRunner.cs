@@ -25,6 +25,7 @@ public partial class GoPrevisApp
         else if (args.Contains("--reach-test")) _ = RunReachChecksAndQuit();
         else if (args.Contains("--hand-over-test")) _ = RunHandOverChecksAndQuit();
         else if (args.Contains("--sound-test")) _ = RunSoundChecksAndQuit();
+        else if (args.Contains("--controls-test")) _ = RunControlsChecksAndQuit();
         else if (args.Contains("--workspaces-test")) _ = RunWorkspacesChecksAndQuit();
         else if (args.Contains("--shots-test")) _ = RunShotsChecksAndQuit();
         else if (args.Contains("--reliability-test")) _ = RunReliabilityChecksAndQuit();

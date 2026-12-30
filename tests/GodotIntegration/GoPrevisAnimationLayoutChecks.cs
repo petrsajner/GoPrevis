@@ -64,7 +64,7 @@ public partial class GoPrevisApp
                 }
                 else
                 {
-                    check(_animationKeyControls?.Visible==false,"Animation layout "+label+": key numeric strip stays collapsed when no key is selected to maximize graph height");
+                    check(_animationKeyControls?.Visible==true&&numeric.All(c=>c is not SpinBox field||!field.Editable),"Animation layout "+label+": the row of numbers keeps its place without a selected key, so that the graph does not move under the mouse");
                 }
                 check(_animationGraph!=null&&Fits(_animationGraph,viewport)&&_animationGraph.Size.X>=280&&_animationGraph.Size.Y>=100&&_animationGraph.PlotRect.Size.Y>=100,"Animation layout "+label+": graph keeps a visible usable drawing area");
                 var transportRow=_scrub.GetParent() as HBoxContainer;

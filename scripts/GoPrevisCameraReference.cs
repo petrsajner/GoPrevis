@@ -154,7 +154,7 @@ public partial class GoPrevisApp
             _cameraReferencePlane=new MeshInstance3D{Name="EditorCameraReference",Layers=CameraReferenceLayer,Mesh=new QuadMesh(),MaterialOverride=_cameraReferenceMaterial,CastShadow=GeometryInstance3D.ShadowCastingSetting.Off,ExtraCullMargin=2,IgnoreOcclusionCulling=true};
             _world.AddChild(_cameraReferencePlane);
         }
-        _previewCamera.CullMask=(enabled?1|CameraReferenceLayer:1)|LensFocusEffect.PreviewLayer;
+        _previewCamera.CullMask=(enabled&&PictureRig==_shot?1|CameraReferenceLayer:1)|LensFocusEffect.PreviewLayer;
         _editorCamera.CullMask=_pilot?(enabled?1|CameraReferenceLayer:1)|LensFocusEffect.PilotLayer:3;
         if(_cameraReferencePlane==null)return;_cameraReferencePlane.Visible=enabled;
         if(!enabled)return;

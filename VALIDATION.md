@@ -1,3 +1,13 @@
+# Development after 0.35.0 — a calmer view and controls that follow the mouse
+
+- **The picture is closed** until the button Picture or the key M opens it. **Film** shows the cut while the time is dragged in Set and Animate: every moment through the camera, in the state and with the changes of its shot. The active camera, the selection and the working view stay.
+- **The graph moves freely in time and value**: wheel both, Alt+wheel time, Ctrl+wheel values, middle button pans, Alt+middle button zooms each way, the numbers on the left stretch the values. F frames the selected keys in time and value, or the shown curves; Shift+F the whole shot. Pasting keys no longer throws away the detail one works in, and clicking a key no longer moves the graph.
+- **Shortcuts belong to the panel under the mouse.** Delete over the timeline never removes the object. Letters work again after Enter in a field, and over another panel a letter finishes the number. Ctrl+S saves while a field has the cursor.
+- **Numbers**: the wheel and Up/Down change the digit behind the text cursor. Arrows without the cursor go by 0.1 m and 1°, not by thousandths.
+- `set_workspace` takes `pictureSource`. No provider was asked.
+- `--controls-test`, new, 71 checks with mouse and key events. Adapted and passed: `--workspaces-test`, `--cut-test`, `--agent-cut-test`, `--timeline-workflow-test`, `--property-animation-test`, `--project-setup-test`. Passed unchanged: `--ux-clickthrough`, `--time-axis-test`, `--interaction-test`, `--animation-editing-test`, `--film-camera-test`, `--library-browser-test`.
+- The format of projects stays 14.
+
 # GoPrevis 0.35.0 Alpha — Set, Animate and Cut, and one place for every button
 
 - **Set, Animate and Cut** in the middle of the header, also with Ctrl+1, Ctrl+2 and Ctrl+3, take the place of the menu with Layout, Animate, Camera and Cut. Set has time as a slim strip; Animate opens the time axis and leaves the panels, the selection and the view where they were. The former names still work in `set_workspace`.

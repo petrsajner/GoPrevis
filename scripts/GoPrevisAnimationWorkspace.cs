@@ -87,11 +87,11 @@ public partial class GoPrevisApp
         fitMenu.AddThemeStyleboxOverride("normal",CompactStyle(new Color("222228"),6,4));
         fitMenu.AddThemeStyleboxOverride("hover",CompactStyle(new Color("303039"),6,4));
         var fitPopup=fitMenu.GetPopup();
-        fitPopup.AddItem("Fit full shot (F)",0);
-        fitPopup.AddItem("Fit selected keys (Shift+F)",1);
+        fitPopup.AddItem("Frame selected keys, clip or curves (F)",1);
+        fitPopup.AddItem("Fit whole shot (Shift+F)",0);
         fitPopup.AddItem("Fit graph values",2);
         fitPopup.AddItem("Fit whole recording of the selected clip",3);
-        fitPopup.IdPressed+=id=>{switch(id){case 0:FitAnimationShot();if(_animationWorkspaceMode=="Graph")_animationGraph?.FitValues();break;case 1:FitAnimationSelectedKeys();break;case 2:_animationGraph?.FitValues();break;case 3:_timeline.FitMotionSourceRange();break;}};
+        fitPopup.IdPressed+=id=>{switch(id){case 0:FitWholeAnimation();break;case 1:FrameAnimation();break;case 2:_animationGraph?.FitValues();break;case 3:_timeline.FitMotionSourceRange();break;}};
         _animationFit=fitMenu;toolbar.AddChild(fitMenu);
         BuildMotionSourceViewButton(toolbar);
         var toolbarRows=new VBoxContainer();toolbarRows.AddThemeConstantOverride("separation",1);toolbarRows.AddChild(toolbar);
@@ -172,7 +172,11 @@ public partial class GoPrevisApp
         bool inGraph=_animationWorkspaceMode=="Graph";
         int count=inGraph?_animationGraph.SelectedKeyCount:(_animationDope?.SelectedKeyCount??0);
         _animationSelectedKeyInfo.Text=count==0?"Select a key":count==1?"1 selected key":count+" selected keys";
-        if(_animationKeyControls!=null)_animationKeyControls.Visible=!CutMode&&_animationWorkspaceMode!="Clips"&&count>0;
+        if(_animationKeyControls!=null)
+        {
+            // The row keeps its place, so that the curves do not move away from the mouse when a key is clicked.
+            _animationKeyControls.Visible=!CutMode&&_animationWorkspaceMode!="Clips";_animationKeyControls.Modulate=new Color(1,1,1,count>0?1:.35f);
+        }
         if(_animationBreakTangentsButton!=null)_animationBreakTangentsButton.Visible=inGraph;
         _refreshingAnimationKeyFields=true;
         try
@@ -218,7 +222,7 @@ public partial class GoPrevisApp
         PlaceClipTracks(mode=="Clips");
         if(_animationDopePanel!=null)_animationDopePanel.Visible=mode=="Dope sheet"&&!CutMode;
         if(_animationGraphPanel!=null)_animationGraphPanel.Visible=mode=="Graph"&&!CutMode;
-        if(_animationKeyControls!=null)_animationKeyControls.Visible=!CutMode&&mode!="Clips"&&((mode=="Graph"?_animationGraph?.SelectedKeyCount:_animationDope?.SelectedKeyCount)??0)>0;
+        if(_animationKeyControls!=null)_animationKeyControls.Visible=!CutMode&&mode!="Clips";
         if(_animationGraphKind!=null)_animationGraphKind.Visible=mode=="Graph";
         _animationModes["Clips"].Visible=mode=="Clips";
         foreach(var control in new Control?[]{_animationSearch,_animationKeyButton,_animationPreset})if(control!=null)control.Visible=mode!="Clips";
@@ -433,8 +437,8 @@ public partial class GoPrevisApp
         if(_animationWorkspaceMode=="Clips"||_animationWorkspace==null||!_animationWorkspace.IsVisibleInTree())return false;
         var focus=GetViewport().GuiGetFocusOwner();bool inside=focus!=null&&(_animationWorkspace==focus||_animationWorkspace.IsAncestorOf(focus));
         if(focus==_timeline)return false;
-        if(!inside||focus is LineEdit or TextEdit)return false;
-        if(!key.CtrlPressed&&!key.AltPressed&&!key.MetaPressed&&key.Keycode==Key.K){KeyAnimationChannels(ActiveAnimationChannels);return true;}
+        if(!inside||Typing)return false;
+        if(!key.CtrlPressed&&!key.AltPressed&&!key.MetaPressed&&key.Keycode==Key.K&&ActiveAnimationChannels.Count>0){KeyAnimationChannels(ActiveAnimationChannels);return true;}
         if(key.Keycode==Key.F9)
         {
             string preset=key.ShiftPressed&&key.CtrlPressed?"Ease out":key.ShiftPressed?"Ease in":"Ease in/out";
@@ -927,7 +931,8 @@ public partial class GoPrevisApp
         }).Where(item=>item.binding!=null&&item.key!=null).Select(item=>(item.binding!,item.key!)).ToList();
         public void DeleteSelection()
         {
-            var keys=SelectedKeys();var channels=App.ActiveAnimationChannels.Where(AnimationHasKeys).ToList();if(keys.Count==0&&channels.Count==0)return;
+            var keys=SelectedKeys();var channels=App.ActiveAnimationChannels.Where(AnimationHasKeys).ToList();
+            if(keys.Count==0&&channels.Count==0){App.Status("Nothing is selected in the timeline. Over the view or the tree, Delete removes the selected object.");return;}
             App.StopHistoryPlayback();App.PushUndo();if(keys.Count>0)foreach(var item in keys)PropertyCurveRuntime.Remove(item.Channel.EnsureCurve(),item.Key.Id);else foreach(var channel in channels)channel.Clear();
             _keys.Clear();App.AnimationWorkspaceChanged();QueueRedraw();
         }

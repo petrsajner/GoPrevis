@@ -26,6 +26,8 @@ public partial class GoPrevisApp
         catch(Exception error){failure=error.ToString();GD.PushError("TIMELINE_WORKFLOW_FAILED "+error);GetTree().Quit(1);}
         finally{File.WriteAllText(Path.Combine(folder,"report.json"),JsonSerializer.Serialize(new{status=passed?"passed":"failed",checks=count,failure,observations},_json));}
     }
+    /// <summary>Shortcuts belong to the panel under the mouse; the real one may be anywhere.</summary>
+    void PointAtTimeline(){var at=_layoutTimelinePane.GetGlobalRect().GetCenter();GetViewport().PushInput(new InputEventMouseMotion{Position=at,GlobalPosition=at,Relative=Vector2.One},true);}
     async Task RunTimelineShortcutChecks(Action<bool,string> check,string folder)
     {
         var original=Snapshot();string project=_projectPath,mode=_animationWorkspaceMode;double time=_time;bool auto=_autoKey,playing=_playing;
@@ -35,7 +37,7 @@ public partial class GoPrevisApp
         async Task Settle(){for(int i=0;i<5;i++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);}
         string[] Paths()=>_animationRows.Where(r=>!r.IsGroup).SelectMany(AnimationRowChannels).Select(b=>b.Path).Distinct().ToArray();
         void Press(Key key,bool shift=false,bool alt=false,bool ctrl=false,bool fresh=true)
-        {if(fresh)_timelineLastPropertyKey=Key.None;_animationDope!.GrabFocus();_Input(new InputEventKey{Pressed=true,Keycode=key,ShiftPressed=shift,AltPressed=alt,CtrlPressed=ctrl});}
+        {if(fresh)_timelineLastPropertyKey=Key.None;_animationDope!.GrabFocus();PointAtTimeline();_Input(new InputEventKey{Pressed=true,Keycode=key,ShiftPressed=shift,AltPressed=alt,CtrlPressed=ctrl});}
         try
         {
             StopHistoryPlayback();_autoKey=false;ClearTimelinePropertyReveal();ClearObjects();ClearCameras();CreateCamera("Shortcut camera",null,true);

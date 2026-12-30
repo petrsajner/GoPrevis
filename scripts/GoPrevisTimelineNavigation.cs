@@ -127,25 +127,35 @@ public partial class GoPrevisApp
         _animationTimeRange.Zoom(factor,_time>=_animationTimeRange.Start&&_time<=_animationTimeRange.End?_time:centre);
     }
     internal void FitAnimationShot(){_animationTimeRange.SetDocument(_duration,_fps);_animationTimeRange.FitShot();}
-    internal void FitAnimationSelectedKeys()
+    /// <summary>F: the selected keys, else the selected clip, else the selected properties, else the whole shot. In the graph their values too.</summary>
+    internal void FrameAnimation()
     {
-        double[] times=_animationWorkspaceMode=="Graph"?_animationGraph?.SelectedKeyTimes()??Array.Empty<double>():_animationWorkspaceMode=="Dope sheet"?_animationDope?.SelectedKeyTimes()??Array.Empty<double>():_timeline.SelectedNavigationKeyTimes();
+        if(_animationWorkspaceMode=="Graph"){if(_animationGraph?.FrameSelection()!=true)FitWholeAnimation();return;}
+        double[] times=_animationWorkspaceMode=="Dope sheet"?_animationDope?.SelectedKeyTimes()??Array.Empty<double>():Array.Empty<double>();
+        if(times.Length==0)times=_timeline.SelectedNavigationKeyTimes();
+        if(times.Length==0&&_timeline.HasFocus()&&_selected?.Data.MotionClips.FirstOrDefault(c=>c.Id==_selectedClipId) is {} clip)times=new[]{clip.Start,clip.Start+clip.Duration};
         if(times.Length==0)times=ActiveAnimationChannels.SelectMany(b=>PropertyCurveRuntime.OrderedKeys(b.Curve())).Select(k=>k.Time).ToArray();
-        if(!_animationTimeRange.FitKeys(times)){Status("Select animation keys or properties to frame their timing.");return;}
-        if(_animationWorkspaceMode=="Graph")_animationGraph?.FitValues();
+        if(times.Length==0||!_animationTimeRange.FitKeys(times))FitWholeAnimation();
     }
+    /// <summary>Shift+F: the whole shot, in the graph with all its values.</summary>
+    internal void FitWholeAnimation(){FitAnimationShot();if(_animationWorkspaceMode=="Graph")_animationGraph?.FitValues();}
     bool AnimationNavigationContext()
     {
         if(_animationWorkspace==null||!_animationWorkspace.IsVisibleInTree()||_exportBusy||_aiBusy)return false;
-        var focus=GetViewport().GuiGetFocusOwner();if(focus is LineEdit or TextEdit)return false;
+        var focus=GetViewport().GuiGetFocusOwner();if(Typing)return false;
         // A visible modal dialog owns keyboard shortcuts until it closes.
         if(Descendants(this).OfType<Window>().Any(w=>w.Visible))return false;
-        if(GetViewport().GuiGetHoveredControl() is {} hovered&&(_animationWorkspace==hovered||_animationWorkspace.IsAncestorOf(hovered)))return true;
+        var place=PlaceUnderMouse();if(place!=ShortcutPlace.None)return place==ShortcutPlace.Time;
         return focus!=null&&(_animationWorkspace==focus||_animationWorkspace.IsAncestorOf(focus));
     }
     internal bool HandleTimelineNavigationInput(InputEvent input)
     {
-        if(input is not InputEventKey{Echo:false} key)return false;
+        if(input is not InputEventKey key)return false;
+        // Frame by frame: comma and period anywhere, the arrows where no list needs them. Holding the key goes on.
+        if(key.Pressed&&!key.AltPressed&&!key.CtrlPressed&&!key.MetaPressed&&key.Keycode is Key.Comma or Key.Period or Key.Left or Key.Right&&!Typing&&!Descendants(this).OfType<Window>().Any(w=>w.Visible)
+            &&(key.Keycode is Key.Comma or Key.Period||GetViewport().GuiGetFocusOwner() is not {} owner||_layoutTimelinePane.IsAncestorOf(owner)&&owner is not Godot.Range and not LineEdit))
+        {StepFrame((key.Keycode is Key.Comma or Key.Left?-1:1)*(key.ShiftPressed?10:1));return true;}
+        if(key.Echo)return false;
         if(key.Keycode==Key.Space)
         {
             if(key.Pressed)
@@ -159,15 +169,13 @@ public partial class GoPrevisApp
             _animationSpacePanned=false;return true;
         }
         if(!key.Pressed)return false;
-        if(key.AltPressed&&!key.CtrlPressed&&!key.MetaPressed&&!(GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit))
+        if(key.AltPressed&&!key.CtrlPressed&&!key.MetaPressed&&!Typing)
         {
             if(key.Keycode==Key.Left){JumpToAdjacentKey(-1);return true;}
             if(key.Keycode==Key.Right){JumpToAdjacentKey(1);return true;}
         }
-        if(!key.AltPressed&&!key.CtrlPressed&&!key.MetaPressed&&!(GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit)&&!Descendants(this).OfType<Window>().Any(w=>w.Visible))
+        if(!key.AltPressed&&!key.CtrlPressed&&!key.MetaPressed&&!Typing&&!Descendants(this).OfType<Window>().Any(w=>w.Visible))
         {
-            if(key.Keycode==Key.Comma){StepFrame(-1);return true;}
-            if(key.Keycode==Key.Period){StepFrame(1);return true;}
             if(key.Keycode==Key.Bracketleft){JumpToAdjacentKey(-1);return true;}
             if(key.Keycode==Key.Bracketright){JumpToAdjacentKey(1);return true;}
         }
@@ -177,8 +185,7 @@ public partial class GoPrevisApp
         if(key.CtrlPressed||key.MetaPressed)return false;
         if(key.Keycode is Key.Equal or Key.Plus or Key.KpAdd){ZoomAnimationTime(1/1.4);return true;}
         if(key.Keycode is Key.Minus or Key.KpSubtract){ZoomAnimationTime(1.4);return true;}
-        if(key.Keycode==Key.F&&key.ShiftPressed){FitAnimationSelectedKeys();return true;}
-        if(key.Keycode==Key.F){FitAnimationShot();if(_animationWorkspaceMode=="Graph")_animationGraph?.FitValues();return true;}
+        if(key.Keycode==Key.F){if(key.ShiftPressed)FitWholeAnimation();else FrameAnimation();return true;}
         if(key.Keycode==Key.B){if(key.ShiftPressed)ToggleWorkArea();else SetWorkAreaIn(_time);return true;}
         if(key.Keycode==Key.N){if(key.ShiftPressed)ToggleWorkArea();else SetWorkAreaOut(_time);return true;}
         if(key.Keycode==Key.Semicolon)

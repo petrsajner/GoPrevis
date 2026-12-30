@@ -219,7 +219,7 @@ public partial class GoPrevisApp : Control
                 axisTag.AddThemeFontSizeOverride("font_size",10);
                 axisTag.AddThemeColorOverride("font_color",ObjectGizmoColors[i]);
                 var field = Spin(group == "Scale" ? .05 : -1000, 1000, group == "Rotation" ? .1 : .001, group == "Scale" ? 1 : 0);
-                field.TooltipText = $"{group} {"XYZ"[i]}"; field.CustomMinimumSize = new Vector2(40, 0); _fields[group + i] = field;
+                field.TooltipText = $"{group} {"XYZ"[i]}"; field.CustomMinimumSize = new Vector2(40, 0); _fields[group + i] = field; if (field is PrecisionSpinBox number) number.ArrowStep = group == "Rotation" ? 1 : .1;
                 field.ValueChanged += value => ChangeTransform(group, axis, (float)value);
                 var axisKey=Button("◇",()=>KeySelectedTransformAxis(group,axis));axisKey.CustomMinimumSize=new Vector2(15,0);axisKey.AddThemeFontSizeOverride("font_size",10);axisKey.AddThemeStyleboxOverride("normal",tinyBtn);axisKey.AddThemeStyleboxOverride("hover",tinyHover);axisKey.TooltipText="Key "+group+" "+"XYZ"[axis];
                 _axisKeyButtons[group + i] = axisKey;
@@ -484,7 +484,7 @@ public partial class GoPrevisApp : Control
     void UpdatePreviewCore()
     {
         if(_previewCamera==null||_shot==null)return;
-        _previewCamera.GlobalTransform=_shot.ShotCamera.GlobalTransform;_shot.CopyLensTo(_previewCamera);
+        PlacePictureCamera(PictureRig);
         foreach(var camera in _cameras)
         {
             camera.Rig.Visible=camera.Rig.GlobalPosition.DistanceTo(_editorCamera.GlobalPosition)>.55f;
@@ -495,7 +495,7 @@ public partial class GoPrevisApp : Control
 
     public override void _Process(double delta)
     {
-        if(CommitPendingPropertyEdits())SetTime(_time);UpdateCompactChrome();RefreshHistoryControls();
+        FinishPictureScene();if(CommitPendingPropertyEdits())SetTime(_time);UpdateCompactChrome();RefreshHistoryControls();
         UpdateMcpAccess(delta);
         if (_playingCut && !_playing) EndCutPlayback();
         if (!_shotPicturesRunning) { double before = _time; _mcpHost?.Pump(); if (_time != before) _cutFollowedTime = _time; }
@@ -525,7 +525,7 @@ public partial class GoPrevisApp : Control
             if (direction.LengthSquared() > 0) { Vector3 move = direction.Normalized() * (float)delta * (Input.IsPhysicalKeyPressed(Key.Shift) ? 10 : 3); _editorCamera.Position += move; _orbitTarget += move; if (_pilot) {_shot.GlobalTransform = _editorCamera.GlobalTransform;StorePilotedCameraPose();} }
         }
         if(_saveWhenIdle&&!IsBusy){_saveWhenIdle=false;SaveProject();}
-        UpdatePreview();UpdateCutWorkspace();PollProjectDirtyState(delta);if(!_shotPicturesRunning)PollAutoSave(delta);PollShotPictures(delta);
+        UpdatePreview();UpdateCutWorkspace();PollProjectDirtyState(delta);if(!_shotPicturesRunning)PollAutoSave(delta);PollShotPictures(delta);UpdateCameraMonitor(delta);
     }
     void SetTime(double seconds)
     {
@@ -693,7 +693,7 @@ public partial class GoPrevisApp : Control
         if(_reachPicking&&key.Keycode==Key.Escape){CancelReach();Status("Reach cancelled.");return;}
         if(_placeOnObject&&key.Keycode==Key.Escape){CancelPlacement();Status("Placement cancelled.");return;}
         if(_drawingPath&&key.Keycode==Key.Escape){CancelDrawingPath();return;}if(_drawingPath&&key.Keycode==Key.Enter){FinishDrawingPath();return;}
-        if (GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit) return;
+        if (Typing) return;
         if(CutMode&&!key.CtrlPressed&&!key.AltPressed&&!key.MetaPressed&&!key.ShiftPressed&&key.Keycode==Key.C){CutHere();return;}
         if(_poseEditing&&key.Keycode==Key.Escape){StopPoseEditing();ShowInspectorSection("Object");return;}
         if(_poseEditing&&!_rightDown&&!_middleDown&&!_middleZoom&&(key.Keycode==Key.W||key.Keycode==Key.E)){SetPoseTool(key.Keycode==Key.W?"Move":"Rotate");return;}
@@ -720,6 +720,7 @@ public partial class GoPrevisApp : Control
             GetViewport().SetInputAsHandled();
             return;
         }
+        if(key.Keycode==Key.M&&!key.CtrlPressed&&!key.ShiftPressed&&!key.AltPressed&&!key.MetaPressed){ToggleCameraMonitor();return;}
         if(key.Keycode==Key.F2){OpenRenameSelectedDialog();return;}
         if(!key.CtrlPressed&&!key.AltPressed&&!key.MetaPressed&&key.Keycode==Key.K){if(_poseEditing)CapturePoseCorrectionKey("All");else CaptureSelectedTransformKey("All");return;}
         if(key.Keycode==Key.Delete&&DeleteSelectedSound()){GetViewport().SetInputAsHandled();return;}
@@ -736,7 +737,7 @@ public partial class GoPrevisApp : Control
         {CancelActiveTransformDrag();GetViewport().SetInputAsHandled();return;}
         if(input is InputEventKey{Pressed:true,Echo:false,CtrlPressed:true,AltPressed:false,MetaPressed:false,Keycode:Key.K}&&!IsBusy&&!Descendants(this).OfType<Window>().Any(w=>w.Visible))
         {OpenCommandPalette();GetViewport().SetInputAsHandled();return;}
-        if(HandleWorkspaceShortcut(input)||HandleTimelineNavigationInput(input)||HandleTimelinePropertyShortcut(input)){GetViewport().SetInputAsHandled();return;}
+        if(GiveKeyToPlace(input)||HandleWorkspaceShortcut(input)||HandleTimelineNavigationInput(input)||HandleTimelinePropertyShortcut(input)){GetViewport().SetInputAsHandled();return;}
         UpdateViewportModifiers(input);
         if(input is InputEventMouseButton { Pressed: false } button) { if(button.ButtonIndex==MouseButton.Right){_rightDown=false;_navZoomDown=false;} if(button.ButtonIndex==MouseButton.Middle){_middleDown=false;_middleZoom=false;_zoomUndo=false;_navOrbitDown=false;_navPanDown=false;_navZoomDown=false;} if(button.ButtonIndex==MouseButton.Left){_navOrbitDown=false;ReleasePoseViewportDrag();ReleaseObjectGizmoDrag();ReleasePathWaypointDrag();EndArrangeDrag();} }
     }

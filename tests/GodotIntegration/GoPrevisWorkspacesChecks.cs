@@ -43,6 +43,7 @@ public partial class GoPrevisApp
             await Press(Key.U); Check(AnimateMode, "a command for keys opens Animate"); ApplyWorkspacePreset("Set"); await Settle();
 
             // ---- The camera ----
+            ChooseCameraPicture("Small", false); await Settle();
             Check(_cameraMonitor!.GetParent() == _sceneContainer && _previewAspect!.IsVisibleInTree() && _cameraMonitor.GetGlobalRect().End.X <= _sceneContainer.GetGlobalRect().End.X && CompassCenter(_sceneContainer.Size).X + 40 < _cameraMonitor.Position.X, "the camera picture is in the corner of the view, the compass beside it");
             Check(_previewViewport.RenderTargetUpdateMode != SubViewport.UpdateMode.Disabled, "and it is drawn");
             _workingViewButton!.EmitSignal(BaseButton.SignalName.Pressed); await Settle(); Check(!_pilot && _workingViewButton.ButtonPressed && !_viewportCameraButton!.ButtonPressed, "Working view is on and stays on");
@@ -51,7 +52,7 @@ public partial class GoPrevisApp
             _workingViewButton.EmitSignal(BaseButton.SignalName.Pressed); await Settle(); Check(!_pilot && _editorCamera.GlobalTransform.IsEqualApprox(view) && _previewAspect.Visible, "Working view returns exactly where it was");
             ChooseCameraPicture("Large"); await Settle(); Check(_cameraMonitor.GetParent() == _viewRow && Math.Abs(_cameraMonitor.Size.X - _sceneContainer.Size.X) < 12 && CameraMonitorRoom == 0, "the large picture stands beside the view");
             Check(_previewViewport.RenderTargetUpdateMode != SubViewport.UpdateMode.Disabled && Math.Abs(_layoutCameraPreview.Size.X / _layoutCameraPreview.Size.Y - ProjectAspect) < .03, "in the format of the project");
-            ChooseCameraPicture("Off"); await Settle(); Check(!_previewAspect.Visible && _cameraChoice.IsVisibleInTree() && _previewViewport.RenderTargetUpdateMode == SubViewport.UpdateMode.Disabled, "without a picture nothing is drawn for it, the camera can still be chosen");
+            ChooseCameraPicture("Off"); await Settle(); Select(null!); await Settle(); Check(!_previewAspect.Visible && !_cameraTools!.IsVisibleInTree() && _previewViewport.RenderTargetUpdateMode == SubViewport.UpdateMode.Disabled, "without a picture nothing is drawn for it and the toolbar is short"); var chosen = _cameras[0]; SelectCamera(chosen); await Settle(); Check(_cameraChoice.IsVisibleInTree() && _lens.IsVisibleInTree(), "a selected camera brings its lens");
             ChooseCameraPicture("Small"); await Settle();
             foreach (var (width, height) in new[] { (1080, 1920), (1920, 1080), (2582, 1080) }) { ApplyProjectSetup(new ProjectSetupData { Width = width, Height = height }); await Settle(); Check(_cameraMonitor.GetRect().End.Y <= _sceneContainer.Size.Y && Math.Abs(_layoutCameraPreview.Size.X / _layoutCameraPreview.Size.Y - ProjectAspect) < .03, $"{width} × {height} fits the corner"); }
             ApplyProjectSetup(new ProjectSetupData());

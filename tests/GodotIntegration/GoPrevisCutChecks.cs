@@ -107,9 +107,9 @@ public partial class GoPrevisApp
             // ---- To animation and back ----
             GoToShot(_shots[1], _shots[1].Start + .5); await Settle(); double inside = _time; AnimateShot(_shots[1]); await Settle(6);
             Check(!CutMode && _workspacePreset == "Animate" && _selectedCamera == ShotCamera(_shots[1]) && Near(_time, inside) && Near(_animationTimeRange.Start, _shots[1].Start, .05) && Near(_animationTimeRange.End, _shots[1].End, .05), "Animate this shot opens its part of the scene with its camera selected");
-            Check(!_pilot && _editorCamera.GlobalTransform.IsEqualApprox(view) && _animationDopePanel.Visible && _layoutInspectorBody.Visible && _viewportToolbarPanel.Visible && _shotButtons!.Visible && _category == "Models" && _previewViewport.RenderTargetUpdateMode == SubViewport.UpdateMode.Always, "leaving Cut puts everything back, the working view too");
+            Check(!_pilot && _editorCamera.GlobalTransform.IsEqualApprox(view) && _animationDopePanel.Visible && _layoutInspectorBody.Visible && _viewportToolbarPanel.Visible && _shotButtons!.Visible && _category == "Models" && _previewViewport.RenderTargetUpdateMode == SubViewport.UpdateMode.Disabled, "leaving Cut puts everything back, the working view too");
             Select(box); ApplyWorkspacePreset("Cut"); await Settle(6); Check(_selected == null && Near(_animationTimeRange.Start, 0) && Near(_animationTimeRange.End, 8), "coming back shows the whole film"); ApplyWorkspacePreset("Layout"); await Settle(6); Check(_selected == box, "the selection returns with the scene");
-            await Pictures(); Check(_previewViewport.RenderTargetUpdateMode == SubViewport.UpdateMode.Always, "the camera preview runs again");
+            await Pictures(); ChooseCameraPicture("Small"); await Settle(); Check(FilmPicture && _previewViewport.RenderTargetUpdateMode == SubViewport.UpdateMode.Always, "the picture of the film can be opened beside the working view"); ChooseCameraPicture("Off");
 
             // ---- Delete, small windows, files ----
             ApplyWorkspacePreset("Cut"); await Settle(4); GoToShot(_shots[2], _shots[2].Start); await Settle(); int count = _shots.Count; await Press(Key.Delete); Check(_shots.Count == count - 1 && _cameras.Count > 20, "Delete takes the shot out of the film and nothing else"); await Step(Undo);

@@ -14,15 +14,12 @@ public partial class GoPrevisApp
         ("Animate", "Move the scene: motions, keys and curves on one time axis (Ctrl+2)"),
         ("Cut", "Make the film: cameras as pictures, shots and sounds (Ctrl+3)")
     };
-    static readonly string[] CameraPictures = { "Off", "Small", "Large" };
 
     string _workspacePreset = "Set";
     readonly Dictionary<string, Button> _workspaceTabs = new(StringComparer.Ordinal);
     readonly Dictionary<string, (int Timeline, int Inspector)> _workspaceSplits = new(StringComparer.Ordinal);
     readonly List<PopupMenu> _viewMenus = new();
     HBoxContainer _viewRow = null!;
-    PanelContainer? _cameraMonitor;
-    MenuButton? _cameraMonitorMenu;
     Button? _workingViewButton;
     Control? _transportSpace;
     TimeStripView? _timeStrip;
@@ -88,7 +85,7 @@ public partial class GoPrevisApp
 
     bool HandleWorkspaceShortcut(InputEvent input)
     {
-        if (input is not InputEventKey { Pressed: true, Echo: false } key || IsBusy || GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit) return false;
+        if (input is not InputEventKey { Pressed: true, Echo: false } key || IsBusy || Typing) return false;
         bool plain = !key.CtrlPressed && !key.MetaPressed && !key.AltPressed; int tab = key.Keycode switch { Key.Key1 => 0, Key.Key2 => 1, Key.Key3 => 2, _ => -1 };
         bool workspace = tab >= 0 && key.CtrlPressed && !key.AltPressed && !key.ShiftPressed, time = SetMode && plain && key.Keycode is Key.U or Key.Home or Key.End or Key.B or Key.N;
         if (!workspace && !(SetMode && time) || Descendants(this).OfType<Window>().Any(w => w.Visible)) return false;
@@ -106,58 +103,6 @@ public partial class GoPrevisApp
         _timeStrip?.QueueRedraw(); return true;
     }
 
-    // ---- The active camera in the view ----
-
-    /// <summary>The active camera with its lens and picture. It lies in the corner of the 3D view, or stands beside it when it is large.</summary>
-    Control BuildCameraMonitor()
-    {
-        _cameraChoice = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill, FitToLongestItem = false, ClipText = true, FocusMode = FocusModeEnum.None };
-        _cameraChoice.AddThemeFontSizeOverride("font_size", 11); foreach (string state in new[] { "normal", "hover", "pressed" }) _cameraChoice.AddThemeStyleboxOverride(state, CompactStyle(new Color(state == "normal" ? "26262d" : "33333d"), 6, 2));
-        _cameraChoice.ItemSelected += i => { if (!_refreshing && i >= 0 && i < _cameras.Count) SelectCamera(_cameras[(int)i]); };
-        _lens = Spin(1, 300, .1, 35, true); _lens.Suffix = "mm"; _lens.CustomMinimumSize = new Vector2(98, 0); _lens.SizeFlagsHorizontal = SizeFlags.ShrinkEnd; _lens.TooltipText = "Focal length of the active camera"; _lens.ValueChanged += ChangeCameraLens;
-        var key = CutButton("◆", CaptureCameraKey); key.TooltipText = "Key the place, direction and lens of the active camera at the playhead";
-        _cameraMonitorMenu = new MenuButton { Icon = UiIcon("dots", new Color("d8d4e4"), 14), Flat = false, FocusMode = FocusModeEnum.None, TooltipText = "Size of the camera picture and its background" };
-        foreach (string state in new[] { "normal", "hover", "pressed" }) _cameraMonitorMenu.AddThemeStyleboxOverride(state, CompactStyle(new Color(state == "normal" ? "26262d" : "33333d"), 5, 3));
-        var popup = _cameraMonitorMenu.GetPopup(); popup.AddRadioCheckItem("No picture", 0); popup.AddRadioCheckItem("Small picture", 1); popup.AddRadioCheckItem("Large picture beside the view", 2); popup.AddSeparator(); popup.AddItem("Background of the camera…", 3);
-        popup.IdPressed += id => { if (id < 3) ChooseCameraPicture(CameraPictures[(int)id]); else if (!OperationRunning()) OpenActiveCameraBackground(); };
-        popup.AboutToPopup += () => { for (int i = 0; i < 3; i++) popup.SetItemChecked(i, CameraPictures[i] == CameraPicture); };
-
-        _previewAspect = new AspectRatioContainer { Ratio = ProjectAspect, StretchMode = AspectRatioContainer.StretchModeEnum.Fit, MouseFilter = MouseFilterEnum.Ignore };
-        _layoutCameraPreview = new SubViewportContainer { Stretch = true, MouseFilter = MouseFilterEnum.Ignore };
-        _previewViewport = new SubViewport { Size = new Vector2I(480, 270), RenderTargetUpdateMode = SubViewport.UpdateMode.Always, PositionalShadowAtlasSize = 2048, Msaa3D = Viewport.Msaa.Msaa4X }; _layoutCameraPreview.AddChild(_previewViewport);
-        _previewGuides = new PreviewGuideOverlay { App = this, MouseFilter = MouseFilterEnum.Ignore }; _previewGuides.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect); _layoutCameraPreview.AddChild(_previewGuides); _previewAspect.AddChild(_layoutCameraPreview);
-
-        var bar = Row(_cameraChoice, _lens, key, _cameraMonitorMenu); bar.AddThemeConstantOverride("separation", 3);
-        var box = new VBoxContainer(); box.AddThemeConstantOverride("separation", 3); box.AddChild(bar); box.AddChild(_previewAspect);
-        _cameraMonitor = CompactPanel(box, 4, 4); _cameraMonitor.TooltipText = "Double-click to look through the camera";
-        _cameraMonitor.GuiInput += input => { if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left, DoubleClick: true } && !OperationRunning() && !_pilot) TogglePilot(); };
-        return _cameraMonitor;
-    }
-    string CameraPicture => CameraPictures.Contains(UiPrefs.CameraPicture) ? UiPrefs.CameraPicture : "Small";
-    void ChooseCameraPicture(string size) { UiPrefs.CameraPicture = size; SaveUiPreferences(); if (_cameraMonitor != null) ArrangeCameraMonitor(); }
-
-    bool CameraMonitorBeside => CameraPicture == "Large" && !_pilot && !CutMode;
-    /// <summary>Through the camera the view itself is the picture, so only the camera and its lens stay.</summary>
-    void ArrangeCameraMonitor()
-    {
-        if (_cameraMonitor == null) return;
-        _cameraMonitor.Visible = !CutMode; _previewAspect!.Visible = !CutMode && !_pilot && CameraPicture != "Off";
-        Node home = CameraMonitorBeside ? _viewRow : _sceneContainer; if (_cameraMonitor.GetParent() != home) _cameraMonitor.Reparent(home, false);
-        _cameraMonitor.SizeFlagsHorizontal = _cameraMonitor.SizeFlagsVertical = _previewAspect.SizeFlagsVertical = CameraMonitorBeside ? SizeFlags.ExpandFill : SizeFlags.Fill;
-        FitCameraMonitor(); RefreshPreviewRendering();
-    }
-    void FitCameraMonitor()
-    {
-        if (_cameraMonitor == null || _previewAspect == null) return;
-        _previewAspect.Ratio = ProjectAspect;
-        if (CameraMonitorBeside) { _previewAspect.CustomMinimumSize = Vector2.Zero; return; }
-        var view = _sceneContainer.Size; if (view.X < 1) return;
-        float width = Math.Clamp(view.X * .24f, 262, 380); _previewAspect.CustomMinimumSize = new Vector2(0, Mathf.Round(Math.Min((width - 10) / ProjectAspect, Math.Max(90, view.Y * .42f))));
-        _cameraMonitor.SetAnchorsPreset(LayoutPreset.TopLeft); _cameraMonitor.Size = new Vector2(width, _cameraMonitor.GetCombinedMinimumSize().Y); _cameraMonitor.Position = new Vector2(view.X - _cameraMonitor.Size.X - 8, 8);
-    }
-    /// <summary>The room the camera takes in the corner of the view. The compass stands next to it.</summary>
-    float CameraMonitorRoom => _cameraMonitor?.Visible == true && _cameraMonitor.GetParent() == _sceneContainer ? _cameraMonitor.Size.X + 12 : 0;
-
     // ---- Menus that are the same wherever they open ----
 
     void FillViewMenu(PopupMenu menu)
@@ -165,7 +110,7 @@ public partial class GoPrevisApp
         foreach (var (id, text) in new[] { (0, "Perspective"), (1, "Top (Numpad 7)"), (6, "Bottom (Ctrl+Numpad 7)"), (2, "Front (Numpad 1)"), (4, "Back (Ctrl+Numpad 1)"), (3, "Right (Numpad 3)"), (5, "Left (Ctrl+Numpad 3)") }) menu.AddItem(text, id);
         menu.AddSeparator(); menu.AddItem("Perspective / orthographic (Numpad 5)", 8); menu.AddItem("Working view / through camera (Numpad 0)", 9);
         menu.AddSeparator(); menu.AddItem("Frame selected (F)", 12); menu.AddItem("Reset working view", 7);
-        menu.AddSeparator(); menu.AddCheckItem("Ground & grid", 20); menu.AddCheckItem("Object labels", 21); menu.AddCheckItem("Camera frustums", 22); menu.AddCheckItem("Rule of thirds", 10); menu.AddCheckItem("Safe frames (90% / 80%)", 11);
+        menu.AddSeparator(); menu.AddCheckItem("Camera or film picture (M)", 23); menu.AddCheckItem("Ground & grid", 20); menu.AddCheckItem("Object labels", 21); menu.AddCheckItem("Camera frustums", 22); menu.AddCheckItem("Rule of thirds", 10); menu.AddCheckItem("Safe frames (90% / 80%)", 11);
         menu.IdPressed += id =>
         {
             if (OperationRunning()) return;
@@ -187,6 +132,7 @@ public partial class GoPrevisApp
                 case 20: ChangeSceneSetting(s => s.GroundVisible = !s.GroundVisible); break;
                 case 21: ChangeSceneSetting(s => s.ObjectLabelsVisible = !s.ObjectLabelsVisible); break;
                 case 22: ToggleCameraFrustums(); break;
+                case 23: ToggleCameraMonitor(); break;
             }
         };
         menu.AboutToPopup += RefreshViewportViewMenu; _viewMenus.Add(menu);
@@ -202,7 +148,7 @@ public partial class GoPrevisApp
         foreach (var menu in _viewMenus)
         {
             void Check(int id, bool on) => menu.SetItemChecked(menu.GetItemIndex(id), on);
-            Check(10, _sceneSettings.ShowRuleOfThirds); Check(11, _sceneSettings.ShowSafeFrames); Check(20, _sceneSettings.GroundVisible); Check(21, _sceneSettings.ObjectLabelsVisible); Check(22, _showCameraFrustums);
+            Check(10, _sceneSettings.ShowRuleOfThirds); Check(11, _sceneSettings.ShowSafeFrames); Check(20, _sceneSettings.GroundVisible); Check(21, _sceneSettings.ObjectLabelsVisible); Check(22, _showCameraFrustums); Check(23, MonitorShown);
         }
         RefreshUnifiedWorkflow();
     }

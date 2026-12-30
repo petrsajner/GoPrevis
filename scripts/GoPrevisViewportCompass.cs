@@ -13,8 +13,11 @@ public partial class GoPrevisApp
     {
         public string NavigationPreset { get; set; } = "GoPrevis";
         public bool ShowCameraFrustums { get; set; } = true;
-        /// <summary>Off, Small in the corner of the view, or Large beside it.</summary>
+        /// <summary>The size of the camera or film picture: Small in the corner of the view, or Large beside it.</summary>
         public string CameraPicture { get; set; } = "Small";
+        public bool MonitorOpen { get; set; }
+        /// <summary>The picture shows the film where there are shots, otherwise the active camera.</summary>
+        public bool MonitorFilm { get; set; } = true;
     }
 
     EditorUiPreferences? _uiPreferences;

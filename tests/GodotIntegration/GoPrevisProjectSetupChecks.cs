@@ -26,7 +26,7 @@ public partial class GoPrevisApp
         }
         try
         {
-            _playing=false;if(_pilot)TogglePilot();
+            _playing=false;if(_pilot)TogglePilot();ChooseCameraPicture("Small",false);
             foreach(var format in ProjectFormats)
             {
                 ApplyProjectSetup(new ProjectSetupData{Width=format.Width,Height=format.Height});await Settle(2);

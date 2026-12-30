@@ -18,8 +18,9 @@ public partial class GoPrevisApp
         var singleFrameSaved=_animationBeforeSingleFrame;var fullShotSaved=_animationBeforeFullShot;
         void Check(bool value,string message){Require(value,"Timeline navigation: "+message);count++;report(value,"Timeline navigation: "+message);}
         async Task Settle(){for(int i=0;i<4;i++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);}
-        void Wheel(Control control,Vector2 at,bool ctrl=false,bool shift=false,MouseButton button=MouseButton.WheelUp)
-            =>control._GuiInput(new InputEventMouseButton{ButtonIndex=button,Pressed=true,Position=at,CtrlPressed=ctrl,ShiftPressed=shift});
+        bool KeyOverTimeline(InputEventKey key){PointAtTimeline();return HandleTimelineNavigationInput(key);}
+        void Wheel(Control control,Vector2 at,bool ctrl=false,bool shift=false,MouseButton button=MouseButton.WheelUp,bool alt=false)
+            =>control._GuiInput(new InputEventMouseButton{ButtonIndex=button,Pressed=true,Position=at,CtrlPressed=ctrl,ShiftPressed=shift,AltPressed=alt});
         void Drag(Control control,Vector2 from,Vector2 to,MouseButton button=MouseButton.Left)
         {
             control._GuiInput(new InputEventMouseButton{ButtonIndex=button,Pressed=true,Position=from});
@@ -37,24 +38,24 @@ public partial class GoPrevisApp
             var graph=_animationGraph!;graph.GrabFocus();string scene=JsonSerializer.Serialize(Snapshot(),_json);int history=_undo.Count;
             Check(_animationNavigator?.IsVisibleInTree()==true&&Math.Abs(graph.ViewBounds.To-300)<1e-9,"a visible overview fits a five-minute shot into one window");
             _animationTimeRange.SetWindow(100,200);var plot=graph.PlotRect;var pivot=plot.Position+plot.Size*new Vector2(.35f,.4f);var before=graph.ViewBounds;double anchored=before.From+(before.To-before.From)*.35;
-            Wheel(graph,pivot);var after=graph.ViewBounds;
-            Check(Math.Abs(after.To-after.From-80)<1e-5&&Math.Abs(after.From+(after.To-after.From)*.35-anchored)<1e-4,"unmodified mouse wheel zooms time around the cursor");
+            Wheel(graph,pivot,alt:true);var after=graph.ViewBounds;
+            Check(Math.Abs(after.To-after.From-80)<1e-5&&Math.Abs(after.From+(after.To-after.From)*.35-anchored)<1e-4,"Alt+wheel zooms time around the cursor");
             Check(Math.Abs((after.High-after.Low)-(before.High-before.Low))<1e-10,"time zoom leaves the vertical value scale intact");
             before=after;Wheel(graph,pivot,true);after=graph.ViewBounds;
             Check(Math.Abs(after.From-before.From)<1e-9&&Math.Abs(after.To-before.To)<1e-9&&after.High-after.Low<before.High-before.Low,"Ctrl+wheel zooms the value axis independently for fine curve adjustments");
             double valuePivot=before.High-(before.High-before.Low)*.4,newPivot=after.High-(after.High-after.Low)*.4;
             Check(Math.Abs(valuePivot-newPivot)<1e-7,"vertical zoom preserves the parameter value underneath the pointer");
             _animationTimeRange.SetWindow(100,200);double low=graph.ViewBounds.Low;
-            Check(HandleTimelineNavigationInput(new InputEventKey{Keycode=Key.Space,Pressed=true})&&AnimationNavigationSpaceHeld,"holding Space activates the temporary hand without starting playback");
+            Check(KeyOverTimeline(new InputEventKey{Keycode=Key.Space,Pressed=true})&&AnimationNavigationSpaceHeld,"holding Space activates the temporary hand without starting playback");
             Drag(graph,plot.GetCenter(),plot.GetCenter()+new Vector2(-60,20));
-            HandleTimelineNavigationInput(new InputEventKey{Keycode=Key.Space,Pressed=false});
+            KeyOverTimeline(new InputEventKey{Keycode=Key.Space,Pressed=false});
             Check(_animationTimeRange.Start>100&&graph.ViewBounds.Low!=low&&!_playing,"Space+drag pans both graph axes and releasing Space does not play the shot");
             double from=_animationTimeRange.Start,to=_animationTimeRange.End;
             SetAnimationWorkspaceMode("Dope sheet");await Settle();Check(Math.Abs(_animationTimeRange.Start-from)<1e-9&&Math.Abs(_animationTimeRange.End-to)<1e-9,"switching to Dope sheet retains the same time window");
             var keyRect=_animationDope!.KeyRect(binding.Identity,middle.Id);var dopePoint=keyRect.GetCenter();double oldSpan=_animationTimeRange.Span;
             Wheel(_animationDope,dopePoint);Check(_animationTimeRange.Span<oldSpan,"wheel time zoom also works on the dope sheet");
-            _animationDope.GrabFocus();from=_animationTimeRange.Start;HandleTimelineNavigationInput(new InputEventKey{Keycode=Key.Space,Pressed=true});
-            Drag(_animationDope,dopePoint,dopePoint+new Vector2(-50,0));HandleTimelineNavigationInput(new InputEventKey{Keycode=Key.Space,Pressed=false});
+            _animationDope.GrabFocus();from=_animationTimeRange.Start;KeyOverTimeline(new InputEventKey{Keycode=Key.Space,Pressed=true});
+            Drag(_animationDope,dopePoint,dopePoint+new Vector2(-50,0));KeyOverTimeline(new InputEventKey{Keycode=Key.Space,Pressed=false});
             Check(_animationTimeRange.Start>from&&curve.Keys.Any(k=>k.Id==middle.Id&&k.Time==150),"Space dragging the dope sheet pans time without moving the key beneath the pointer");
             SetAnimationWorkspaceMode("Clips");await Settle();var clipRow=_timeline.KeyRowRect("Transform",entry.Data.Id,"All");from=_animationTimeRange.Start;oldSpan=_animationTimeRange.Span;
             Wheel(_timeline,clipRow.GetCenter());Check(_animationTimeRange.Span<oldSpan,"the Clips view shares wheel zoom with the property views");
@@ -66,25 +67,25 @@ public partial class GoPrevisApp
             window=nav.WindowRect;double end=_animationTimeRange.End;
             Drag(nav,new Vector2(window.Position.X,window.GetCenter().Y),new Vector2(window.Position.X+20,window.GetCenter().Y));
             Check(_animationTimeRange.Span<60&&Math.Abs(_animationTimeRange.End-end)<1e-6,"the overview's left handle zooms while preserving the opposite end");
-            _animationTimeRange.SetWindow(145,155);_timeline.GrabFocus();HandleTimelineNavigationInput(new InputEventKey{Keycode=Key.Home,Pressed=true});
+            _animationTimeRange.SetWindow(145,155);_timeline.GrabFocus();KeyOverTimeline(new InputEventKey{Keycode=Key.Home,Pressed=true});
             Check(_time==0&&Math.Abs(_animationTimeRange.Start-145)<1e-9,"Home moves to the first frame without discarding the zoomed window");
-            HandleTimelineNavigationInput(new InputEventKey{Keycode=Key.End,Pressed=true});Check(Math.Abs(_time-(_duration-1.0/_fps))<1e-8&&Math.Abs(_animationTimeRange.Start-145)<1e-9,"End moves to the last exported frame without changing the time window");
-            HandleTimelineNavigationInput(new InputEventKey{Keycode=Key.F,Pressed=true});Check(_animationTimeRange.IsShotRange,"F and Fit shot restore the whole sequence");
+            KeyOverTimeline(new InputEventKey{Keycode=Key.End,Pressed=true});Check(Math.Abs(_time-(_duration-1.0/_fps))<1e-8&&Math.Abs(_animationTimeRange.Start-145)<1e-9,"End moves to the last exported frame without changing the time window");
+            KeyOverTimeline(new InputEventKey{Keycode=Key.F,Pressed=true,ShiftPressed=true});Check(_animationTimeRange.IsShotRange,"Shift+F and Fit shot restore the whole sequence");
             _animationTimeRange.FitKeys(new[]{150.0,180.0});Check(_animationTimeRange.Start<150&&_animationTimeRange.End>180&&_animationTimeRange.Span<50,"Fit keys adds useful padding around the selected timing");
-            _animationTimeRange.SetWindow(120,180);SetTime(150);HandleTimelineNavigationInput(new InputEventKey{Keycode=Key.Semicolon,Pressed=true});
+            _animationTimeRange.SetWindow(120,180);SetTime(150);KeyOverTimeline(new InputEventKey{Keycode=Key.Semicolon,Pressed=true});
             Check(Math.Abs(_animationTimeRange.Span-1.0/_fps)<1e-6,"semicolon reveals a single-frame time detail");
-            HandleTimelineNavigationInput(new InputEventKey{Keycode=Key.Semicolon,Pressed=true});Check(Math.Abs(_animationTimeRange.Start-120)<1e-9&&Math.Abs(_animationTimeRange.End-180)<1e-9,"semicolon again restores the preceding time view");
-            HandleTimelineNavigationInput(new InputEventKey{Keycode=Key.Semicolon,Pressed=true,ShiftPressed=true});Check(_animationTimeRange.IsShotRange,"Shift+semicolon toggles from the detailed time window to the complete shot");
-            HandleTimelineNavigationInput(new InputEventKey{Keycode=Key.Semicolon,Pressed=true,ShiftPressed=true});Check(Math.Abs(_animationTimeRange.Start-120)<1e-9&&Math.Abs(_animationTimeRange.End-180)<1e-9,"Shift+semicolon again restores the previous detailed time window");
-            Check(!HandleTimelineNavigationInput(new InputEventKey{Keycode=Key.F,Pressed=true,MetaPressed=true})&&Math.Abs(_animationTimeRange.Start-120)<1e-9,"Command+F passes through navigation to property search without fitting the time view");
+            KeyOverTimeline(new InputEventKey{Keycode=Key.Semicolon,Pressed=true});Check(Math.Abs(_animationTimeRange.Start-120)<1e-9&&Math.Abs(_animationTimeRange.End-180)<1e-9,"semicolon again restores the preceding time view");
+            KeyOverTimeline(new InputEventKey{Keycode=Key.Semicolon,Pressed=true,ShiftPressed=true});Check(_animationTimeRange.IsShotRange,"Shift+semicolon toggles from the detailed time window to the complete shot");
+            KeyOverTimeline(new InputEventKey{Keycode=Key.Semicolon,Pressed=true,ShiftPressed=true});Check(Math.Abs(_animationTimeRange.Start-120)<1e-9&&Math.Abs(_animationTimeRange.End-180)<1e-9,"Shift+semicolon again restores the previous detailed time window");
+            Check(!KeyOverTimeline(new InputEventKey{Keycode=Key.F,Pressed=true,MetaPressed=true})&&Math.Abs(_animationTimeRange.Start-120)<1e-9,"Command+F passes through navigation to property search without fitting the time view");
             SetAnimationWorkspaceMode("Graph");graph.GrabFocus();SetTime(150);await Settle();
             before=graph.ViewBounds;RefreshAnimationWorkspace();await Settle();after=graph.ViewBounds;
             Check(before==after,"refreshing graph channels preserves the detailed time and value view");
-            graph.GrabFocus();HandleTimelineNavigationInput(new InputEventKey{Keycode=Key.Space,Pressed=true});HandleTimelineNavigationInput(new InputEventKey{Keycode=Key.Space,Pressed=false});
+            graph.GrabFocus();KeyOverTimeline(new InputEventKey{Keycode=Key.Space,Pressed=true});KeyOverTimeline(new InputEventKey{Keycode=Key.Space,Pressed=false});
             Check(_playing,"tapping Space still starts playback");StopHistoryPlayback();
             Check(_undo.Count==history&&JsonSerializer.Serialize(Snapshot(),_json)==scene,"navigation changes no authored property, project data or Undo history");
             var field=_animationHierarchy!.ValueEditor(binding.Identity)!.GetLineEdit();field.GrabFocus();
-            Check(!HandleTimelineNavigationInput(new InputEventKey{Keycode=Key.Space,Pressed=true})&&!HandleTimelineNavigationInput(new InputEventKey{Keycode=Key.Minus,Pressed=true}),"numeric text entry keeps Space and minus instead of invoking navigation");
+            Check(!KeyOverTimeline(new InputEventKey{Keycode=Key.Space,Pressed=true})&&!KeyOverTimeline(new InputEventKey{Keycode=Key.Minus,Pressed=true}),"numeric text entry keeps Space and minus instead of invoking navigation");
             field.ReleaseFocus();graph.GrabFocus();_animationTimeRange.SetWindow(140,185);graph.FitValues();await Settle();
             if(folder!=null&&DisplayServer.GetName()!="headless"){Directory.CreateDirectory(folder);await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);using var image=GetViewport().GetTexture().GetImage();image.SavePng(Path.Combine(folder,"timeline-navigation.png"));}
             return count;

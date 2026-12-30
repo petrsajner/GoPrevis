@@ -62,7 +62,7 @@ public partial class GoPrevisApp
     {
         if(_previewCamera==null||_shot==null)return;
         foreach(var camera in _cameras)camera.Rig.AspectRatio=ProjectAspect;
-        _shot.CopyLensTo(_previewCamera);UpdateLensFocus();
+        PictureRig.CopyLensTo(_previewCamera);UpdateLensFocus();
         if(_cameraChoice!=null){string tracking=ActiveCameraTrackingLabel;_cameraChoice.TooltipText=$"{ActiveCameraName} · {_shot.FocalLengthMm:0} mm · {ProjectAspectLabel} · {FrameRates.Label(_fps)} · "+(tracking==""?ActiveCameraKeyCount()+" keys":tracking);}
         if(_pilot)
         {

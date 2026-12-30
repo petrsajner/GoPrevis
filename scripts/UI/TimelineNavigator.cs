@@ -20,7 +20,7 @@ public partial class TimelineNavigator : Control
     Rect2 Track=>Column?.Invoke() is {} column?new(column.Position.X,7,Math.Max(1,column.Size.X),10):new(8,7,Math.Max(1,Size.X-16),10);
     float X(double t)=>Track.Position.X+(float)((t-Range.Minimum)/Math.Max(1e-9,Range.Maximum-Range.Minimum))*Track.Size.X;
     double Seconds(float x)=>Range.Minimum+(x-Track.Position.X)/Track.Size.X*(Range.Maximum-Range.Minimum);
-    internal Rect2 WindowRect=>new(X(Range.Start),4,Math.Max(2,X(Range.End)-X(Range.Start)),16);
+    internal Rect2 WindowRect{get{float from=Math.Max(Track.Position.X,Math.Min(X(Range.Start),Track.End.X-2)),to=Math.Max(from+2,Math.Min(X(Range.End),Track.End.X));return new(from,4,to-from,16);}}
     public override void _Ready()
     {
         CustomMinimumSize=new Vector2(110,24);MouseFilter=MouseFilterEnum.Stop;FocusMode=FocusModeEnum.All;

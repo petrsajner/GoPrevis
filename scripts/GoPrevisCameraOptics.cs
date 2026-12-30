@@ -96,7 +96,7 @@ public partial class GoPrevisApp
     void UpdateLensFocus()
     {
         _previewFocus ??= new(_sceneViewport.FindWorld3D(), LensFocusEffect.PreviewLayer, 96); _pilotFocus ??= new(_sceneViewport.FindWorld3D(), LensFocusEffect.PilotLayer, 128);
-        _previewFocus.Update(_shot); _pilotFocus.Update(_shot, _pilot);
+        _previewFocus.Update(PictureRig); _pilotFocus.Update(_shot, _pilot);
     }
 
     /// <summary>The focus of a camera for a picture taken outside the shared renderer.</summary>

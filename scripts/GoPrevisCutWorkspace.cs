@@ -56,8 +56,6 @@ public partial class GoPrevisApp
         if (selected.Count > 0) SelectEntries(selected, ""); else if (_cutCameraWasSelected && _cameras.FirstOrDefault(c => c.Rig == _shot) is { } camera) SelectCamera(camera);
         _cutSelection.Clear();
     }
-    void RefreshPreviewRendering() => _previewViewport.RenderTargetUpdateMode = _previewAspect!.Visible && !CutMode ? SubViewport.UpdateMode.Always : SubViewport.UpdateMode.Disabled;
-
     void LookThroughCamera() { if (!_pilot) TogglePilot(); }
     /// <summary>Leaves the camera to look around the scene, or returns to it.</summary>
     void ToggleCutView()
