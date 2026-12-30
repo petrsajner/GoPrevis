@@ -61,11 +61,13 @@ public partial class GoPrevisApp
                     if(kind=="replace_model")results.Add(StageModelReplacement(staged,id,op));
                     else if(kind is "set_state" or "remove_state" or "set_working_state" or "set_state_change" or "remove_state_change")StageState(staged,kind,id,op,results);
                     else if(kind is "set_check" or "remove_check")StageCheck(staged,kind,id,op);
+                    else if(kind is "add_shot" or "edit_shot" or "split_shot" or "remove_shot"){if(StageShot(staged,kind,id,op) is {} about)results.Add(about);}
                     else
                     {
                         if(kind=="remove_item")ForgetBuilt(staged,id,op);
                         if(kind is "follow_point" or "unfollow_point"){if(StageFollowOperation(staged,kind,id,op,places) is {} ended)results.Add(ended);}else StageMcpOperation(staged,kind,id,op,shown);
                         if(StageGrouping(staged,kind,id,op,shown) is {} note)results.Add(note);
+                        if(kind=="remove_item"&&ShotsWithoutCamera(staged,id) is {} orphans)results.Add(orphans);
                     }
                 }
                 // In a batch of many operations the message alone does not say which one it is about.

@@ -75,10 +75,10 @@ public partial class GoPrevisApp
     {
         if(DisplayServer.GetName()=="headless")throw new InvalidOperationException("AI visual review requires the graphics renderer.");
         if(_aiProgress!=null)_aiProgress.Text="Rehearsing proposed shot · checking the actual rendered animation…";
-        return InAiDraft(plan,replace,()=>CaptureAiRehearsal(cancellation),cancellation);
+        return InAiDraft(plan,replace,()=>CaptureAiRehearsal(plan,cancellation),cancellation);
     }
 
-    async Task<AiVisualReview> CaptureAiRehearsal(CancellationToken cancellation)
+    async Task<AiVisualReview> CaptureAiRehearsal(AiScenePlan plan,CancellationToken cancellation)
     {
         var review=new AiVisualReview();SubViewport? view=null;var images=new List<Image>();
         try
@@ -91,8 +91,11 @@ public partial class GoPrevisApp
             {
                 cancellation.ThrowIfCancellationRequested();SetTime(time);camera.GlobalTransform=active.Rig.ShotCamera.GlobalTransform;active.Rig.CopyLensTo(camera);images.Add(await CaptureShotImage(view,cancellation));
             }
-            review.Images.Add(new("Actual active-camera frames, left to right, top then bottom; times "+string.Join(", ",shotTimes.Select(t=>t.ToString("0.##",System.Globalization.CultureInfo.InvariantCulture)))+" seconds. Check framing, occlusion and continuity.",Sheet(images,3)));
+            review.Images.Add(new("Actual active-camera frames, left to right, top then bottom; times "+string.Join(", ",shotTimes.Select(t=>t.ToString("0.##",System.Globalization.CultureInfo.InvariantCulture)))+" seconds. Check framing, occlusion and continuity.",ImageSheet(images,3)));
             foreach(var image in images)image.Dispose();images.Clear();
+            // A changed cut is seen as the film: every shot through its own camera. Otherwise only the shots whose camera changed.
+            var shown=PlacedShots().Where(s=>plan.Shots!=null||plan.Cameras.Any(c=>c.Id==s.Shot.CameraId)).ToList();
+            if(shown.Count>0)review.Images.AddRange(await CaptureCutSheets(shown,shown.Count<=8?3:1,320,cancellation));
             foreach(var entry in _entries.Where(e=>e.Node is RiggedActor&&e.Data.Path.Enabled&&e.Data.MotionClips.Any(c=>AiLocomotion(c.Name))).Take(2).ToArray())
             {
                 var clip=entry.Data.MotionClips.First(c=>AiLocomotion(c.Name));double start=Math.Clamp(clip.Start+.12,0,_duration),end=Math.Min(_duration,Math.Min(clip.Start+clip.Duration-.05,start+2.1));
@@ -109,7 +112,7 @@ public partial class GoPrevisApp
                     for(int i=0;i<9;i++){cancellation.ThrowIfCancellationRequested();SetTime(start+duration*i/8);images.Add(await CaptureShotImage(view,cancellation));}
                 }
                 finally{foreach(var mesh in hidden)if(GodotObject.IsInstanceValid(mesh))mesh.Visible=true;}
-                review.Images.Add(new("Actual side-view gait sequence of "+entry.Data.Name+", nine chronological frames in three rows. The character travels LEFT TO RIGHT in this camera. Inspect foot contact, limb stepping, body/front direction and sliding; this is the actual retargeted skeleton, not a direction arrow. Measures: stance-opposition="+measured.OppositionScore.ToString("0.00",System.Globalization.CultureInfo.InvariantCulture)+", toe/travel dot="+measured.ToeDirectionDot.ToString("0.00",System.Globalization.CultureInfo.InvariantCulture)+".",Sheet(images,3)));
+                review.Images.Add(new("Actual side-view gait sequence of "+entry.Data.Name+", nine chronological frames in three rows. The character travels LEFT TO RIGHT in this camera. Inspect foot contact, limb stepping, body/front direction and sliding; this is the actual retargeted skeleton, not a direction arrow. Measures: stance-opposition="+measured.OppositionScore.ToString("0.00",System.Globalization.CultureInfo.InvariantCulture)+", toe/travel dot="+measured.ToeDirectionDot.ToString("0.00",System.Globalization.CultureInfo.InvariantCulture)+".",ImageSheet(images,3)));
                 foreach(var image in images)image.Dispose();images.Clear();
             }
             foreach(var reach in _aiReaches)review.Measurements.Add(reach);
@@ -126,12 +129,6 @@ public partial class GoPrevisApp
         finally
         {
             foreach(var image in images)image.Dispose();view?.QueueFree();
-        }
-        static string Sheet(IReadOnlyList<Image> frames,int columns)
-        {
-            int width=frames[0].GetWidth(),height=frames[0].GetHeight();using var sheet=Image.CreateEmpty(width*columns,height*((frames.Count+columns-1)/columns),false,Image.Format.Rgba8);sheet.Fill(new Color("1d1d23"));
-            for(int i=0;i<frames.Count;i++){if(frames[i].GetFormat()!=Image.Format.Rgba8)frames[i].Convert(Image.Format.Rgba8);sheet.BlitRect(frames[i],new Rect2I(0,0,width,height),new Vector2I(i%columns*width,i/columns*height));}
-            return "data:image/png;base64,"+Convert.ToBase64String(sheet.SavePngToBuffer());
         }
     }
 }

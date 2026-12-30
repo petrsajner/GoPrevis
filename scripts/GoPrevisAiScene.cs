@@ -38,7 +38,7 @@ public partial class GoPrevisApp
             cameras=(replace?Enumerable.Empty<CameraEntry>():_cameras).Select(c=>new{id=c.Id,name=c.Name,position=Array3(c.BasePosition),rotation=Array3(c.BaseRotation),focalLength=c.BaseLens,
                 worldPosition=Array3(c.Rig.ShotCamera.GlobalPosition),worldForward=Array3(-c.Rig.ShotCamera.GlobalBasis.Z.Normalized()),currentFocalLength=c.Rig.FocalLengthMm,
                 tracking=c.Tracking,movement=c.Movement,keys=c.Animation,propertyKeys=c.PropertyAnimation.Channels.Where(ch=>ch.Value.Keys.Count>0).Select(ch=>ch.Key).ToArray()}),
-            shots=replace||PlacedShots().Count==0?null:PlacedShots().Select(s=>new{id=s.Shot.Id,name=s.Shot.Name,cameraId=s.Shot.CameraId,start=s.Shot.Start,end=s.Shot.End,stateId=s.Shot.StateId==""?null:s.Shot.StateId,notes=s.Shot.Notes}),
+            shots=replace||PlacedShots().Count==0?null:PlacedShots().Select(s=>new{id=s.Shot.Id,name=s.Shot.Name,cameraId=s.Shot.CameraId,start=s.Shot.Start,end=s.Shot.End,filmStart=s.CutStart,stateId=s.Shot.StateId==""?null:s.Shot.StateId,notes=s.Shot.Notes}),
             sounds=replace||_sounds.Count==0?null:_sounds.Select(s=>new{name=s.Name,start=s.Start,duration=s.Duration}),
             states=replace||_states.Count==0?null:_states.Select(s=>new{id=s.Id,name=s.Name,shown=s.Id==_workingStateId}),
             stateChanges=replace||_stateChanges.Count==0?null:_stateChanges.Select(c=>new{scope=ChangeScopeName(c),targetId=c.TargetId,change=SceneStates.Describe(c)}),
@@ -141,7 +141,7 @@ public partial class GoPrevisApp
     {
         if(plan.Objects==null||plan.Cameras==null||plan.RemoveIds==null)throw new ArgumentException("A plan needs its objects, cameras and removeIds lists (they may be empty).");
         bool editsShot=!replace && (plan.Duration!=0 || plan.Fps!=0 || plan.Width!=0 || plan.Height!=0 ||
-            !string.IsNullOrEmpty(plan.ActiveCameraId) || plan.SceneSettings!=null);
+            !string.IsNullOrEmpty(plan.ActiveCameraId) || plan.SceneSettings!=null || plan.Shots!=null);
         if(!editsShot && plan.Objects.Count+plan.Cameras.Count+plan.RemoveIds.Count+(plan.ScenePropertyKeys?.Count??0)==0)
             throw new ArgumentException("The plan must modify the shot or at least one scene item.");
         if(plan.Summary==null)throw new ArgumentException("The plan needs a summary text (it may be empty).");
@@ -304,12 +304,34 @@ public partial class GoPrevisApp
         if(document.Cameras.Count==0)document.Cameras.Add(new(){Name="Camera A",Position=new[]{6f,3f,7f},Rotation=Array3(Basis.LookingAt(new Vector3(-6,-2,-7),Vector3.Up).GetEuler()*180/Mathf.Pi)});
         if(plan.ActiveCameraId!=""){if(!document.Cameras.Any(c=>c.Id==plan.ActiveCameraId))throw new ArgumentException("Active camera is missing: "+plan.ActiveCameraId);document.ActiveCameraId=plan.ActiveCameraId;}
         else if(!document.Cameras.Any(c=>c.Id==document.ActiveCameraId))document.ActiveCameraId=document.Cameras[0].Id;
+        if(plan.Shots!=null)StageAiShots(document,plan.Shots);
         foreach(var camera in document.Cameras)
         {
             if(!document.Objects.Any(o=>o.Id==camera.Tracking.FollowTargetId)){camera.Tracking.FollowEnabled=false;camera.Tracking.FollowTargetId="";}
             if(!document.Objects.Any(o=>o.Id==camera.Tracking.LookAtTargetId)){camera.Tracking.LookAtEnabled=false;camera.Tracking.LookAtTargetId="";}
         }
         return document;
+    }
+    /// <summary>The cut of the plan. A shot with a known ID keeps what the plan leaves out.</summary>
+    static void StageAiShots(ProjectData document,List<AiShot> shots)
+    {
+        var made=new List<ShotData>();
+        foreach(var item in shots)
+        {
+            var known=document.Shots.FirstOrDefault(s=>s.Id==item.Id&&item.Id!="");
+            var shot=known?.Copy()??new ShotData{Id=item.Id==""?Guid.NewGuid().ToString("N"):item.Id};AiId(shot.Id);
+            if(made.Any(s=>s.Id==shot.Id))throw new ArgumentException("Two shots have the ID "+shot.Id+".");
+            shot.Name=item.Name!=""?item.Name:known?.Name??ShotSequence.NextName(document.Shots.Concat(made).ToList());
+            if(item.CameraId!=""||known==null)shot.CameraId=item.CameraId;
+            if(document.Cameras.All(c=>c.Id!=shot.CameraId))throw new ArgumentException("Shot "+shot.Name+" needs a camera of the scene; unknown: \""+shot.CameraId+"\".");
+            if(!double.IsFinite(item.Start)||!double.IsFinite(item.End)||item.End<=item.Start)throw new ArgumentException("Shot "+shot.Name+" must end after it starts, in seconds of the scene.");
+            shot.Start=item.Start;shot.End=item.End;
+            if(item.StateId!=null)shot.StateId=item.StateId=="scene"?"":item.StateId;
+            if(shot.StateId!=""&&document.States.All(s=>s.Id!=shot.StateId))throw new ArgumentException("Shot "+shot.Name+" uses an unknown state: "+shot.StateId);
+            if(item.Notes!=null)shot.Notes=item.Notes;
+            made.Add(shot);
+        }
+        document.Shots=made;
     }
     async Task ApplyAiPlan(AiScenePlan plan,bool replace,CancellationToken cancellation=default)
     {

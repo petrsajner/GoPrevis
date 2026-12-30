@@ -188,7 +188,7 @@ public partial class GoPrevisApp
     /// <summary>What a person or a running job does that a command would break, in words for the agent; null when nothing is in the way.</summary>
     string? McpObstacle(bool reading, bool rendering, bool attended)
     {
-        if (_exportBusy) return "it is exporting.";
+        if (_exportBusy || _animatedExportJob?.State == "running") return "it is exporting.";
         if (_aiBusy) return "the AI Director is working.";
         if (_mcpPreviewBusy) return "it is rendering a preview or a check.";
         if (_projectTransitionActive) return "it asks what to do with unsaved changes.";
@@ -226,12 +226,15 @@ public partial class GoPrevisApp
                 if(name is "get_render_batch_status" or "cancel_render_batch")
                     return McpBatchRenderStatus(args,name=="cancel_render_batch");
                 bool reading=name is "get_scene" or "get_states" or "get_properties" or "search_library" or "inspect_object";
-                bool rendering=name is "inspect_view" or "preview_frame" or "sample_scene" or "query_visibility" or "render_batch" or "check_continuity" or "check_scene" or "find_outdated_renders";
+                bool rendering=name is "inspect_view" or "preview_frame" or "sample_scene" or "query_visibility" or "render_batch" or "check_continuity" or "check_scene" or "find_outdated_renders" or "preview_cut";
                 if (McpObstacle(reading, rendering, GetWindow().HasFocus()) is { } obstacle)
                     throw new InvalidOperationException("The editor is busy: " + obstacle + " Finish that and retry.");
                 result = name switch
                 {
                     "export_animated_scene" => McpStartAnimatedExport(args),
+                    "export_cut" => McpStartCutExport(args),
+                    "preview_cut" => await McpPreviewCut(args,cancellation),
+                    "set_workspace" => McpWorkspace(args),
                     "render_batch" => McpStartBatchRender(args),
                     "sample_scene" => McpSampleScene(args),
                     "query_visibility" => await McpQueryVisibility(args,cancellation),
@@ -287,7 +290,8 @@ public partial class GoPrevisApp
         string revision=McpDocumentRevision();
         return McpResult(new {project=ProjectDisplayName,projectPath=_projectPath,editorPid=System.Environment.ProcessId,version=AppVersion,mcpUrl=_mcpHttp?.EndpointUrl,revision,unsaved=_projectDirty,selectedId=McpSelection,
             activeCameraId=ActiveCameraId,time=_time,duration=_duration,fps=_fps,width=ProjectResolution.X,height=ProjectResolution.Y,totalObjects=matched.Length,offset,workingStateId=_states.Count==0?null:_workingStateId==""?"scene":_workingStateId,states=_states.Count==0?null:_states.Select(s=>new{id=s.Id,name=s.Name}),
-            shots=PlacedShots().Select(s=>new{id=s.Shot.Id,name=s.Shot.Name,cameraId=s.Shot.CameraId,start=s.Shot.Start,end=s.Shot.End,stateId=s.Shot.StateId==""?null:s.Shot.StateId,cutStart=s.CutStart,notes=s.Shot.Notes}),sounds=_sounds.Select(s=>new{id=s.Id,name=s.Name,path=s.Path,start=s.Start,offset=s.Offset,duration=s.Duration,volumeDb=s.Volume,muted=s.Muted,problem=FileOf(s).Problem}),
+            workspace=_workspacePreset,currentShotId=CurrentShot?.Id,filmDuration=ShotSequence.Length(PlacedShots()),
+            shots=PlacedShots().Select((s,i)=>new{place=i+1,id=s.Shot.Id,name=s.Shot.Name,cameraId=s.Shot.CameraId,start=s.Shot.Start,end=s.Shot.End,stateId=s.Shot.StateId==""?null:s.Shot.StateId,cutStart=s.CutStart,notes=s.Shot.Notes}),sounds=_sounds.Select(s=>new{id=s.Id,name=s.Name,path=s.Path,start=s.Start,offset=s.Offset,duration=s.Duration,volumeDb=s.Volume,muted=s.Muted,problem=FileOf(s).Problem}),
             coordinates="Y up; metres; Euler degrees; camera looks down local -Z",folders=_folders.Count==0?null:_folders.Select(f=>new{id=f.Id,name=f.Name,parentId=f.ParentId==""?null:f.ParentId,section=f.Section,hidden=f.Hidden,locked=f.Locked}),objects,
             cameras=_cameras.Select(c=>new{id=c.Id,name=c.Name,folderId=FolderById(c.FolderId)?.Id,position=Array3(c.Rig.GlobalPosition),rotation=Array3(c.Rig.GlobalRotationDegrees),forward=Array3(-c.Rig.ShotCamera.GlobalBasis.Z.Normalized()),lens=c.Rig.FocalLengthMm,optics=c.Optics,@base=stored?.Cameras.FirstOrDefault(k=>k.Id==c.Id) is {} d?new{position=d.Position,rotation=d.Rotation,focalLength=d.FocalLength,built=DescribeBuilt(d.Built,d.Id,()=>ChangedByHand(d))}:null})});
     }
@@ -313,7 +317,7 @@ public partial class GoPrevisApp
     JsonObject McpPlayhead(JsonObject args)
     {
         double time=McpNumber(args,"time");AiTime(time,_duration,"Playhead");
-        StopHistoryPlayback();SetTime(time);
+        StopHistoryPlayback();SetTime(time);if(CutMode)FollowCut();
         return McpResult(new {time=_time,revision=McpDocumentRevision()});
     }
     JsonObject McpUndo(JsonObject args)
@@ -342,9 +346,10 @@ public partial class GoPrevisApp
 
     async Task<JsonObject> McpPreview(JsonObject args,CancellationToken cancellation)
     {
-        string cameraId=args["cameraId"]?.GetValue<string>()??ActiveCameraId;
+        var shot=McpShot(args);
+        string cameraId=args["cameraId"]?.GetValue<string>()??(shot is {} filmed?ShotCamera(filmed.Shot.Shot).Id:ActiveCameraId);
         var source=_cameras.SingleOrDefault(c=>c.Id==cameraId)??throw new ArgumentException("Unknown camera.");
-        double time=args["time"]?.GetValue<double>()??_time;AiTime(time,_duration,"Preview time");
+        double time=shot?.Time??args["time"]?.GetValue<double>()??_time;AiTime(time,_duration,"Preview time");
         if(time!=_time && _propertyEditBefore!=null)
             throw new InvalidOperationException("Finish the current property edit before previewing another time.");
         int width=args["width"]?.GetValue<int>()??640;
@@ -359,15 +364,16 @@ public partial class GoPrevisApp
         {
             _mcpPreviewBusy=true;
             StopHistoryPlayback();
-            if(ViewFor(McpStateId(args),cameraId,McpHidden(args)) is {} shown){_sceneView=shown;SetTime(time);}
+            if(ViewFor(McpStateId(args)??shot?.Shot.Shot.StateId,cameraId,McpHidden(args)) is {} shown){_sceneView=shown;SetTime(time);}
             else if(time!=previous)SetTime(time);
             AddChild(view);
             var camera=new Camera3D {Current=true,CullMask=1};source.Rig.CopyLensTo(camera);
             view.AddChild(camera);camera.GlobalTransform=source.Rig.ShotCamera.GlobalTransform;
             using var focus=CaptureFocus(view,camera,source.Rig);
             using var image=await CaptureShotImage(view,cancellation);
-            return new JsonObject {["content"]=new JsonArray(new JsonObject {["type"]="image",["mimeType"]="image/png",
-                ["data"]=Convert.ToBase64String(image.SavePngToBuffer())})};
+            var content=new JsonArray(new JsonObject {["type"]="image",["mimeType"]="image/png",["data"]=Convert.ToBase64String(image.SavePngToBuffer())});
+            if(shot is {} seen)content.Add(new JsonObject {["type"]="text",["text"]=DescribeShotFrame(seen.Shot,time)});
+            return new JsonObject {["content"]=content};
         }
         finally
         {

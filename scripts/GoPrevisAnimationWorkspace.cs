@@ -172,7 +172,7 @@ public partial class GoPrevisApp
         bool inGraph=_animationWorkspaceMode=="Graph";
         int count=inGraph?_animationGraph.SelectedKeyCount:(_animationDope?.SelectedKeyCount??0);
         _animationSelectedKeyInfo.Text=count==0?"Select a key":count==1?"1 selected key":count+" selected keys";
-        if(_animationKeyControls!=null)_animationKeyControls.Visible=_animationWorkspaceMode!="Clips"&&count>0;
+        if(_animationKeyControls!=null)_animationKeyControls.Visible=!CutMode&&_animationWorkspaceMode!="Clips"&&count>0;
         if(_animationBreakTangentsButton!=null)_animationBreakTangentsButton.Visible=inGraph;
         _refreshingAnimationKeyFields=true;
         try
@@ -199,7 +199,7 @@ public partial class GoPrevisApp
         void Place(HBoxContainer target,Control[] controls)
         {for(int i=0;i<controls.Length;i++){if(controls[i].GetParent()!=target)controls[i].Reparent(target,false);target.MoveChild(controls[i],i);}}
         Place(_animationToolbarMain,primary);Place(_animationToolbarSecondary,secondary);
-        _animationToolbarSecondary.Visible=arrangement==0;_animationToolbarPanel.Visible=arrangement<2;
+        _animationToolbarSecondary.Visible=arrangement==0;_animationToolbarPanel.Visible=arrangement<2&&!CutMode;_animationToolbarMain.Visible=!CutMode;
         Node home=arrangement<2?_animationToolbarSecondary.GetParent():_transportRow;
         if(_animationToolbarMain.GetParent()==home)return;
         _animationToolbarMain.Reparent(home,false);home.MoveChild(_animationToolbarMain,arrangement<2?0:_shotsToggle!.GetIndex());
@@ -216,9 +216,9 @@ public partial class GoPrevisApp
         }
         foreach(var pair in _animationModes)pair.Value.ButtonPressed=pair.Key==mode;
         PlaceClipTracks(mode=="Clips");
-        if(_animationDopePanel!=null)_animationDopePanel.Visible=mode=="Dope sheet";
-        if(_animationGraphPanel!=null)_animationGraphPanel.Visible=mode=="Graph";
-        if(_animationKeyControls!=null)_animationKeyControls.Visible=mode!="Clips"&&((mode=="Graph"?_animationGraph?.SelectedKeyCount:_animationDope?.SelectedKeyCount)??0)>0;
+        if(_animationDopePanel!=null)_animationDopePanel.Visible=mode=="Dope sheet"&&!CutMode;
+        if(_animationGraphPanel!=null)_animationGraphPanel.Visible=mode=="Graph"&&!CutMode;
+        if(_animationKeyControls!=null)_animationKeyControls.Visible=!CutMode&&mode!="Clips"&&((mode=="Graph"?_animationGraph?.SelectedKeyCount:_animationDope?.SelectedKeyCount)??0)>0;
         if(_animationGraphKind!=null)_animationGraphKind.Visible=mode=="Graph";
         _animationModes["Clips"].Visible=mode=="Clips";
         foreach(var control in new Control?[]{_animationSearch,_animationKeyButton,_animationPreset})if(control!=null)control.Visible=mode!="Clips";
@@ -234,7 +234,7 @@ public partial class GoPrevisApp
         _timeline.MotionOnly=!separate;Control home=separate?_clipTracksScroll!:_animationDope!;
         if(_timeline.GetParent()!=home){_timeline.Reparent(home,false);if(!separate)home.MoveChild(_timeline,0);}
         if(!separate){_timeline.CustomMinimumSize=Vector2.Zero;_timeline.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);}
-        _animationLegacyPanel!.Visible=separate;
+        _animationLegacyPanel!.Visible=separate&&!CutMode;
     }
 
     static bool AnimationHasKeys(AnimationChannelBinding binding)=>binding.Curve()?.Keys.Count>0;

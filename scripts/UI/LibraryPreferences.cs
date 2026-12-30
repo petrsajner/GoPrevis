@@ -22,6 +22,8 @@ public sealed class LibraryPreferences
     public bool Expanded {get;set;}
     /// <summary>Width the scene tree was dragged to. 0: by the size of the window.</summary>
     public float TreeWidth {get;set;}
+    /// <summary>The same for the cameras of the Cut workspace.</summary>
+    public float CutCamerasWidth {get;set;}
     public HashSet<string> Favorites {get;set;}=new(StringComparer.Ordinal);
     public List<string> Recent {get;set;}=new();
     public Dictionary<string,HashSet<string>> Collections {get;set;}=new(StringComparer.Ordinal);

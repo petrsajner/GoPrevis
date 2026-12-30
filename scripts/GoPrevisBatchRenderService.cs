@@ -299,8 +299,6 @@ public partial class GoPrevisApp
 
         if (args["jobs"] is not JsonArray { Count: >= 1 } jobsArray)
             throw new ArgumentException("Provide at least one job in 'jobs'.");
-        if (jobsArray.Count > 256)
-            throw new ArgumentException("A batch may contain at most 256 jobs.");
 
         var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
         string manifestPath = Path.Combine(outputRoot, "batch-manifest.json");
@@ -403,11 +401,16 @@ public partial class GoPrevisApp
             string id = SafeBatchJobSlug(McpText(job, "id"));
             if (!jobIds.Add(id)) throw new ArgumentException($"Duplicate batch job id '{id}'.");
 
-            string cameraId = McpText(job, "cameraId");
+            var shot = job["shotId"] == null ? null : McpShot(new JsonObject { ["shotId"] = job["shotId"]!.DeepClone() })?.Shot;
+            if (shot is { } part && job["frames"] == null && job["times"] == null)
+            {
+                job["start"] ??= part.Start; job["end"] ??= part.End;
+            }
+            string cameraId = shot != null && job["cameraId"] == null ? ShotCamera(shot.Value.Shot).Id : McpText(job, "cameraId");
             var camEntry = _cameras.FirstOrDefault(c => c.Id == cameraId)
                 ?? throw new ArgumentException($"Batch job '{id}' references unknown cameraId '{cameraId}'.");
 
-            string jobState = McpStateId(job) ?? McpStateId(args) ?? _workingStateId; var hidden = McpHidden(job) ?? McpHidden(args);
+            string jobState = McpStateId(job) ?? shot?.Shot.StateId ?? McpStateId(args) ?? _workingStateId; var hidden = McpHidden(job) ?? McpHidden(args);
 
             int width = job["width"]?.GetValue<int>() ?? defaultWidth;
             int height = job["height"]?.GetValue<int>() ?? defaultHeight;

@@ -51,6 +51,7 @@ public partial class GoPrevisApp
     }
     void JumpToAdjacentKey(int direction)
     {
+        if (CutMode) { JumpToAdjacentCut(direction); return; }
         StopHistoryPlayback();
         var times = new SortedSet<double>();
         string selectedId = _selected?.Data.Id ?? _selectedCamera?.Id ?? "";
@@ -154,7 +155,7 @@ public partial class GoPrevisApp
             }
             if(!_animationSpaceHeld)return false;
             _animationSpaceHeld=false;AnimationHandCursor(false);
-            if(!_animationSpacePanned&&AnimationNavigationContext())SetPlaying(!_playing);
+            if(!_animationSpacePanned&&AnimationNavigationContext())TogglePlay();
             _animationSpacePanned=false;return true;
         }
         if(!key.Pressed)return false;

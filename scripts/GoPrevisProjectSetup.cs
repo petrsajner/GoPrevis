@@ -127,7 +127,7 @@ public partial class GoPrevisApp
             DrawRect(new Rect2(0,gate.Position.Y,gate.Position.X,gate.Size.Y),Colors.Black);DrawRect(new Rect2(gate.End.X,gate.Position.Y,Size.X-gate.End.X,gate.Size.Y),Colors.Black);
             DrawRect(gate,new Color(1,1,1,.3f),false,1);
             DrawCompositionGuides(this,gate,App._sceneSettings.ShowRuleOfThirds,App._sceneSettings.ShowSafeFrames,true);
-            DrawString(ThemeDB.FallbackFont,new Vector2(12,20),App.ActiveCameraName.ToUpperInvariant()+" · "+App.ProjectAspectLabel,fontSize:12,modulate:Colors.White);
+            if(!App.CutMode)DrawString(ThemeDB.FallbackFont,new Vector2(12,20),App.ActiveCameraName.ToUpperInvariant()+" · "+App.ProjectAspectLabel,fontSize:12,modulate:Colors.White);
         }
     }
 }

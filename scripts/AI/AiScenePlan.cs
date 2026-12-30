@@ -16,6 +16,21 @@ public sealed class AiScenePlan
     public List<AiPropertyKey> ScenePropertyKeys {get;set;}=new();
     public List<AiObject> Objects {get;set;}=new();
     public List<AiCamera> Cameras {get;set;}=new();
+    /// <summary>The complete cut in the order it plays. Null keeps the shots as they are.</summary>
+    public List<AiShot>? Shots {get;set;}
+}
+public sealed class AiShot
+{
+    public string Id {get;set;}="";
+    public string Name {get;set;}="";
+    public string CameraId {get;set;}="";
+    /// <summary>Seconds of the scene.</summary>
+    public double Start {get;set;}
+    public double End {get;set;}
+    /// <summary>Null keeps the state of an existing shot, empty is the shared scene.</summary>
+    public string? StateId {get;set;}
+    /// <summary>Null keeps the notes of an existing shot.</summary>
+    public string? Notes {get;set;}
 }
 public sealed class AiPropertyKey
 {

@@ -287,7 +287,7 @@ public partial class GoPrevisApp
         _workspaceMenu = new MenuButton
         {
             Text = "Layout ⌄",
-            TooltipText = "Switch workspace layout preset (Layout · Animate · Camera Dual View)",
+            TooltipText = "Switch workspace layout preset (Layout · Animate · Camera Dual View · Cut)",
             FocusMode = FocusModeEnum.None
         };
         _workspaceMenu.AddThemeFontSizeOverride("font_size", 11);
@@ -297,18 +297,19 @@ public partial class GoPrevisApp
         popup.AddItem("Layout (Balanced)", 0);
         popup.AddItem("Animate (Tall timeline)", 1);
         popup.AddItem("Camera (Dual view)", 2);
+        popup.AddItem("Cut (Shots and the film)", 3);
         popup.IdPressed += id =>
         {
             if(OperationRunning())return;
-            ApplyWorkspacePreset(id switch { 1 => "Animate", 2 => "Camera", _ => "Layout" });
+            ApplyWorkspacePreset(id switch { 1 => "Animate", 2 => "Camera", 3 => "Cut", _ => "Layout" });
         };
         return _workspaceMenu;
     }
 
     internal void ApplyWorkspacePreset(string preset)
     {
-        if (preset is not ("Layout" or "Animate" or "Camera")) preset = "Layout";
-        _workspacePreset = preset;
+        if (preset is not ("Layout" or "Animate" or "Camera" or "Cut")) preset = "Layout";
+        bool wasCut = CutMode; _workspacePreset = preset;
         if (_workspaceMenu != null)
             _workspaceMenu.Text = preset + " ⌄";
         float width = GetViewportRect().Size.X;
@@ -316,8 +317,16 @@ public partial class GoPrevisApp
         if (_layoutRoot != null && width > 100 && height > 100)
         {
             int breakpoint = width < 1450 ? 0 : width < 2150 ? 1 : 2;
+            if (wasCut != CutMode)
+            {
+                if (CutMode) EnterCut(); else LeaveCut();
+            }
             switch (preset)
             {
+                case "Cut":
+                    if (_layoutWorkSplit != null) _layoutWorkSplit.SplitOffsets = new[] { 0 };
+                    if (_layoutInspectorSplit != null) _layoutInspectorSplit.SplitOffsets = new[] { 0 };
+                    break;
                 case "Layout":
                     _layoutInspectorDock.CustomMinimumSize = new Vector2(breakpoint == 0 ? 270 : 286, 0);
                     _layoutTimelinePane.CustomMinimumSize = new Vector2(0, Math.Clamp(height * .30f, 250, 430));
@@ -334,7 +343,7 @@ public partial class GoPrevisApp
                     if (_previewAspect != null)
                     {
                         _previewAspect.Visible = true;
-                        _previewViewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Always;
+                        RefreshPreviewRendering();
                     }
                     float dualInspector = Math.Clamp(width * .34f, 320, Math.Max(320, Math.Min(540, width - 660)));
                     _layoutInspectorDock.CustomMinimumSize = new Vector2(dualInspector, 0);
@@ -343,11 +352,12 @@ public partial class GoPrevisApp
                     if (_layoutInspectorSplit != null) _layoutInspectorSplit.SplitOffsets = new[] { 0 };
                     break;
             }
+            if (wasCut || CutMode) ApplyResponsiveLayout();
             ShowLeftDocks();
             FitCompactPreview();
             UpdateViewportToolbarCompact(width);
         }
-        Status($"Workspace: {preset}" + (preset == "Camera" ? " (Dual live preview)" : preset == "Animate" ? " (Expanded timeline)" : ""));
+        Status($"Workspace: {preset}" + (preset == "Camera" ? " (Dual live preview)" : preset == "Animate" ? " (Expanded timeline)" : CutMode ? " · choose a camera, C cuts to it at the playhead" : ""));
     }
 
     void BeginMultiTransformCapture()

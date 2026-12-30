@@ -32,8 +32,11 @@ public partial class GoPrevisApp
             "Clips" => (_timeline, _timeline.TimeColumn),
             _ => (_animationDope, _animationDope?.TimeColumn ?? default)
         };
-        if (source == null || source == lane || !source.IsInsideTree() || source.Size.X <= 1)
+        if (source == null || source == lane || !source.IsVisibleInTree() || source.Size.X <= 1)
         {
+            // Without rows below, the ruler is the measure for every lane.
+            if (_timeRuler is { Size.X: > 1 } ruler && ruler.IsInsideTree() && lane.IsInsideTree() && source != lane)
+            { float label = LaneLabelWidth(ruler.Size.X); return new Rect2(ruler.GlobalPosition.X - lane.GlobalPosition.X + label, 0, Math.Max(1, ruler.Size.X - label - 12), lane.Size.Y); }
             if (source == lane) return new Rect2(column.Position.X, 0, column.Size.X, lane.Size.Y);
             float left = LaneLabelWidth(lane.Size.X); return new Rect2(left, 0, Math.Max(1, lane.Size.X - left - 12), lane.Size.Y);
         }

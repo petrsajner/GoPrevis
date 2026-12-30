@@ -153,16 +153,16 @@ public partial class GoPrevisApp
             button.AddThemeStyleboxOverride("pressed",railPressed);
             rail.AddChild(button);_tabs[category]=button;
         }
-        rail.AddChild(new Control{SizeFlagsVertical=SizeFlags.ExpandFill});upper.AddChild(CompactPanel(rail,2,5));
+        rail.AddChild(new Control{SizeFlagsVertical=SizeFlags.ExpandFill});_layoutRail=CompactPanel(rail,2,5);upper.AddChild(_layoutRail);
 
         _layoutLibrarySplit=new HSplitContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ExpandFill,DraggerVisibility=SplitContainer.DraggerVisibilityEnum.Visible};
         _layoutLibrarySplit.AddThemeConstantOverride("separation",5);
         _layoutTreeSplit=new HSplitContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ExpandFill,DraggerVisibility=SplitContainer.DraggerVisibilityEnum.Visible};
         _layoutTreeSplit.AddThemeConstantOverride("separation",5);upper.AddChild(_layoutTreeSplit);
         _layoutOutlinerSection=BuildSceneOutlinerSection();
-        _layoutTreeDock=CompactPanel(_layoutOutlinerSection,6,6);_layoutTreeDock.CustomMinimumSize=new Vector2(TreeMinimumWidth,0);_layoutTreeDock.SizeFlagsHorizontal=SizeFlags.Fill;_layoutTreeDock.SizeFlagsVertical=SizeFlags.ExpandFill;
+        _layoutTreeDock=CompactPanel(_layoutOutlinerSection,6,6);_layoutTreeDock.AddChild(BuildCutCameraPanel());_layoutTreeDock.CustomMinimumSize=new Vector2(TreeMinimumWidth,0);_layoutTreeDock.SizeFlagsHorizontal=SizeFlags.Fill;_layoutTreeDock.SizeFlagsVertical=SizeFlags.ExpandFill;
         _layoutTreeSplit.AddChild(_layoutTreeDock);_layoutTreeSplit.AddChild(_layoutLibrarySplit);
-        _layoutTreeSplit.DragEnded+=()=>{LibraryPrefs.TreeWidth=_layoutTreeDock.Size.X;SaveLibraryPreferences();};
+        _layoutTreeSplit.DragEnded+=()=>{if(CutMode)LibraryPrefs.CutCamerasWidth=_layoutTreeDock.Size.X;else LibraryPrefs.TreeWidth=_layoutTreeDock.Size.X;SaveLibraryPreferences();};
         var librarySection=new VBoxContainer{CustomMinimumSize=new Vector2(200,120),SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ExpandFill};librarySection.AddThemeConstantOverride("separation",5);
         _libraryExpanded=LibraryPrefs.Expanded;_libraryExpandButton=Button(_libraryExpanded?"Collapse":"Expand",ToggleLibrarySize);_libraryExpandButton.TooltipText="Expand the library for browsing and drag-and-drop";var closeLibrary=Button("✕",()=>ShowCategory("Outliner"));closeLibrary.TooltipText="Close the library. + Add or the buttons on the left open it again.";librarySection.AddChild(Row(Text("LIBRARY",11,true),Space(),_libraryExpandButton,closeLibrary));
         var libraryScroll=new ScrollContainer{SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled};
@@ -174,13 +174,13 @@ public partial class GoPrevisApp
         _layoutInspectorSplit.AddThemeConstantOverride("separation",5);_layoutLibrarySplit.AddChild(_layoutInspectorSplit);_layoutInspectorSplit.MinimumSizeChanged+=FitLibraryDock;
         var center=new VBoxContainer{CustomMinimumSize=new Vector2(340,180),SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ExpandFill};center.AddThemeConstantOverride("separation",1);_layoutInspectorSplit.AddChild(center);
         _drawPathButton=Button("Draw path",StartDrawingPath,true);_finishPathButton=Button("Finish",FinishDrawingPath);_finishPathButton.Visible=false;
-        center.AddChild(CompactPanel(BuildUnifiedViewportToolbar(),4,2));
+        _viewportToolbarPanel=CompactPanel(BuildUnifiedViewportToolbar(),4,2);center.AddChild(_viewportToolbarPanel);center.AddChild(BuildCutTitle());
         _sceneContainer=CreateSceneViewportContainer();_sceneContainer.Stretch=true;_sceneContainer.SizeFlagsVertical=SizeFlags.ExpandFill;_sceneContainer.SizeFlagsHorizontal=SizeFlags.ExpandFill;_sceneContainer.MouseFilter=MouseFilterEnum.Stop;
         _sceneViewport=new SubViewport{Size=new Vector2I(800,500),RenderTargetUpdateMode=SubViewport.UpdateMode.Always,HandleInputLocally=true,PositionalShadowAtlasSize=2048,Msaa3D=Viewport.Msaa.Msaa4X};_sceneContainer.AddChild(_sceneViewport);_sceneContainer.GuiInput+=ViewportInput;center.AddChild(_sceneContainer);
         _framing=new CameraFrameOverlay{App=this,MouseFilter=MouseFilterEnum.Ignore};_framing.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);_sceneContainer.AddChild(_framing);BuildPoseViewportOverlay();BuildObjectGizmoOverlay();BuildViewportCompassOverlay();
 
         var right=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ExpandFill};right.AddThemeConstantOverride("separation",5);
-        var previewToggle=Button("Preview",()=>{_previewAspect!.Visible=!_previewAspect.Visible;_previewViewport.RenderTargetUpdateMode=_previewAspect.Visible?SubViewport.UpdateMode.Always:SubViewport.UpdateMode.Disabled;});previewToggle.TooltipText="Show or hide the active camera preview";
+        var previewToggle=Button("Preview",()=>{_previewAspect!.Visible=!_previewAspect.Visible;RefreshPreviewRendering();});previewToggle.TooltipText="Show or hide the active camera preview";
         _cameraChoice=new OptionButton{SizeFlagsHorizontal=SizeFlags.ExpandFill,FitToLongestItem=false,ClipText=true};_cameraChoice.ItemSelected+=i=>{if(!_refreshing&&i>=0&&i<_cameras.Count)SelectCamera(_cameras[(int)i]);};right.AddChild(Row(_cameraChoice,previewToggle));right.AddChild(BuildStateRow());
         _previewAspect=new AspectRatioContainer{Ratio=ProjectAspect,StretchMode=AspectRatioContainer.StretchModeEnum.Fit,CustomMinimumSize=new Vector2(0,144),MouseFilter=MouseFilterEnum.Ignore};
         _layoutCameraPreview=new SubViewportContainer{Stretch=true,MouseFilter=MouseFilterEnum.Ignore};
@@ -198,7 +198,7 @@ public partial class GoPrevisApp
         _inspector=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};_inspector.AddThemeConstantOverride("separation",6);_layoutInspectorScroll.AddChild(_inspector);right.AddChild(_layoutInspectorScroll);BuildInspector();
         foreach(var label in Descendants(_inspector).OfType<Label>())if(label.Text.Length>40)label.AutowrapMode=TextServer.AutowrapMode.WordSmart;
         foreach(var option in Descendants(_inspector).OfType<OptionButton>()){option.FitToLongestItem=false;option.ClipText=true;}
-        _layoutInspectorDock=CompactPanel(right,7,6);_layoutInspectorDock.CustomMinimumSize=new Vector2(286,0);_layoutInspectorDock.SizeFlagsHorizontal=SizeFlags.Fill;_layoutInspectorDock.SizeFlagsVertical=SizeFlags.ExpandFill;_layoutInspectorSplit.AddChild(_layoutInspectorDock);
+        _layoutInspectorBody=right;_layoutInspectorDock=CompactPanel(right,7,6);_layoutInspectorDock.AddChild(BuildCutShotPanel());_layoutInspectorDock.CustomMinimumSize=new Vector2(286,0);_layoutInspectorDock.SizeFlagsHorizontal=SizeFlags.Fill;_layoutInspectorDock.SizeFlagsVertical=SizeFlags.ExpandFill;_layoutInspectorSplit.AddChild(_layoutInspectorDock);
 
         var timelinePane=new VBoxContainer{CustomMinimumSize=new Vector2(0,300),SizeFlagsHorizontal=SizeFlags.ExpandFill};timelinePane.AddThemeConstantOverride("separation",1);_layoutWorkSplit.AddChild(timelinePane);_layoutTimelinePane=timelinePane;
         var tBtnStyle=CompactStyle(new Color("222228"),5,3);
@@ -210,12 +210,12 @@ public partial class GoPrevisApp
             if(toggle){var on=CompactStyle(new Color("3a3150"),5,3);on.BorderColor=new Color("8f7cc9");on.SetBorderWidthAll(1);foreach(string state in new[]{"pressed","hover_pressed"})b.AddThemeStyleboxOverride(state,on);}
             return b;
         }
-        _play=TransportBtn("▶","Play / pause (Space)",()=>SetPlaying(!_playing));_play.CustomMinimumSize=new Vector2(26,0);
+        _play=TransportBtn("▶","Play / pause (Space)",TogglePlay);_play.CustomMinimumSize=new Vector2(26,0);
         var toStart=TransportBtn("|◀","Jump to start (Home)",()=>SetTime(_workArea.Enabled?_workArea.Start:0));
         var prevFrame=TransportBtn("‹","Previous frame (,)",()=>StepFrame(-1));
         var nextFrame=TransportBtn("›","Next frame (.)",()=>StepFrame(1));
-        var prevKey=TransportBtn("«◆","Previous keyframe ([ or Alt+Left)",()=>JumpToAdjacentKey(-1));
-        var nextKey=TransportBtn("◆»","Next keyframe (] or Alt+Right)",()=>JumpToAdjacentKey(1));
+        var prevKey=_prevKeyButton=TransportBtn("«◆","Previous keyframe ([ or Alt+Left)",()=>JumpToAdjacentKey(-1));
+        var nextKey=_nextKeyButton=TransportBtn("◆»","Next keyframe (] or Alt+Right)",()=>JumpToAdjacentKey(1));
         _autoKeyButton=TransportBtn("● Auto","Auto key: automatically record keyframes when editing transforms or parameters",()=>SetAutoKey(!_autoKey),true);
         StyleAutoKeyButton();
         _timeLabel=Text("00:00:00",13);_timeLabel.Visible=false;
@@ -224,7 +224,7 @@ public partial class GoPrevisApp
         _scrub=new HSlider{MinValue=0,MaxValue=_duration,Step=1.0/_fps,SizeFlagsHorizontal=SizeFlags.ExpandFill};_scrub.ValueChanged+=v=>{if(!_refreshing)SetTime(v);};
         _durationField=Spin(.1,600,.1,_duration,true);_durationField.CustomMinimumSize=new Vector2(52,0);_durationField.SizeFlagsHorizontal=SizeFlags.ShrinkEnd;_durationField.TooltipText="Scene duration in seconds";_durationField.ValueChanged+=v=>{if(_refreshing||IsBusy)return;PushUndo();_duration=v;_scrub.MaxValue=v;_animationTimeRange.SetDocument(_duration,_fps);SetTime(Math.Min(_time,v));};
         _fpsChoice=new OptionButton();FillFrameRates(_fpsChoice,"");SelectFps(_fpsChoice,_fps);_fpsChoice.TooltipText="Scene frame rate · more options in Project setup";_fpsChoice.ItemSelected+=i=>{if(!_refreshing)ChangeProjectFps(SelectedFps(_fpsChoice));};
-        var transport=Row(toStart,prevFrame,_play,nextFrame,prevKey,nextKey,_autoKeyButton,_timeDisplayButton,_timeLabel,Text("Len",10,true),_durationField,Text("fps",10,true),_fpsChoice,_scrub,Space(),_shotsToggle=TransportBtn("Shots","Show or hide the shots of the film on the time axis",ToggleShotStrip,true));_scrub.Visible=false;_transportRow=transport;transport.AddThemeConstantOverride("separation",3);timelinePane.AddChild(CompactPanel(transport,5,2));
+        var transport=Row(toStart,prevFrame,_play,nextFrame,prevKey,nextKey,_autoKeyButton,_timeDisplayButton,_timeLabel,Text("Len",10,true),_durationField,Text("fps",10,true),_fpsChoice,BuildCutTransport(),_scrub,Space(),_cutExportMenu=BuildCutExportMenu(),_shotsToggle=TransportBtn("Shots","Show or hide the shots of the film on the time axis",ToggleShotStrip,true));_scrub.Visible=_cutExportMenu.Visible=false;foreach(string state in new[]{"normal","hover"})_cutExportMenu.AddThemeStyleboxOverride(state,state=="hover"?tBtnHover:tBtnStyle);_cutExportMenu.AddThemeFontSizeOverride("font_size",11);_transportRow=transport;transport.AddThemeConstantOverride("separation",3);timelinePane.AddChild(CompactPanel(transport,5,2));
         _timeline=new TimelineView{App=this,CustomMinimumSize=new Vector2(0,150),SizeFlagsHorizontal=SizeFlags.ExpandFill};
         var timelineScroll=new ScrollContainer{SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled};timelineScroll.AddChild(_timeline);
         InstallAnimationWorkspace(timelinePane,timelineScroll);BuildAnimatedPropertyInspector();
@@ -262,11 +262,16 @@ public partial class GoPrevisApp
             _layoutInspectorDock.CustomMinimumSize=new Vector2(dualInspector,0);
             _layoutTimelinePane.CustomMinimumSize=new Vector2(0,Math.Clamp(height*.22f,220,310));
         }
+        else if(CutMode)
+        {
+            _layoutInspectorDock.CustomMinimumSize=new Vector2(width<1450?250:width<2150?290:340,0);
+            _layoutTimelinePane.CustomMinimumSize=new Vector2(0,Math.Clamp(height*.27f,220,420)+(_sounds.Count>0?_soundPanel!.CustomMinimumSize.Y:0));
+        }
         else
         {
             _layoutTimelinePane.CustomMinimumSize=new Vector2(0,Math.Clamp(height*.30f,250,430));
         }
-        if(_shotStripPanel?.Visible==true&&_shots.Count>0)_layoutTimelinePane.CustomMinimumSize+=new Vector2(0,_shotStripPanel.CustomMinimumSize.Y);
+        if(!CutMode&&_shotStripPanel?.Visible==true&&_shots.Count>0)_layoutTimelinePane.CustomMinimumSize+=new Vector2(0,_shotStripPanel.CustomMinimumSize.Y);
         ShowLeftDocks();FitCompactPreview();UpdateViewportToolbarCompact(width);UpdateCompactChrome();FitLibraryDock();
     }
     const float TreeMinimumWidth=200;
@@ -276,6 +281,7 @@ public partial class GoPrevisApp
         if(_layoutTreeDock==null||_layoutLibraryDock==null)return;
         float width=GetViewportRect().Size.X;bool library=_category!="Outliner",room=_workspacePreset!="Animate"||width>=1280;
         _layoutLibraryDock.Visible=room&&library;_layoutTreeDock.Visible=room&&(!library||width>=1450);
+        if(CutMode){_layoutTreeSplit.SplitOffsets=new[]{(int)(LibraryPrefs.CutCamerasWidth>0?LibraryPrefs.CutCamerasWidth:width<1450?250:width<2150?340:430)};return;}
         float tree=LibraryPrefs.TreeWidth>0?LibraryPrefs.TreeWidth:width<1450?238:width<2150?270:330;
         _layoutTreeSplit.SplitOffsets=new[]{(int)tree};
     }

@@ -270,7 +270,27 @@ A cut-out of a picture equals a longer lens with a shift. For a cut-out of width
 
 ## Cut the scene into shots
 
-`set_shots` with `id: "scene"` replaces the list of shots in the order of the cut. Each has `cameraId`, `start`, `end` and optionally `name`, `notes` and the `id` of an existing shot to keep. `get_scene` returns them with their place in the cut (`cutStart`).
+The film is a list of shots. A shot is one camera filming a part of the scene, and the film plays the shots in the order of the list. All cameras film the same scene, so a cut is another shot with another camera; do not make one camera jump or animate the action twice. `start` and `end` are seconds of the scene. For continuous action the next shot starts where the previous one ended.
+
+```json
+{
+  "expectedRevision": "<revision from get_scene>",
+  "operations": [
+    {"op":"add_camera","id":"close-anna","name":"Close on Anna","position":[1.2,1.6,2.1],"rotation":[-4,30,0],"focalLength":50},
+    {"op":"add_shot","id":"s1","cameraId":"<wide-camera-id>","start":0,"end":3,"notes":"Both at the table"},
+    {"op":"add_shot","id":"s2","cameraId":"close-anna","end":5.5,"notes":"Anna asks"},
+    {"op":"split_shot","id":"s2","time":4.5,"newId":"s3","cameraId":"<wide-camera-id>"}
+  ]
+}
+```
+
+- `add_shot` continues where the last shot ends when it gets no `start`, and lasts to the end of the scene without `end`. `edit_shot` changes only the fields it receives. `split_shot` cuts a shot at a scene time and gives the part after the cut another camera. `remove_shot` takes a shot out of the film; the scene and the camera stay. `place` is the position in the film, 1 plays first.
+- `set_shots` with `id: "scene"` replaces the complete list. Use it to write a new cut, and the four operations above for changes.
+- `get_scene` returns the shots with `place`, scene times, `cutStart` (seconds from the beginning of the film), `stateId` and `notes`, together with `filmDuration`, `currentShotId` and the open `workspace`.
+- After a change look at the film with `preview_cut`: one picture of every shot through its own camera and in its own state. `framesPerShot: 2` shows the first and last frame, which tells whether a camera move and the action fit the shot. `preview_frame` takes a `shotId`, or a `filmTime` for what the film shows at that moment.
+- `set_workspace` with `workspace: "Cut"` and a `shotId` shows the shot to the user with the cameras as pictures and all shots below. `workspace: "Animate"` with a `shotId` opens the keys of just that part of the scene with the camera of the shot selected. Nothing in the scene changes.
+- `export_cut` writes the film into a new folder: a folder and a video for each shot, `cut.mp4` with the sounds, a film for every further pass and `cut.edl`. `format: "storyboard"` makes a PDF and `format: "edl"` only the edit list. Poll `get_scene_export_status`. A job of `render_batch` takes `shotId` instead of a camera, a state and a range.
+- When you remove a camera that shots use, the answer lists those shots. Give them another camera with `edit_shot`.
 
 ## Add sound
 

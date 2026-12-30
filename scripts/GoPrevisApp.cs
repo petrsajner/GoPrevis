@@ -499,7 +499,7 @@ public partial class GoPrevisApp : Control
         if(CommitPendingPropertyEdits())SetTime(_time);UpdateCompactChrome();RefreshHistoryControls();
         UpdateMcpAccess(delta);
         if (_playingCut && !_playing) EndCutPlayback();
-        if (!_shotPicturesRunning) _mcpHost?.Pump();
+        if (!_shotPicturesRunning) { double before = _time; _mcpHost?.Pump(); if (_time != before) _cutFollowedTime = _time; }
         if (_playingCut) AdvanceCut(delta);
         else if (_playing)
         {
@@ -526,7 +526,7 @@ public partial class GoPrevisApp : Control
             if (direction.LengthSquared() > 0) { Vector3 move = direction.Normalized() * (float)delta * (Input.IsPhysicalKeyPressed(Key.Shift) ? 10 : 3); _editorCamera.Position += move; _orbitTarget += move; if (_pilot) {_shot.GlobalTransform = _editorCamera.GlobalTransform;StorePilotedCameraPose();} }
         }
         if(_saveWhenIdle&&!IsBusy){_saveWhenIdle=false;SaveProject();}
-        UpdatePreview();PollProjectDirtyState(delta);if(!_shotPicturesRunning)PollAutoSave(delta);PollShotPictures(delta);
+        UpdatePreview();UpdateCutWorkspace();PollProjectDirtyState(delta);if(!_shotPicturesRunning)PollAutoSave(delta);PollShotPictures(delta);
     }
     void SetTime(double seconds)
     {
@@ -584,6 +584,8 @@ public partial class GoPrevisApp : Control
         }
         if(HandleViewportZoom(input))return;
         if(HandlePlacementInput(input)||HandleReachInput(input))return;
+        // The picture of the film is for watching; objects are arranged in the other workspaces or in the working view.
+        if(CutMode&&_pilot&&!_drawingPath&&input is InputEventMouseButton{ButtonIndex:MouseButton.Left})return;
         if(HandleObjectGizmoInput(input))return;
         if(HandlePathWaypointInput(input))return;
         if(HandleArrangeDrag(input))return;
@@ -693,6 +695,7 @@ public partial class GoPrevisApp : Control
         if(_placeOnObject&&key.Keycode==Key.Escape){CancelPlacement();Status("Placement cancelled.");return;}
         if(_drawingPath&&key.Keycode==Key.Escape){CancelDrawingPath();return;}if(_drawingPath&&key.Keycode==Key.Enter){FinishDrawingPath();return;}
         if (GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit) return;
+        if(CutMode&&!key.CtrlPressed&&!key.AltPressed&&!key.MetaPressed&&!key.ShiftPressed&&key.Keycode==Key.C){CutHere();return;}
         if(_poseEditing&&key.Keycode==Key.Escape){StopPoseEditing();ShowInspectorSection("Object");return;}
         if(_poseEditing&&!_rightDown&&!_middleDown&&!_middleZoom&&(key.Keycode==Key.W||key.Keycode==Key.E)){SetPoseTool(key.Keycode==Key.W?"Move":"Rotate");return;}
         if(!_poseEditing&&!_drawingPath&&!_rightDown&&!_middleDown&&!_middleZoom&&!key.CtrlPressed&&!key.AltPressed&&!key.MetaPressed&&!key.ShiftPressed)
@@ -721,8 +724,9 @@ public partial class GoPrevisApp : Control
         if(key.Keycode==Key.F2){OpenRenameSelectedDialog();return;}
         if(!key.CtrlPressed&&!key.AltPressed&&!key.MetaPressed&&key.Keycode==Key.K){if(_poseEditing)CapturePoseCorrectionKey("All");else CaptureSelectedTransformKey("All");return;}
         if(key.Keycode==Key.Delete&&DeleteSelectedSound()){GetViewport().SetInputAsHandled();return;}
+        if(CutMode&&key.Keycode==Key.Delete&&_selected==null&&CurrentShot is {} removed){RemoveShot(removed);GetViewport().SetInputAsHandled();return;}
         if(key.Keycode==Key.Delete&&(_timeline.DeleteSelectedItems()||_timeline.HasFocus())){GetViewport().SetInputAsHandled();return;}
-        if (key.CtrlPressed && key.Keycode == Key.S) { if(key.ShiftPressed)SaveProjectAs();else SaveProject(); } else if (key.CtrlPressed && key.Keycode == Key.O) OpenProject(); else if (key.CtrlPressed && key.Keycode == Key.Z) {if(key.ShiftPressed)Redo();else Undo();} else if (key.CtrlPressed && key.Keycode == Key.Y) Redo(); else if (key.CtrlPressed && key.Keycode == Key.D) DuplicateSelected(); else if (key.CtrlPressed && !key.ShiftPressed && !key.AltPressed && key.Keycode == Key.G && _selected != null) GroupSelectedUnderNull(); else if (key.Keycode == Key.Delete) DeleteSelected(); else if (key.Keycode == Key.F) FrameSelected(); else if (key.Keycode == Key.Space) SetPlaying(!_playing);
+        if (key.CtrlPressed && key.Keycode == Key.S) { if(key.ShiftPressed)SaveProjectAs();else SaveProject(); } else if (key.CtrlPressed && key.Keycode == Key.O) OpenProject(); else if (key.CtrlPressed && key.Keycode == Key.Z) {if(key.ShiftPressed)Redo();else Undo();} else if (key.CtrlPressed && key.Keycode == Key.Y) Redo(); else if (key.CtrlPressed && key.Keycode == Key.D) DuplicateSelected(); else if (key.CtrlPressed && !key.ShiftPressed && !key.AltPressed && key.Keycode == Key.G && _selected != null) GroupSelectedUnderNull(); else if (key.Keycode == Key.Delete) DeleteSelected(); else if (key.Keycode == Key.F) FrameSelected(); else if (key.Keycode == Key.Space) TogglePlay();
     }
     public override void _Input(InputEvent input)
     {

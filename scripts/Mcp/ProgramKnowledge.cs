@@ -22,6 +22,7 @@ internal static class ProgramKnowledge
         "Before editing, read get_scene for object IDs and the current revision. Inspect get_properties for exact channels. " +
         "For scene extensions scout top and reverse views with inspect_view. Read inspect_object for mesh paths, dimensions and source materials. Use copy_geometry to repeat details, extrude_profile for a planar outline, create_mesh for a custom 3D surface, create_image_plane for a textured panel in metres, or set_part_visibility and override_part_material to hide or re-texture individual parts without repacking GLBs. " +
         "Prefer native travel paths for characters and native orbit/follow/path controls for cameras. " +
+        "The film is a list of shots: a camera, a part of the scene and a place in the order. Change one with add_shot, edit_shot, split_shot or remove_shot in apply_edits, look at the result with preview_cut, show it to the user with set_workspace (Cut) and export it with export_cut. Shot start and end are scene time; filmTime counts from the beginning of the film. " +
         "Use preview_frame for quick checks, render_batch for multi-camera/multi-pass disk renders with exact projection manifests, sample_scene for evaluated world transform and camera projection time series, query_visibility for geometry raycasting and pixel visibility, export_selection_project for portable local sub-scenes, and the project tools to save.";
 
     const string BaseUri = "goprevis://help/";
@@ -139,6 +140,7 @@ internal static class ProgramKnowledge
                 new { topic = "manual/poses", workflow = "Interactive IK, move and rotate joints, save named static poses" },
                 new { topic = "current/animation-editor", workflow = "Edit value/speed graphs, trim source clips, reuse named editable actions" },
                 new { topic = "manual/format-reference", workflow = "Set shot aspect, FPS and viewport-only camera plates" },
+                new { topic = "manual/shots", workflow = "Cut the film in the Cut workspace: cameras as pictures, shots, notes, sounds and the export of the whole film" },
                 new { topic = "manual/ai", workflow = "Use the optional in-app AI Director and its visual rehearsal" },
                 new { topic = "manual/export", workflow = "Render MP4/PNG and synchronized depth, normal, instance mask and pose passes" }
             },

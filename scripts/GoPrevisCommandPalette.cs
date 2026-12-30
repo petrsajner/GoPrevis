@@ -208,6 +208,7 @@ public partial class GoPrevisApp
             new("Workspace", "Layout workspace", "Balanced 3D + Library + Timeline", () => ApplyWorkspacePreset("Layout")),
             new("Workspace", "Animate workspace", "Tall timeline with keys and curves", () => ApplyWorkspacePreset("Animate")),
             new("Workspace", "Camera workspace", "Expanded live camera preview", () => ApplyWorkspacePreset("Camera")),
+            new("Workspace", "Cut workspace", "Cameras as pictures, shots, sounds and the film", () => ApplyWorkspacePreset("Cut")),
 
             // Dialogs & File
             new("File", "Export shot…", "Video & AI passes", OpenShotExport),

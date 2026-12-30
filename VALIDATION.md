@@ -1,3 +1,14 @@
+# Development after 0.34.6 — the Cut workspace, and the cut in the hands of agents
+
+- **Cut** is a workspace for the film: cameras as pictures, the film through them, the properties of the current shot, and only shots and sounds below. No function was taken out of the other workspaces.
+- `--cut-test`, new, 63 checks with mouse and key events: looking through cameras and cutting to them, using, dragging and searching cameras, typing with one Undo for a visit to a field, trimming, playing the film, the way to Animate and back, two window sizes. Dropping a camera was checked by calls and not by the mouse, because Godot takes the place of a drop from the real mouse.
+- **Agents change single shots** with `add_shot`, `edit_shot`, `split_shot` and `remove_shot`; before they could only replace the whole list. New tools: `preview_cut`, `set_workspace`, `export_cut`. `preview_frame` and the jobs of `render_batch` take a `shotId`. A batch is no longer limited to 256 jobs.
+- **AI Director writes and changes the cut**: a plan has `shots`, null keeps them. Its rehearsal shows every shot through its own camera, and the review reports a shot that loses its camera, reaches past the scene or continues without a visible cut.
+- `--agent-cut-test`, new, 45 checks: the tools through the entry that clients use, with the exported film, storyboard, edit list and a batch; AI Director plans as JSON. No provider was asked, so how well a model uses the shots was not tried.
+- `--shots-test`, `--sound-test`, `--time-axis-test`, `--simple-ui-test`, `--ai-test`, `--ai-grouping-test`, `--anka-mcp-test`, `--mcp-endpoint-test` and `--mcp-busy-test` passed.
+- On a copy of a production project with 107 cameras a step of the playhead takes 36 ms in Cut and 39 ms in Layout, the film plays at 28 frames per second, Cut opens in 0.35 s the first time and pictures of 12 cameras are drawn in 0.5 s.
+- The format of projects stays 14.
+
 # Development after 0.34.6 — depth, masks and pose with shadows of point lights
 
 - **Depth pictures and object masks could be black, and pose showed joints that are behind something, where a point light casts shadows.** The view that draws these passes had no shadow atlas, and the engine then draws every mesh black, also with materials that take no light. Colour, normals and directional lights were right.

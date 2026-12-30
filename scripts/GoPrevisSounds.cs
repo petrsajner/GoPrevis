@@ -44,12 +44,14 @@ public partial class GoPrevisApp
         if (_soundPanel == null || !IsInsideTree()) return;
         FitSoundLane(); _soundLane!.QueueRedraw();
     }
+    float _soundPanelFitted;
     void FitSoundLane()
     {
         if (_soundPanel == null || _soundLane == null) return;
         _soundPanel.Visible = _sounds.Count > 0;
         int rows = _soundLane.ArrangeRows(); _soundLane.CustomMinimumSize = new Vector2(0, rows * SoundLaneView.RowHeight + 2);
         _soundPanel.CustomMinimumSize = new Vector2(0, Math.Min(rows * SoundLaneView.RowHeight + 2, Math.Max(44, (_animationWorkspace?.Size.Y ?? 0) * .4f)));
+        if (CutMode && _soundPanelFitted != _soundPanel.CustomMinimumSize.Y * (_sounds.Count > 0 ? 1 : 0)) { _soundPanelFitted = _soundPanel.CustomMinimumSize.Y * (_sounds.Count > 0 ? 1 : 0); ApplyResponsiveLayout(); }
     }
     Control BuildSoundLane()
     {

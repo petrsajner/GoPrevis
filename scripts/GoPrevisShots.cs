@@ -23,6 +23,7 @@ public partial class GoPrevisApp
     long _shotPictureVersion = -1;
     bool _shotPicturesRunning, _shotPicturesStopped;
     double _shotPictureTime, _shotPictureReturn;
+    double _shotPicturePlayhead = double.NaN;
     Action? _restoreEditorView;
 
     List<PlacedShot> PlacedShots() => ShotSequence.Place(_shots, _duration, _fps);
@@ -33,6 +34,7 @@ public partial class GoPrevisApp
     {
         _shots = (shots ?? Array.Empty<ShotData>()).Select(s => s.Copy()).ToList();
         if (CurrentShot == null) _currentShotId = "";
+        _cutFollowedTime = double.NaN; // Undo or another project: Cut looks again which shot is at the playhead.
         if (_shots.Count > 0) ShowShotStrip();
         RefreshShotStrip();
     }
@@ -68,6 +70,12 @@ public partial class GoPrevisApp
     void FitShotLane()
     {
         if (_shotStrip == null || _shotStripPanel == null || _shotButtons == null) return;
+        _shotStripPanel.SizeFlagsVertical = _shotStrip.SizeFlagsVertical = CutMode ? SizeFlags.ExpandFill : SizeFlags.Fill;
+        if (CutMode)
+        {
+            // The pictures take all the room the sounds leave.
+            float rows = _shotStrip.ArrangeRows(); _shotStrip.CustomMinimumSize = new Vector2(0, rows); _shotStripPanel.CustomMinimumSize = new Vector2(0, Math.Min(rows, 88)); QueueTimeAxisLayout(); return;
+        }
         float height = _shotStrip.ArrangeRows(), shown = Math.Min(height, Math.Max(48, (_animationWorkspace?.Size.Y ?? 0) * .4f));
         for (int i = 0; i < _shotButtons.GetChildCount(); i++) ((Control)_shotButtons.GetChild(i)).Visible = i == 0 || _shots.Count > 0;
         _shotStrip.CustomMinimumSize = new Vector2(0, height);
@@ -97,6 +105,7 @@ public partial class GoPrevisApp
         if (OperationRunning()) return;
         double frame = 1.0 / _fps, start = 0, end = _duration;
         if (_workArea.Enabled) { start = _workArea.Start; end = _workArea.End; }
+        else if (CutMode && GapAt(_time) is { } gap) (start, end) = gap;
         else if (_shots.Count > 0 && _shots[^1].End < _duration - frame) start = _shots[^1].End;
         var shot = new ShotData { Name = ShotSequence.NextName(_shots), CameraId = ActiveCameraId, StateId = _workingStateId, Start = start, End = end };
         EditShots($"{shot.Name} added · {ActiveCameraName} · {start:0.##}–{end:0.##} s.", () => { _shots.Add(shot); _currentShotId = shot.Id; });
@@ -183,14 +192,14 @@ public partial class GoPrevisApp
         var placed = PlacedShots(); int index = placed.FindIndex(p => p.Shot.Id == _currentShotId);
         bool resume = index >= 0 && ShotCamera(placed[index].Shot).Id == ActiveCameraId && _workingStateId == placed[index].Shot.StateId && _time >= placed[index].Start - 1e-6 && _time < placed[index].End - 1.5 / _fps;
         SetPlaying(false);
-        if (!resume) { index = 0; GoToShot(placed[0].Shot, placed[0].Start); }
+        if (!resume && CutMode && ShotAtPlayhead() is { } seen && _time < seen.End - 1.5 / _fps) { index = placed.FindIndex(p => p.Shot == seen); GoToShot(seen, _time); }
+        else if (!resume) { index = 0; GoToShot(placed[0].Shot, placed[0].Start); }
         if (!_pilot)
         {
-            var (view, projection, fov, size, keep, target, yaw, pitch, distance, preset) = (_editorCamera.GlobalTransform, _editorCamera.Projection, _editorCamera.Fov, _editorCamera.Size, _editorCamera.KeepAspect, _orbitTarget, _yaw, _pitch, _distance, _editorViewPreset);
-            _restoreEditorView = () => { (_orbitTarget, _yaw, _pitch, _distance, _editorViewPreset) = (target, yaw, pitch, distance, preset); (_editorCamera.Projection, _editorCamera.Fov, _editorCamera.Size, _editorCamera.KeepAspect) = (projection, fov, size, keep); _editorCamera.GlobalTransform = view; RefreshViewportViewMenu(); };
+            _restoreEditorView = KeepEditorView();
             TogglePilot(); _cutTurnedPilotOn = true;
         }
-        _cutIndex = index; _playingCut = _playing = true; _play.Text = "Ⅱ"; _playCutButton!.Text = "Ⅱ Pause";
+        _cutIndex = index; _currentShotId = placed[index].Shot.Id; _playingCut = _playing = true; _play.Text = "Ⅱ"; _playCutButton!.Text = "Ⅱ Pause";
     }
 
     void AdvanceCut(double delta)
@@ -224,37 +233,39 @@ public partial class GoPrevisApp
 
     void PollShotPictures(double delta)
     {
-        if (_shotPicturesRunning || _shotStripPanel?.IsVisibleInTree() != true || _shots.Count == 0 || DisplayServer.GetName() == "headless") return;
-        if (_playing || IsBusy || _renderingFrames || Input.GetMouseButtonMask() != 0) { _shotPictureWait = 0; return; }
+        if (_shotPicturesRunning || _shotStripPanel?.IsVisibleInTree() != true || _shots.Count == 0 && !CutMode || DisplayServer.GetName() == "headless") return;
+        if (CutMode && _shotPicturePlayhead != _time) { _shotPicturePlayhead = _time; _shotPictureWait = 0; return; }
+        if (_playing || IsBusy || _renderingFrames || Input.GetMouseButtonMask() != 0 || CutMode && GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit && _cutShotPanel!.IsAncestorOf(GetViewport().GuiGetFocusOwner())) { _shotPictureWait = 0; return; }
         if (_shotPictureVersion != _documentStore.ContentVersion) { _shotPictureVersion = _documentStore.ContentVersion; _shotPictureWait = 0; return; }
         if ((_shotPictureWait += delta) < .4) return;
         _shotPictureWait = 0;
-        if (_shots.Any(s => !_shotPictures.TryGetValue(s.Id, out var p) || p.Key != ShotPictureKey(s))) RunSafeAsync(DrawShotPicturesAsync, "Shot pictures");
+        if (_shots.Any(s => !_shotPictures.TryGetValue(s.Id, out var p) || p.Key != ShotPictureKey(s)) || CamerasWithoutPicture().Count > 0) RunSafeAsync(DrawShotPicturesAsync, "Shot pictures");
     }
 
     async Task DrawShotPicturesAsync()
     {
         _shotPicturesRunning = true; _shotPicturesStopped = false; _shotPictureReturn = _time;
-        var size = new Vector2I(192, Math.Max(2, (int)Math.Round(96 / ProjectAspect) * 2));
+        var size = new Vector2I(384, Math.Max(2, (int)Math.Round(192 / ProjectAspect) * 2));
         var renderer = new FrameRenderer(this, new FrameRenderPlan { Directory = "", Width = size.X, Height = size.Y, Fps = 24, Passes = new[] { "color" }, Png = false });
         try
         {
-            foreach (var placed in PlacedShots())
+            var wanted = PlacedShots().Select(p => (Pictures: _shotPictures, p.Shot.Id, Key: ShotPictureKey(p.Shot), Time: p.Start, Camera: ShotCamera(p.Shot), State: p.Shot.StateId)).ToList();
+            wanted.AddRange(CamerasWithoutPicture().Select(c => (_cameraPictures, c.Id, CameraPictureKey(c), _time, c, _workingStateId)));
+            foreach (var (pictures, id, key, time, camera, state) in wanted)
             {
-                int key = ShotPictureKey(placed.Shot);
-                if (_shotPictures.TryGetValue(placed.Shot.Id, out var known) && known.Key == key) continue;
-                _shotPictureTime = Math.Clamp(placed.Start, 0, _duration); _renderingFrames = true;
-                var pixels = await renderer.PictureAsync(placed.Start, ShotCamera(placed.Shot), CancellationToken.None, placed.Shot.StateId);
+                if (pictures.TryGetValue(id, out var known) && known.Key == key) continue;
+                _shotPictureTime = Math.Clamp(time, 0, _duration); _renderingFrames = true;
+                var pixels = await renderer.PictureAsync(time, camera, CancellationToken.None, state);
                 if (_time != _shotPictureTime || IsBusy || _playing) StopShotPictures();
                 if (_shotPicturesStopped) break;
                 using var image = Image.CreateFromData(size.X, size.Y, false, Image.Format.Rgb8, pixels);
-                _shotPictures[placed.Shot.Id] = (key, ImageTexture.CreateFromImage(image));
+                pictures[id] = (key, ImageTexture.CreateFromImage(image)); _cutCameras?.QueueRedraw();
             }
         }
         finally
         {
             StopShotPictures(); await renderer.DisposeAsync(); _shotPicturesRunning = false;
-            _shotStrip?.QueueRedraw();
+            RefreshPreviewRendering(); _shotStrip?.QueueRedraw(); _cutCameras?.QueueRedraw();
         }
     }
 
@@ -275,7 +286,9 @@ public partial class GoPrevisApp
     partial class ShotStripView : Control
     {
         public GoPrevisApp App = null!;
-        const float Slim = 25, Single = 48, Stacked = 32;
+        const float Slim = 25, Single = 48, Stacked = 32, CutLeast = 44, CutMost = 260;
+        string _dropOn = "";
+        double _dropAt = double.NaN;
         enum Drag { None, Seek, Slide, Start, End }
         Drag _drag;
         ShotData? _shot;
@@ -286,7 +299,7 @@ public partial class GoPrevisApp
         readonly Dictionary<string, int> _rows = new(StringComparer.Ordinal);
 
         List<PlacedShot> Placed => App.PlacedShots();
-        float RowHeight => _rowCount > 1 ? Stacked : Single;
+        float RowHeight => App.CutMode ? Math.Clamp(Size.Y / Math.Max(1, _rowCount), CutLeast, CutMost) : _rowCount > 1 ? Stacked : Single;
 
         /// <summary>Shots that show the same moment stand below each other. A dragged shot keeps its row until it is dropped. Returns the height of the lane.</summary>
         public float ArrangeRows()
@@ -301,7 +314,7 @@ public partial class GoPrevisApp
                 }
                 _rowCount = ends.Count;
             }
-            return _rowCount == 0 ? Slim : _rowCount * RowHeight;
+            return App.CutMode ? Math.Max(1, _rowCount) * CutLeast : _rowCount == 0 ? Slim : _rowCount * RowHeight;
         }
         internal Rect2 Box(PlacedShot shot)
         {
@@ -313,7 +326,10 @@ public partial class GoPrevisApp
         {
             var font = GetThemeDefaultFont(); var column = App.TimeColumnIn(this); float left = column.Position.X, right = column.End.X; var placed = Placed;
             DrawRect(new Rect2(Vector2.Zero, Size), new Color("1b1b20")); DrawRect(column, new Color("202027"));
-            if (placed.Count == 0) DrawString(font, new Vector2(left + 8, Size.Y * .5f + 4), "No shots yet. + Shot makes one with " + App.ActiveCameraName + ".", HorizontalAlignment.Left, column.Size.X - 12, 11, new Color("8a8698"));
+            if (placed.Count == 0) DrawString(font, new Vector2(left + 8, (App.CutMode ? Math.Min(Size.Y, RowHeight) : Size.Y) * .5f + 4), App.CutMode ? "No shots yet. Drag a camera here, or choose one and press + Shot." : "No shots yet. + Shot makes one with " + App.ActiveCameraName + ".", HorizontalAlignment.Left, column.Size.X - 12, 11, new Color("8a8698"));
+            bool tall = RowHeight >= 60; int text = tall ? 12 : 10; float caption = tall ? 20 : 14;
+            if (App.CutMode) DrawString(font, new Vector2(10, Math.Min(Size.Y, RowHeight * Math.Max(1, _rowCount)) / 2 + 4), "Picture", HorizontalAlignment.Left, left - 16, 12, new Color("d2cedd"));
+            if (!double.IsNaN(_dropAt)) { var gap = App.GapAt(_dropAt) ?? (0, App._duration); float a = Math.Max(left, App.TimeX(column, gap.Start)), b = Math.Min(right, App.TimeX(column, gap.End)); if (b > a) DrawRect(new Rect2(a, 1, b - a, Math.Min(Size.Y, RowHeight) - 2), new Color("b7a5ee", .35f)); }
             foreach (var item in placed)
             {
                 var whole = Box(item); float from = Math.Max(left, whole.Position.X), to = Math.Min(right, whole.End.X); if (to - from < 1) continue;
@@ -322,16 +338,24 @@ public partial class GoPrevisApp
                 DrawRect(box, new Color(current ? "3a3150" : "26252e"));
                 if (App._shotPictures.TryGetValue(item.Shot.Id, out var picture))
                 {
-                    var size = picture.Picture.GetSize(); float height = Math.Max(1, box.Size.Y - 15), step = height * size.X / size.Y + 2, y = box.Position.Y + 14, end = box.End.X - 1;
+                    var size = picture.Picture.GetSize(); float height = Math.Max(1, box.Size.Y - caption - 1), step = height * size.X / size.Y + 2, y = box.Position.Y + caption, end = box.End.X - 1;
                     for (int i = Math.Max(0, (int)((box.Position.X - whole.Position.X) / step)); whole.Position.X + 2 + i * step < end; i++)
                     {
                         float x0 = whole.Position.X + 2 + i * step, x1 = x0 + step - 2, a = Math.Max(x0, box.Position.X + 1), b = Math.Min(x1, end); if (b <= a) continue;
                         DrawTextureRectRegion(picture.Picture, new Rect2(a, y, b - a, height), new Rect2((a - x0) / (step - 2) * size.X, 0, (b - a) / (step - 2) * size.X, size.Y));
                     }
                 }
-                DrawRect(box, new Color(current ? "b7a5ee" : "4a4756"), false, current ? 1.6f : 1);
+                bool target = item.Shot.Id == _dropOn; DrawRect(box, new Color(target ? "ffe9a8" : current ? "b7a5ee" : "4a4756"), false, target ? 3 : current ? 1.6f : 1);
                 string label = (item.Index + 1) + " · " + item.Shot.Name + "  " + (found ? App.ShotCamera(item.Shot).Name : "Camera missing") + (item.Shot.StateId == "" ? "" : " · " + App.StateName(item.Shot.StateId)) + "  " + item.Length.ToString("0.##") + " s";
-                if (box.Size.X > 16) DrawString(font, box.Position + new Vector2(5, 11), label, HorizontalAlignment.Left, box.Size.X - 8, 10, new Color(found ? "e6e3ee" : "ff8f80"));
+                if (App.CutMode && box.Size.X > 16)
+                {
+                    // Number and name, the camera when the name does not tell it, and the length on the right.
+                    var ink = new Color(found ? "f0edf8" : "ff8f80"); string title = (item.Index + 1) + " · " + item.Shot.Name, length = item.Length.ToString("0.00") + " s", camera = found ? App.ShotCamera(item.Shot).Name : "Camera missing";
+                    float y = box.Position.Y + caption - (tall ? 5 : 3), titled = font.GetStringSize(title, fontSize: text).X, measured = font.GetStringSize(length, fontSize: text).X, room = box.Size.X - 12; bool timed = room > titled + measured + 10;
+                    DrawString(font, new Vector2(box.Position.X + 6, y), title, HorizontalAlignment.Left, room, text, ink); if (timed) { DrawString(font, new Vector2(box.End.X - 6 - measured, y), length, HorizontalAlignment.Left, -1, text, ink); room -= measured + 10; }
+                    if (room > titled + 40 && !camera.EndsWith(item.Shot.Name, StringComparison.OrdinalIgnoreCase)) DrawString(font, new Vector2(box.Position.X + 16 + titled, y), camera, HorizontalAlignment.Left, room - titled - 10, text - 1, new Color("aaa5ba"));
+                }
+                else if (box.Size.X > 16) DrawString(font, box.Position + new Vector2(5, caption - (tall ? 5 : 3)), label, HorizontalAlignment.Left, box.Size.X - 8, text, new Color(found ? "e6e3ee" : "ff8f80"));
             }
             float head = App.TimeX(column, App._time); if (head >= left - 1 && head <= right + 1) DrawLine(new Vector2(head, 0), new Vector2(head, Size.Y), new Color("f2ecff"), 1.5f);
         }
@@ -366,7 +390,7 @@ public partial class GoPrevisApp
                     if (App.IsBusy || left.Position.X < App.TimeColumnIn(this).Position.X - 1) return;
                     App.SetPlaying(false); _pressX = left.Position.X; _edited = false; _shot = null;
                     if (Hit(left.Position) is not { } hit) { _drag = Drag.Seek; Seek(left.Position); AcceptEvent(); return; }
-                    if (left.DoubleClick) { _drag = Drag.None; App.EditShotDetails(hit.Shot.Shot); AcceptEvent(); return; }
+                    if (left.DoubleClick) { _drag = Drag.None; if (App.CutMode) { App.GoToShot(hit.Shot.Shot, App.TimeInShot(hit.Shot.Shot)); App.NameCurrentShot(); } else App.EditShotDetails(hit.Shot.Shot); AcceptEvent(); return; }
                     _shot = hit.Shot.Shot; _before = hit.Shot; _drag = left.CtrlPressed ? Drag.Seek : hit.Part;
                     if (_drag is Drag.Start or Drag.End) App.GoToShot(_shot, _drag == Drag.Start ? _before.Start : _before.End - 1.0 / App._fps); else Seek(left.Position);
                 }
@@ -393,6 +417,24 @@ public partial class GoPrevisApp
                 AcceptEvent();
             }
         }
+
+        // A camera from the Cut workspace: onto a shot it films that shot, beside the shots it makes a new one.
+        public override bool _CanDropData(Vector2 at, Variant data)
+        {
+            _dropOn = ""; _dropAt = double.NaN; if (App.IsBusy || CameraIn(data) == null || at.X < App.TimeColumnIn(this).Position.X) { QueueRedraw(); return false; }
+            if (Hit(at) is { } hit) _dropOn = hit.Shot.Shot.Id; else _dropAt = App.TimeAt(App.TimeColumnIn(this), at.X); QueueRedraw(); return true;
+        }
+        public override void _DropData(Vector2 at, Variant data)
+        {
+            _dropOn = ""; _dropAt = double.NaN; QueueRedraw(); if (CameraIn(data) is not { } camera) return;
+            if (Hit(at) is { } hit) App.UseCameraInShot(hit.Shot.Shot, camera); else App.AddShotInGap(camera, App.TimeAt(App.TimeColumnIn(this), at.X));
+        }
+        CameraEntry? CameraIn(Variant data)
+        {
+            if (data.VariantType != Variant.Type.Dictionary) return null; var values = data.AsGodotDictionary(); if (!values.TryGetValue("cut_camera", out var id)) return null;
+            string wanted = id.AsString(); return App._cameras.FirstOrDefault(c => c.Id == wanted);
+        }
+        public override void _Notification(int what) { if (what is (int)NotificationDragEnd or (int)NotificationMouseExit && (_dropOn != "" || !double.IsNaN(_dropAt))) { _dropOn = ""; _dropAt = double.NaN; QueueRedraw(); } }
 
         /// <summary>Edges catch the other shots and the In/Out points; Shift moves freely.</summary>
         void Change(float x, bool free)
@@ -421,13 +463,14 @@ public partial class GoPrevisApp
         void ShowMenu(ShotData shot, Vector2 position)
         {
             var menu = new PopupMenu(); AddChild(menu); int index = App._shots.IndexOf(shot);
-            foreach (var (id, text) in new[] { (0, "Edit shot…"), (1, App._states.Count == 0 ? "Use the active camera" : "Use the active camera and state"), (2, "Use the In/Out range"), (6, "Earlier in the film"), (7, "Later in the film"), (3, "Duplicate"), (4, "Export this shot…"), (5, "Remove") }) menu.AddItem(text, id);
-            menu.SetItemDisabled(2, !App._workArea.Enabled); menu.SetItemDisabled(3, index == 0); menu.SetItemDisabled(4, index == App._shots.Count - 1);
+            foreach (var (id, text) in new[] { (0, "Edit shot…"), (1, App._states.Count == 0 ? "Use the active camera" : "Use the active camera and state"), (2, "Use the In/Out range"), (8, "Animate this shot"), (6, "Earlier in the film"), (7, "Later in the film"), (3, "Duplicate"), (4, "Export this shot…"), (5, "Remove") }) menu.AddItem(text, id);
+            menu.SetItemDisabled(2, !App._workArea.Enabled); menu.SetItemDisabled(4, index == 0); menu.SetItemDisabled(5, index == App._shots.Count - 1);
             menu.IdPressed += id =>
             {
                 switch (id)
                 {
                     case 0: App.EditShotDetails(shot); break;
+                    case 8: App.AnimateShot(shot); break;
                     case 1: App.EditShots($"{shot.Name} uses {App.ActiveCameraName}{(App._states.Count == 0 ? "" : " in " + App.StateName(App._workingStateId))}.", () => { shot.CameraId = App.ActiveCameraId; shot.StateId = App._workingStateId; }); break;
                     case 2: App.EditShots($"{shot.Name} · {App._workArea.Start:0.##}–{App._workArea.End:0.##} s.", () => { shot.Start = App._workArea.Start; shot.End = App._workArea.End; }); break;
                     case 3: App.DuplicateShot(shot); break;

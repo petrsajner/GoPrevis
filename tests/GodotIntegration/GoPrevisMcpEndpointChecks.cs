@@ -320,14 +320,14 @@ public partial class GoPrevisApp
                 "POST /mcp notifications/initialized returns 202 Accepted with empty body");
             notifResp.Dispose();
 
-            // 4. tools/list -> all 30 tools (26 live + 4 knowledge/python)
+            // 4. tools/list -> all 33 tools (29 live + 4 knowledge/python)
             var (toolsResp, toolsBody) = await PostMcp("""{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}""", sid);
             using (var toolsDoc = JsonDocument.Parse(toolsBody))
             {
                 var names = toolsDoc.RootElement.GetProperty("result").GetProperty("tools").EnumerateArray()
                     .Select(t => t.GetProperty("name").GetString()!).ToHashSet(StringComparer.Ordinal);
                 check(toolsResp.StatusCode == HttpStatusCode.OK
-                    && names.Count == 30
+                    && names.Count == 33
                     && names.Contains("get_scene")
                     && names.Contains("apply_edits")
                     && names.Contains("render_batch")
@@ -335,7 +335,7 @@ public partial class GoPrevisApp
                     && names.Contains("search_program_help")
                     && names.Contains("read_program_help")
                     && names.Contains("get_python_environment"),
-                    "POST /mcp tools/list returns all 29 live and knowledge tools");
+                    "POST /mcp tools/list returns all 33 live and knowledge tools");
             }
             toolsResp.Dispose();
 
@@ -371,7 +371,7 @@ public partial class GoPrevisApp
                 using var inner = JsonDocument.Parse(contentText);
                 check(guideResp.StatusCode == HttpStatusCode.OK
                     && inner.RootElement.GetProperty("topics").GetArrayLength() == resourceCount
-                    && inner.RootElement.GetProperty("liveTools").GetArrayLength() == 26,
+                    && inner.RootElement.GetProperty("liveTools").GetArrayLength() == 29,
                     "POST /mcp tools/call get_program_guide returns topic index and live tool list");
             }
             guideResp.Dispose();

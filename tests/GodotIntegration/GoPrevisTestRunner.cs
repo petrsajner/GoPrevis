@@ -60,6 +60,8 @@ public partial class GoPrevisApp
         else if (args.Contains("--sides-test")) _ = RunSidesChecksAndQuit();
         else if (args.Contains("--scene-tree-test")) _ = RunSceneTreeChecksAndQuit();
         else if (args.Contains("--time-axis-test")) _ = RunTimeAxisChecksAndQuit();
+        else if (args.Contains("--agent-cut-test")) _ = RunAgentCutChecksAndQuit();
+        else if (args.Contains("--cut-test")) _ = RunCutChecksAndQuit();
         else if (args.Contains("--ai-grouping-test")) _ = RunAiGroupingChecksAndQuit();
         else if (args.Contains("--ai-test")) _ = RunAiChecksAndQuit(false);
         else if (args.Contains("--editor-refinements-test")) _ = RunEditorRefinementChecksAndQuit();

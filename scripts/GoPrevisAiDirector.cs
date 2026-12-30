@@ -51,7 +51,7 @@ public partial class GoPrevisApp
         _=CurrentDirectorModels();
         _aiDialog=new AcceptDialog{Title="AI Director",Exclusive=true,Transient=true,Unresizable=false,WrapControls=false,MinSize=new Vector2I(620,600)};AddChild(_aiDialog);_aiDialog.GetOkButton().Hide();_aiDialog.CloseRequested+=()=>_aiCancellation?.Cancel();_aiDialog.Canceled+=()=>_aiCancellation?.Cancel();
         var panel=new VBoxContainer{CustomMinimumSize=new Vector2(610,575)};panel.AddThemeConstantOverride("separation",9);_aiDialog.AddChild(panel);
-        var intro=Text("Optional AI assistance for building and editing shots. All manual tools and exports work without a key. Describe a shot below; AI uses your library and changes stay editable and undoable.",12,true);intro.CustomMinimumSize=new Vector2(600,0);intro.AutowrapMode=TextServer.AutowrapMode.WordSmart;panel.AddChild(intro);
+        var intro=Text("Optional AI assistance for building and editing shots. All manual tools and exports work without a key. Describe a shot or a scene with several shots below; AI uses your library and changes stay editable and undoable.",12,true);intro.CustomMinimumSize=new Vector2(600,0);intro.AutowrapMode=TextServer.AutowrapMode.WordSmart;panel.AddChild(intro);
         _aiModelChoice=NewDirectorModelChoice();
         _aiBrowseModels=Button("Browse models…",()=>OpenAiModelBrowser(_aiDialog));
         _aiBrowseModels.TooltipText="Search all compatible OpenRouter models by name.";

@@ -122,6 +122,21 @@ public partial class GoPrevisApp
                 Error("sparse_camera_curve",item.Id,"Several position keys approximate a curved camera move.","Use native Orbit for a circle, or native Path for a continuous curve. Use Intent=Manual only for explicitly requested hand-keyed motion.");
             }
         }
+        foreach(var shot in document.Shots.Where(s=>plan.RemoveIds.Contains(s.CameraId)&&document.Cameras.All(c=>c.Id!=s.CameraId)))
+            Error("shot_without_camera",shot.Id,"Shot "+shot.Name+" is filmed by a camera this plan removes.","Send shots with another cameraId for it, leave it out of shots, or keep the camera.");
+        if(plan.Shots!=null)
+        {
+            var placed=ShotSequence.Place(document.Shots,document.Duration,document.Fps);
+            foreach(var shot in placed)
+            {
+                string camera=document.Cameras.First(c=>c.Id==shot.Shot.CameraId).Name;
+                review.Operations.Add(FormattableString.Invariant($"Shot {shot.Index+1} {shot.Shot.Name}: {camera} · scene {shot.Start:0.##}–{shot.End:0.##} s · film {shot.CutStart:0.##}–{shot.CutEnd:0.##} s"));
+                if(shot.Shot.End>document.Duration+.5/document.Fps)review.Warnings.Add(new("shot_past_scene_end",shot.Shot.Id,FormattableString.Invariant($"The shot ends at {shot.Shot.End:0.##} s, but the scene lasts {document.Duration:0.##} s."),"Shorten the shot or extend duration."));
+                if(shot.Index>0&&placed[shot.Index-1] is var last&&last.Shot.CameraId==shot.Shot.CameraId&&last.Shot.StateId==shot.Shot.StateId&&Math.Abs(last.End-shot.Start)<.5/document.Fps)
+                    review.Warnings.Add(new("cut_without_change",shot.Shot.Id,"This shot goes on with the same camera at the same moment, so no cut is visible.","Use another camera, or make one longer shot of the two."));
+            }
+            review.Measurements.Add(new{filmDuration=ShotSequence.Length(placed),shots=placed.Count});
+        }
         review.Valid=review.Errors.Count==0;return review;
     }
 }

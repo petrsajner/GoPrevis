@@ -59,7 +59,7 @@ public sealed class AiGenerationSession
     {
         Draft??=new();if(batch.Summary!="")Draft.Summary=batch.Summary;if(batch.Duration!=0)Draft.Duration=batch.Duration;if(batch.Fps!=0)Draft.Fps=batch.Fps;
         if(batch.Width!=0||batch.Height!=0){Draft.Width=batch.Width;Draft.Height=batch.Height;}if(batch.SceneSettings!=null)Draft.SceneSettings=batch.SceneSettings;
-        if(batch.ActiveCameraId!="")Draft.ActiveCameraId=batch.ActiveCameraId;
+        if(batch.ActiveCameraId!="")Draft.ActiveCameraId=batch.ActiveCameraId;if(batch.Shots!=null)Draft.Shots=batch.Shots;
         foreach(string id in batch.RemoveIds){Draft.Objects.RemoveAll(o=>o.Id==id);Draft.Cameras.RemoveAll(c=>c.Id==id);if(!Draft.RemoveIds.Contains(id))Draft.RemoveIds.Add(id);}
         foreach(var item in batch.Objects){Draft.Objects.RemoveAll(o=>o.Id==item.Id);Draft.Objects.Add(item);Draft.RemoveIds.Remove(item.Id);}
         foreach(var camera in batch.Cameras){Draft.Cameras.RemoveAll(c=>c.Id==camera.Id);Draft.Cameras.Add(camera);Draft.RemoveIds.Remove(camera.Id);}

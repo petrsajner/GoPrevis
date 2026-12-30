@@ -302,7 +302,9 @@ public partial class GoPrevisApp
     void CancelShotExport(){_exportCancellation?.Cancel();if(_shotExportProgressDialog!=null){_shotExportProgressText.Text="Cancelling…";_shotExportProgressDialog.GetOkButton().Disabled=true;}}
     void ReportShotExport(double progress,string text)
     {
-        if(_shotExportProgressDialog==null)return;if(_exportPart is {} part){progress=part.From+Math.Clamp(progress,0,1)*part.Length;text=part.Label+text;}
+        if(_exportPart is {} part){progress=part.From+Math.Clamp(progress,0,1)*part.Length;text=part.Label+text;}
+        if(_cutExportJob is {} job){job.Progress=(int)(Math.Clamp(progress,0,1)*100);job.Message=text;}
+        if(_shotExportProgressDialog==null)return;
         _shotExportProgress.Value=Math.Clamp(progress,0,1)*100;_shotExportProgressText.Text=text;
     }
     async Task<Image> CaptureShotImage(SubViewport view,CancellationToken cancellation)
