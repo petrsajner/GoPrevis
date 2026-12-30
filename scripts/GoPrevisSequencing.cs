@@ -16,6 +16,7 @@ public partial class GoPrevisApp
         public PropertyAnimationData PropertyAnimation=new();
         public string Id=Guid.NewGuid().ToString("N");
         public string Name="Camera";
+        public string? FolderId;
         public BuiltPartData? Built;
         public bool ShowLabel=true;
         public bool Locked;
@@ -59,7 +60,7 @@ public partial class GoPrevisApp
 
     CameraEntry CreateCamera(string name,CameraTrackData? data,bool activate)
     {
-        var item=new CameraEntry {Built=data?.Built?.Copy(),PropertyAnimation=data?.PropertyAnimation??new(),Name=name,Id=data?.Id??Guid.NewGuid().ToString("N"),ShowLabel=data?.ShowLabel??true,Locked=data?.Locked??false,Reference=(data?.Reference??new()).ValidatedCopy(),Optics=(data?.Optics??new()).ValidatedCopy(),Movement=(data?.Movement??new()).ValidatedCopy(),Tracking=(data?.Tracking??new()).ValidatedCopy(),Rig=new StudioCameraRig()};
+        var item=new CameraEntry {FolderId=data?.FolderId,Built=data?.Built?.Copy(),PropertyAnimation=data?.PropertyAnimation??new(),Name=name,Id=data?.Id??Guid.NewGuid().ToString("N"),ShowLabel=data?.ShowLabel??true,Locked=data?.Locked??false,Reference=(data?.Reference??new()).ValidatedCopy(),Optics=(data?.Optics??new()).ValidatedCopy(),Movement=(data?.Movement??new()).ValidatedCopy(),Tracking=(data?.Tracking??new()).ValidatedCopy(),Rig=new StudioCameraRig()};
         _world.AddChild(item.Rig);item.Rig.ShotCamera.Current=false;
         item.PositionCorrection=Vector(data?.PositionCorrection??new float[3]);item.RotationCorrection=Vector(data?.RotationCorrection??new float[3]);
         item.BasePosition=item.Rig.GlobalPosition;item.BaseRotation=item.Rig.GlobalRotationDegrees;
@@ -99,7 +100,7 @@ public partial class GoPrevisApp
         if(_cameras.Count<=1){Status("A scene must keep at least one camera.");return;}PushUndo();var item=_cameras.First(c=>c.Rig==_shot);_cameras.Remove(item);_world.RemoveChild(item.Rig);item.Rig.QueueFree();PruneStates();RefreshObjects();SelectCamera(_cameras[0]);if(_category=="Cameras")ShowCategory("Cameras");Status(item.Name+" removed.");
     }
     void ClearCameras(){foreach(var c in _cameras){_world.RemoveChild(c.Rig);c.Rig.QueueFree();}_cameras.Clear();}
-    CameraTrackData SnapshotCamera(CameraEntry item){EnsureCameraAnimation(item);return JsonSerializer.Deserialize<CameraTrackData>(JsonSerializer.Serialize(new CameraTrackData{PositionCorrection=Array3(item.PositionCorrection),RotationCorrection=Array3(item.RotationCorrection),PropertyAnimation=item.PropertyAnimation,Id=item.Id,Name=item.Name,ShowLabel=item.ShowLabel,Locked=item.Locked,Reference=item.Reference.ValidatedCopy(),Optics=item.Optics.ValidatedCopy(),Tracking=item.Tracking.ValidatedCopy(),Movement=item.Movement.ValidatedCopy(),Position=Array3(item.BasePosition),Rotation=Array3(item.BaseRotation),Scale=Array3(item.BaseScale),FocalLength=item.BaseLens,TransformAnimation=item.Animation,LensKeys=item.LensKeys,Built=item.Built,Keys=new()}))!;}
+    CameraTrackData SnapshotCamera(CameraEntry item){EnsureCameraAnimation(item);return JsonSerializer.Deserialize<CameraTrackData>(JsonSerializer.Serialize(new CameraTrackData{PositionCorrection=Array3(item.PositionCorrection),RotationCorrection=Array3(item.RotationCorrection),PropertyAnimation=item.PropertyAnimation,Id=item.Id,Name=item.Name,FolderId=item.FolderId,ShowLabel=item.ShowLabel,Locked=item.Locked,Reference=item.Reference.ValidatedCopy(),Optics=item.Optics.ValidatedCopy(),Tracking=item.Tracking.ValidatedCopy(),Movement=item.Movement.ValidatedCopy(),Position=Array3(item.BasePosition),Rotation=Array3(item.BaseRotation),Scale=Array3(item.BaseScale),FocalLength=item.BaseLens,TransformAnimation=item.Animation,LensKeys=item.LensKeys,Built=item.Built,Keys=new()}))!;}
     void BuildCameraLibrary()=>BuildIllustratedCameraLibrary();
 
     void BuildSequenceInspector()

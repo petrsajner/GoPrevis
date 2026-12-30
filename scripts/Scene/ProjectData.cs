@@ -25,6 +25,8 @@ public sealed class ProjectData
     /// <summary>The shots in the order of the cut.</summary>
     public List<ShotData> Shots { get; set; } = new();
     public List<SoundData> Sounds { get; set; } = new();
+    /// <summary>Folders of the scene tree.</summary>
+    public List<SceneFolderData> Folders { get; set; } = new();
     /// <summary>Named variants of the scene and what differs in them or for single cameras.</summary>
     public List<SceneStateData> States { get; set; } = new();
     public List<StateChangeData> StateChanges { get; set; } = new();
@@ -58,6 +60,9 @@ public sealed class ObjectData
     public bool Locked { get; set; }
     public ObjectLinkData? Link {get;set;}
     public ObjectParentData? Parent { get; set; }
+    /// <summary>Folder in the scene tree. While the object has a parent, it is listed under that.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public string? FolderId { get; set; }
     List<AttachmentKeyData> _attachments = new();
     /// <summary>What holds the object over time. While there is one, it replaces Parent.</summary>
     public List<AttachmentKeyData> Attachments { get => _attachments; set => _attachments = value ?? new(); }
@@ -144,6 +149,8 @@ public sealed class CameraTrackData
     public CameraReferenceData Reference { get; set; } = new();
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Name { get; set; } = "Camera A";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public string? FolderId { get; set; }
     public bool ShowLabel { get; set; } = true;
     public bool Locked { get; set; }
     public List<CameraData> Keys { get; set; } = new();

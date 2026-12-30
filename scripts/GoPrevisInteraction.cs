@@ -118,7 +118,7 @@ public partial class GoPrevisApp
     {
         var query=PhysicsRayQueryParameters3D.Create(from,to,1);
         var excluded=new Godot.Collections.Array<Rid>();
-        foreach(var c in _cameras.Where(c=>!c.Rig.IsVisibleInTree()||c.Locked))
+        foreach(var c in _cameras.Where(c=>!c.Rig.IsVisibleInTree()||CameraLocked(c)))
             foreach(var body in Descendants(c.Rig).OfType<CollisionObject3D>())excluded.Add(body.GetRid());
         foreach(var e in _entries.Where(e=>!e.Shown||!e.Node.IsVisibleInTree()||IsEffectivelyLocked(e)))
             foreach(var body in Descendants(e.Node).OfType<CollisionObject3D>())excluded.Add(body.GetRid());

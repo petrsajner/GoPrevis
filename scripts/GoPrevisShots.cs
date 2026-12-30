@@ -67,6 +67,7 @@ public partial class GoPrevisApp
     void RefreshShotStrip()
     {
         if (_shotStripPanel == null) return;
+        RefreshOutlinerShots();
         if (_shotsToggle != null) { _shotsToggle.Text = _shots.Count == 0 ? "Shots" : "Shots " + _shots.Count; _shotsToggle.SetPressedNoSignal(_shotStripPanel.Visible); }
         foreach (string id in _shotPictures.Keys.Where(id => _shots.All(s => s.Id != id)).ToArray()) _shotPictures.Remove(id);
         _shotStrip!.QueueRedraw();

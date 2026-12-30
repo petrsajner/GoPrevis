@@ -279,10 +279,7 @@ public partial class GoPrevisApp : Control
     void ShowCategory(string category)
     {
         category=UnifiedLibraryCategory(category);_category=category;foreach(var tab in _tabs)tab.Value.ButtonPressed=tab.Key==category;
-        bool showOutliner=category=="Outliner";
-        if(_layoutOutlinerSection!=null)_layoutOutlinerSection.Visible=showOutliner;
-        if(_layoutLibrarySection!=null)_layoutLibrarySection.Visible=!showOutliner;
-        if(showOutliner){RefreshObjects();return;}
+        ShowLeftDocks();if(category=="Outliner")return;
         foreach(Node child in _library.GetChildren()){_library.RemoveChild(child);child.QueueFree();}
         _library.AddChild(Text(category.ToUpperInvariant(),12,true));
         if(category=="Poses")BuildPoseLibrary();else if(category=="Motions")BuildMotionLibrary();else BuildUnifiedLibrary(category);
@@ -335,10 +332,10 @@ public partial class GoPrevisApp : Control
     void DeleteSelected(bool confirmed)
     {
         if(OperationRunning())return;
-        if(_selectedCamera!=null){if(_selectedCamera.Locked){Status(_selectedCamera.Name+" is locked. Unlock it in SCENE to delete.");return;}RemoveActiveCamera();return;}
+        if(_selectedCamera!=null){if(CameraLocked(_selectedCamera)){Status(_selectedCamera.Name+" is locked. Unlock it in SCENE to delete.");return;}RemoveActiveCamera();return;}
         var targets=SelectedEntries();
         if(targets.Count==0)return;
-        var deletable=targets.Where(e=>!e.Data.Locked).ToList();
+        var deletable=targets.Where(e=>!e.Data.Locked&&!InLockedFolder(e)).ToList();
         if(deletable.Count==0){Status("Selected item is locked. Unlock it in SCENE to delete.");return;}
         var gone=deletable.Select(e=>e.Data.Id).ToHashSet(StringComparer.Ordinal);
         if(!confirmed&&FollowersOf(gone).Count>0){AskAboutFollowing(deletable.Count==1?"Delete "+deletable[0].Data.Name:$"Delete {deletable.Count} objects",DescribeFollowers(gone)+"\n\nDeleting disconnects that. What followed stays where it is now.","Delete and disconnect",()=>DeleteSelected(true));return;}
@@ -774,7 +771,7 @@ public partial class GoPrevisApp : Control
     void Status(string text) { if (_status != null) _status.Text = text; }
     void Error(string message) { Status(message); _message.Title = "GoPrevis — action could not be completed"; _message.DialogText = message; _message.PopupCentered(new Vector2I(640, 230)); GD.PushWarning(message); }
     void NewScene()=>RequestProjectTransition(NewSceneCore,"creating a new scene");
-    void NewSceneCore() { CancelViewportMarquee();if(_drawingPath)CancelDrawingPath();if(_outlinerSearch!=null)_outlinerSearch.Text="";PushUndo();_sceneAnimation=new(); ClearObjects(); ClearCameras();CreateCamera("Camera A",null,true);_shot.ClearKeys();_lighting.DirectionalEnabled=false;ApplySceneSettings(new());ApplyProjectSetup(new());ApplyWorkArea(new WorkAreaData{Enabled=false,Start=0,End=_duration});ApplyStates(null,"");ApplyShots(null);ApplySounds(null,""); _projectPath = ""; SetTime(0);MarkProjectClean(); Status("New neutral scene. Add an actor or prop from the library."); }
+    void NewSceneCore() { CancelViewportMarquee();if(_drawingPath)CancelDrawingPath();if(_outlinerSearch!=null)_outlinerSearch.Text="";PushUndo();_sceneAnimation=new(); ClearObjects(); ClearCameras();CreateCamera("Camera A",null,true);_shot.ClearKeys();_lighting.DirectionalEnabled=false;ApplySceneSettings(new());ApplyProjectSetup(new());ApplyWorkArea(new WorkAreaData{Enabled=false,Start=0,End=_duration});ApplyStates(null,"");ApplyShots(null);ApplySounds(null,"");ApplyFolders(null);RefreshObjects(); _projectPath = ""; SetTime(0);MarkProjectClean(); Status("New neutral scene. Add an actor or prop from the library."); }
     bool _restoringEntries;
 
     void ClearObjects(HashSet<Entry>? retained = null)
@@ -830,7 +827,7 @@ public partial class GoPrevisApp : Control
     static Vector3 Vector(float[] v, Vector3 fallback = default) => v.Length == 3 && v.All(float.IsFinite) ? new Vector3(v[0], v[1], v[2]) : fallback;
     ObjectData SnapshotObject(Entry e) {var d=JsonSerializer.Deserialize<ObjectData>(JsonSerializer.Serialize(e.Data))!;if(e.ModelProblem==null)d.ModelAnimation=e.OwnAnimation;return d;}
     ProjectData Snapshot() => SettleFollows(StoredScene());
-    ProjectData StoredScene() => new() { Sounds=_sounds.Select(s=>s.Copy()).ToList(), Fps = _fps, Duration = _duration, Objects = _entries.Select(SnapshotObject).ToList(), CameraKeys = _shot.Keys.Select(k => new CameraData { Time = k.TimeSeconds, Position = Array3(k.Position), Quaternion = new[] { k.Rotation.X, k.Rotation.Y, k.Rotation.Z, k.Rotation.W }, FocalLength = k.FocalLengthMm }).ToList(), ShotPosition = Array3(_shot.GlobalPosition), ShotRotation = Array3(_shot.GlobalRotationDegrees), FocalLength = _shot.FocalLengthMm,Cameras=_cameras.Select(SnapshotCamera).ToList(),ActiveCameraId=ActiveCameraId,DirectionalLightEnabled=StudioKeyBase,SceneSettings=SnapshotSceneSettings(),Setup=SnapshotProjectSetup(),WorkArea=SnapshotWorkArea(),Shots=_shots.Select(s=>s.Copy()).ToList(),States=_states.Select(s=>s.Copy()).ToList(),StateChanges=_stateChanges.Select(c=>c.Copy()).ToList(),WorkingStateId=_workingStateId,Checks=_checks.Select(c=>c.Copy()).ToList(),PropertyAnimation=CloneAnimationState(_sceneAnimation),Provenance=_projectProvenance==null?null:JsonSerializer.Deserialize<ProjectProvenanceData>(JsonSerializer.Serialize(_projectProvenance)) };
+    ProjectData StoredScene() => new() { Folders=SnapshotFolders(), Sounds=_sounds.Select(s=>s.Copy()).ToList(), Fps = _fps, Duration = _duration, Objects = _entries.Select(SnapshotObject).ToList(), CameraKeys = _shot.Keys.Select(k => new CameraData { Time = k.TimeSeconds, Position = Array3(k.Position), Quaternion = new[] { k.Rotation.X, k.Rotation.Y, k.Rotation.Z, k.Rotation.W }, FocalLength = k.FocalLengthMm }).ToList(), ShotPosition = Array3(_shot.GlobalPosition), ShotRotation = Array3(_shot.GlobalRotationDegrees), FocalLength = _shot.FocalLengthMm,Cameras=_cameras.Select(SnapshotCamera).ToList(),ActiveCameraId=ActiveCameraId,DirectionalLightEnabled=StudioKeyBase,SceneSettings=SnapshotSceneSettings(),Setup=SnapshotProjectSetup(),WorkArea=SnapshotWorkArea(),Shots=_shots.Select(s=>s.Copy()).ToList(),States=_states.Select(s=>s.Copy()).ToList(),StateChanges=_stateChanges.Select(c=>c.Copy()).ToList(),WorkingStateId=_workingStateId,Checks=_checks.Select(c=>c.Copy()).ToList(),PropertyAnimation=CloneAnimationState(_sceneAnimation),Provenance=_projectProvenance==null?null:JsonSerializer.Deserialize<ProjectProvenanceData>(JsonSerializer.Serialize(_projectProvenance)) };
     // standIn keeps an object whose files cannot be loaded; a fresh import reports the error instead.
     Entry RestoreObject(ObjectData data, string baseDirectory, Entry? retained = null, bool standIn = false)
     {
@@ -878,7 +875,7 @@ public partial class GoPrevisApp : Control
             _sceneAnimation=data.PropertyAnimation??new();_projectProvenance=data.Provenance==null?null:JsonSerializer.Deserialize<ProjectProvenanceData>(JsonSerializer.Serialize(data.Provenance));_studioKeyBase=data.DirectionalLightEnabled;_lighting.DirectionalEnabled=data.DirectionalLightEnabled;ApplySceneSettings(data.SceneSettings??new());
             var setup=JsonSerializer.Deserialize<ProjectSetupData>(JsonSerializer.Serialize(data.Setup??new()))!;
             RestoreCameraReferences(data,baseDirectory);
-            ApplyProjectSetup(setup);ApplyWorkArea(data.WorkArea);ApplyStates(data,baseDirectory);ApplyShots(data.Shots);ApplySounds(data.Sounds,baseDirectory);
+            ApplyProjectSetup(setup);ApplyWorkArea(data.WorkArea);ApplyStates(data,baseDirectory);ApplyShots(data.Shots);ApplySounds(data.Sounds,baseDirectory);ApplyFolders(data.Folders);
         }
         finally
         {
@@ -958,7 +955,7 @@ public partial class GoPrevisApp : Control
     {
         if (SceneArchive.IsArchive(path)) { OpenSceneArchive(path); return; }
         string text=File.ReadAllText(path);var document = JsonSerializer.Deserialize<ProjectData>(text) ?? throw new InvalidDataException("The project is empty."); var before = Snapshot();
-        try { Restore(document, Path.GetDirectoryName(path)!); PushUndoSnapshot(before); _projectPath = path;MarkProjectClean(text); Status("Opened " + Path.GetFileName(path)); } catch { Restore(before, ""); throw; }
+        try { Restore(document, Path.GetDirectoryName(path)!); PushUndoSnapshot(before); _projectPath = path;MarkProjectClean(text); ShowCategory("Outliner"); ShowTreeFromTop(); Status("Opened " + Path.GetFileName(path)); } catch { Restore(before, ""); throw; }
         ReportMissingFiles();
     }
     void PushUndoSnapshot(ProjectData document) => _documentStore.PushUndo(document, _projectPath);

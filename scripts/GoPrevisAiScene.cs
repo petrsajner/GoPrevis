@@ -146,7 +146,7 @@ public partial class GoPrevisApp
             throw new ArgumentException("The plan must modify the shot or at least one scene item.");
         if(plan.Summary==null)throw new ArgumentException("The plan needs a summary text (it may be empty).");
         var document=stagedDocument??AiClone(Snapshot());
-        if(replace){document.Objects.Clear();document.Cameras.Clear();document.CameraKeys.Clear();document.DirectionalLightEnabled=false;document.SceneSettings=new();document.PropertyAnimation=new();document.Shots.Clear();document.States.Clear();document.StateChanges.Clear();document.WorkingStateId="";document.Checks.Clear();}
+        if(replace){document.Objects.Clear();document.Folders.Clear();document.Cameras.Clear();document.CameraKeys.Clear();document.DirectionalLightEnabled=false;document.SceneSettings=new();document.PropertyAnimation=new();document.Shots.Clear();document.States.Clear();document.StateChanges.Clear();document.WorkingStateId="";document.Checks.Clear();}
         if(plan.Duration!=0){if(!double.IsFinite(plan.Duration)||plan.Duration<0)throw new ArgumentException("Shot duration must be positive, or zero to keep it.");document.Duration=plan.Duration;}
         if(plan.Fps!=0){if(!(plan.Fps>0))throw new ArgumentException("FPS must be positive, or zero to keep it.");document.Fps=FrameRates.Exact(plan.Fps);}
         if(plan.Width!=0||plan.Height!=0){document.Setup.Width=plan.Width;document.Setup.Height=plan.Height;document.Setup=document.Setup.ValidatedCopy();}

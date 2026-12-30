@@ -92,7 +92,7 @@ public partial class GoPrevisApp
 
     bool IsEffectivelyVisible(Entry entry)
     {
-        if (!entry.Data.Visible || _sceneView?.Hidden?.Contains(entry.Data.Id) == true) return false;
+        if (!entry.Data.Visible || InHiddenFolder(entry) || _sceneView?.Hidden?.Contains(entry.Data.Id) == true) return false;
         var seen = new HashSet<string>(StringComparer.Ordinal) { entry.Data.Id };
         string? pid = ParentIdAt(entry.Data, _time);
         bool includedInSolo = !IsSoloActive || _isolatedIds.Contains(entry.Data.Id);
@@ -100,7 +100,7 @@ public partial class GoPrevisApp
         {
             var parent = _entries.FirstOrDefault(e => e.Data.Id == pid);
             if (parent == null) break;
-            if (!parent.Data.Visible || _sceneView?.Hidden?.Contains(parent.Data.Id) == true) return false;
+            if (!parent.Data.Visible || InHiddenFolder(parent) || _sceneView?.Hidden?.Contains(parent.Data.Id) == true) return false;
             if (!includedInSolo && _isolatedIds.Contains(parent.Data.Id)) includedInSolo = true;
             pid = ParentIdAt(parent.Data, _time);
         }
@@ -109,14 +109,14 @@ public partial class GoPrevisApp
 
     bool IsEffectivelyLocked(Entry entry)
     {
-        if (entry.Data.Locked) return true;
+        if (entry.Data.Locked || InLockedFolder(entry)) return true;
         var seen = new HashSet<string>(StringComparer.Ordinal) { entry.Data.Id };
         string? pid = ParentIdAt(entry.Data, _time);
         while (!string.IsNullOrEmpty(pid) && seen.Add(pid))
         {
             var parent = _entries.FirstOrDefault(e => e.Data.Id == pid);
             if (parent == null) break;
-            if (parent.Data.Locked) return true;
+            if (parent.Data.Locked || InLockedFolder(parent)) return true;
             pid = ParentIdAt(parent.Data, _time);
         }
         return false;

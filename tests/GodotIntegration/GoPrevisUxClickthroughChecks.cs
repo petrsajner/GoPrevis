@@ -293,8 +293,8 @@ public partial class GoPrevisApp
         // 6. Outliner full-height tab, Search, Lock Protection against real Viewport click, and Space key while Outliner focused
         _tabs["Outliner"].EmitSignal(BaseButton.SignalName.Pressed);
         await Settle();
-        Check(_layoutOutlinerSection.Visible && !_layoutLibrarySection.Visible && _outliner.Size.Y >= 400, $"Outliner opens as dedicated full-height tab (height={_outliner.Size.Y:0})");
-        Check(_layoutLibraryDock.Size.X >= 235, $"Left dock starts ~20% wider by default (width={_layoutLibraryDock.Size.X:0})");
+        Check(_layoutTreeDock.Visible && !_layoutLibraryDock.Visible && _outliner.Size.Y >= 400, $"Outliner opens as dedicated full-height tab (height={_outliner.Size.Y:0})");
+        Check(_layoutTreeDock.Size.X >= 235, $"The scene tree has a readable width by default (width={_layoutTreeDock.Size.X:0})");
         await Snap("10-full-height-outliner.png");
         _outlinerSearch!.Text = "GroupA";
         _outlinerSearch.EmitSignal(LineEdit.SignalName.TextChanged, "GroupA");
@@ -781,8 +781,8 @@ public partial class GoPrevisApp
                 var scroll = _outliner.GetScroll();
                 var c1Area = _outliner.GetItemAreaRect(c1Item);
                 var nullArea = _outliner.GetItemAreaRect(nullItem);
-                var startLocal = new Vector2(c1Area.Position.X + 40, c1Area.GetCenter().Y) - scroll;
-                var endLocal = new Vector2(nullArea.Position.X + 40, nullArea.GetCenter().Y) - scroll;
+                var startLocal = new Vector2(c1Area.Position.X + 40, c1Area.GetCenter().Y);
+                var endLocal = new Vector2(nullArea.Position.X + 40, nullArea.GetCenter().Y);
                 var startPt = treeOrigin + startLocal;
                 var endPt = treeOrigin + endLocal;
                 var hitEndBefore = _outliner.GetItemAtPosition(endLocal)?.GetMetadata(0).AsString() ?? "<null>";

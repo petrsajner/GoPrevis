@@ -124,6 +124,8 @@ public partial class GoPrevisApp
         PushUndo();
         Vector3 pivot = targets.Count > 1 ? GroupSelectionPivotWorld() : targets[0].Node.GlobalPosition;
         var nullEntry = AddObject("null", pivot, NextNullName());
+        // The group stays in the folder its members share.
+        var folders = targets.Select(e => FolderOf(e)?.Id).Distinct().ToList(); if (folders.Count == 1) nullEntry.Data.FolderId = folders[0];
         foreach (var child in targets)
             AttachObjectParent(child, nullEntry.Data.Id, "", keepWorldPose: true, pushUndo: false);
         _outlinerCollapsedIds.Remove("obj:" + nullEntry.Data.Id);

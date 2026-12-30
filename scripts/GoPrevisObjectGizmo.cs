@@ -432,15 +432,15 @@ public partial class GoPrevisApp
         // A camera created from the current view hides its editor body while the
         // working camera is inside it. Its still-present picker must not block
         // every other camera or frustum edge in that view.
-        foreach(var hidden in _cameras.Where(c=>!c.Rig.IsVisibleInTree()||c.Locked))foreach(var body in Descendants(hidden.Rig).OfType<CollisionObject3D>())excluded.Add(body.GetRid());
+        foreach(var hidden in _cameras.Where(c=>!c.Rig.IsVisibleInTree()||CameraLocked(c)))foreach(var body in Descendants(hidden.Rig).OfType<CollisionObject3D>())excluded.Add(body.GetRid());
         query.Exclude=excluded;var physical=IntersectSceneRay(query);
         float physicalDistance=physical.Count>0?from.DistanceTo(physical["position"].AsVector3()):float.PositiveInfinity;
         if(physical.Count>0&&physical["collider"].AsGodotObject() is Node collider)
         {
-            for(Node? node=collider;node!=null;node=node.GetParent())if(node.HasMeta("camera_id")){string id=node.GetMeta("camera_id").AsString();var camera=_cameras.FirstOrDefault(c=>c.Id==id&&c.Rig.IsVisibleInTree()&&!c.Locked);if(camera!=null)return camera;}
+            for(Node? node=collider;node!=null;node=node.GetParent())if(node.HasMeta("camera_id")){string id=node.GetMeta("camera_id").AsString();var camera=_cameras.FirstOrDefault(c=>c.Id==id&&c.Rig.IsVisibleInTree()&&!CameraLocked(c));if(camera!=null)return camera;}
         }
         CameraEntry? selected=null;float nearest=float.PositiveInfinity;
-        foreach(var camera in _cameras.Where(c=>c.Rig.IsVisibleInTree()&&!c.Locked))
+        foreach(var camera in _cameras.Where(c=>c.Rig.IsVisibleInTree()&&!CameraLocked(c)))
         {
             foreach(var mesh in Descendants(camera.Rig).OfType<MeshInstance3D>().Where(m=>m.Mesh!=null&&m.Name!="CameraFrustum"&&m.IsVisibleInTree()))
             {
@@ -450,7 +450,7 @@ public partial class GoPrevisApp
         if(selected!=null)return selected;
         if(!_showCameraFrustums)return null;
         float bestPixels=4.5f;
-        foreach(var camera in _cameras.Where(c=>c.Rig.IsVisibleInTree()&&!c.Locked))foreach(var segment in ObjectGizmoCameraSegments(camera))
+        foreach(var camera in _cameras.Where(c=>c.Rig.IsVisibleInTree()&&!CameraLocked(c)))foreach(var segment in ObjectGizmoCameraSegments(camera))
         {
             if(!ObjectGizmoProject(segment.A,out var a)||!ObjectGizmoProject(segment.B,out var b))continue;float pixels=ObjectGizmoSegmentDistance(point,a,b);if(pixels>bestPixels)continue;
             var delta=b-a;float t=delta.LengthSquared()<.001f?0:Math.Clamp((point-a).Dot(delta)/delta.LengthSquared(),0,1);var world=segment.A.Lerp(segment.B,t);float distance=(world-from).Dot(direction);

@@ -21,7 +21,15 @@ public partial class GoPrevisApp
                 Check(Math.Abs(actual.X - size.X) < 2 && Math.Abs(actual.Y - size.Y) < 2, "viewport tracks window pixels rather than a stretched fixed canvas");
                 Check(_layoutHeader.Size.Y <= 46, "header stays compact instead of scaling with resolution");
                 Check(_play.Size.Y <= 36, "play button stays desktop sized");
-                Check(scene.Size.X >= actual.X * (actual.X < 1500 ? .43f : .60f), "3D view receives available horizontal space");
+                // The scene tree stays next to an open library, so the view is measured with both and with the tree alone.
+                bool both = _layoutTreeDock.Visible && _layoutLibraryDock.Visible;
+                Check(scene.Size.X >= actual.X * (actual.X < 1500 ? .43f : both ? .48f : .60f), $"3D view receives available horizontal space ({scene.Size.X:0} of {actual.X:0}, tree and library {both})");
+                if (both)
+                {
+                    string category = _category; ShowCategory("Outliner"); for (int i = 0; i < 4; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                    Check(_sceneContainer.Size.X >= actual.X * .60f, $"3D view receives the space of a closed library ({_sceneContainer.Size.X:0} of {actual.X:0})");
+                    ShowCategory(category); for (int i = 0; i < 4; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                }
                 Check(scene.Size.Y >= actual.Y * .46f, "3D view retains useful height");
                 Check(_layoutInspectorDock.GetGlobalRect().End.X <= actual.X + 2, "inspector remains in bounds");
                 Check(_layoutLibraryDock.Size.X < actual.X * .25f, "library is a compact side dock");

@@ -12,10 +12,10 @@ namespace GoPrevis;
 public partial class GoPrevisApp
 {
     VBoxContainer _layoutRoot=null!,_cameraQuickControls=null!;
-    PanelContainer _layoutLibraryDock=null!,_layoutInspectorDock=null!;
+    PanelContainer _layoutTreeDock=null!,_layoutLibraryDock=null!,_layoutInspectorDock=null!;
     VSplitContainer _layoutWorkSplit=null!;
     Control _layoutLibrarySection=null!,_layoutOutlinerSection=null!;
-    HSplitContainer _layoutLibrarySplit=null!,_layoutInspectorSplit=null!;
+    HSplitContainer _layoutTreeSplit=null!,_layoutLibrarySplit=null!,_layoutInspectorSplit=null!;
     ScrollContainer _layoutInspectorScroll=null!;
     SubViewportContainer _layoutCameraPreview=null!;
     Button _finishPathButton=null!;
@@ -130,7 +130,7 @@ public partial class GoPrevisApp
 
         var rail=new VBoxContainer{CustomMinimumSize=new Vector2(60,0)};rail.AddThemeConstantOverride("separation",3);
         foreach(var (category,iconKey,tip) in new[]{
-            ("Outliner","rail_outliner","Scene hierarchy, visibility & object locking"),
+            ("Outliner","rail_outliner","Scene tree: folders, visibility & locking. Closes the library."),
             ("Models","rail_models","People & animal rigs"),
             ("Objects","rail_objects","Props, furniture, vehicles & architecture"),
             ("Scene","rail_scene","Scene lighting, background, ground & guides"),
@@ -140,7 +140,7 @@ public partial class GoPrevisApp
         })
         {
             string captured=category;
-            var button=Button(category,()=>ShowCategory(captured),true);
+            var button=Button(category,()=>ShowCategory(_category==captured?"Outliner":captured),true);
             button.Icon=UiIcon(iconKey,new Color("ccc8da"),14);
             button.IconAlignment=HorizontalAlignment.Center;
             button.VerticalIconAlignment=VerticalAlignment.Top;
@@ -155,19 +155,19 @@ public partial class GoPrevisApp
         rail.AddChild(new Control{SizeFlagsVertical=SizeFlags.ExpandFill});upper.AddChild(CompactPanel(rail,2,5));
 
         _layoutLibrarySplit=new HSplitContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ExpandFill,DraggerVisibility=SplitContainer.DraggerVisibilityEnum.Visible};
-        _layoutLibrarySplit.AddThemeConstantOverride("separation",5);upper.AddChild(_layoutLibrarySplit);
-        var leftStack=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ExpandFill};
-        leftStack.AddThemeConstantOverride("separation",0);
+        _layoutLibrarySplit.AddThemeConstantOverride("separation",5);
+        _layoutTreeSplit=new HSplitContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ExpandFill,DraggerVisibility=SplitContainer.DraggerVisibilityEnum.Visible};
+        _layoutTreeSplit.AddThemeConstantOverride("separation",5);upper.AddChild(_layoutTreeSplit);
+        _layoutOutlinerSection=BuildSceneOutlinerSection();
+        _layoutTreeDock=CompactPanel(_layoutOutlinerSection,6,6);_layoutTreeDock.CustomMinimumSize=new Vector2(TreeMinimumWidth,0);_layoutTreeDock.SizeFlagsHorizontal=SizeFlags.Fill;_layoutTreeDock.SizeFlagsVertical=SizeFlags.ExpandFill;
+        _layoutTreeSplit.AddChild(_layoutTreeDock);_layoutTreeSplit.AddChild(_layoutLibrarySplit);
+        _layoutTreeSplit.DragEnded+=()=>{LibraryPrefs.TreeWidth=_layoutTreeDock.Size.X;SaveLibraryPreferences();};
         var librarySection=new VBoxContainer{CustomMinimumSize=new Vector2(200,120),SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ExpandFill};librarySection.AddThemeConstantOverride("separation",5);
-        _libraryExpanded=LibraryPrefs.Expanded;_libraryExpandButton=Button(_libraryExpanded?"Collapse":"Expand",ToggleLibrarySize);_libraryExpandButton.TooltipText="Expand the library for browsing and drag-and-drop";librarySection.AddChild(Row(Text("LIBRARY",11,true),Space(),_libraryExpandButton));
+        _libraryExpanded=LibraryPrefs.Expanded;_libraryExpandButton=Button(_libraryExpanded?"Collapse":"Expand",ToggleLibrarySize);_libraryExpandButton.TooltipText="Expand the library for browsing and drag-and-drop";var closeLibrary=Button("✕",()=>ShowCategory("Outliner"));closeLibrary.TooltipText="Close the library. + Add or the buttons on the left open it again.";librarySection.AddChild(Row(Text("LIBRARY",11,true),Space(),_libraryExpandButton,closeLibrary));
         var libraryScroll=new ScrollContainer{SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled};
         _library=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ExpandFill};_library.AddThemeConstantOverride("separation",5);libraryScroll.AddChild(_library);librarySection.AddChild(libraryScroll);
         _layoutLibrarySection=librarySection;
-        _layoutOutlinerSection=BuildSceneOutlinerSection();
-        _layoutOutlinerSection.Visible=false;
-        leftStack.AddChild(_layoutOutlinerSection);
-        leftStack.AddChild(_layoutLibrarySection);
-        _layoutLibraryDock=CompactPanel(leftStack,6,6);_layoutLibraryDock.CustomMinimumSize=new Vector2(260,0);_layoutLibraryDock.SizeFlagsHorizontal=SizeFlags.Fill;_layoutLibraryDock.SizeFlagsVertical=SizeFlags.ExpandFill;_layoutLibrarySplit.AddChild(_layoutLibraryDock);
+        _layoutLibraryDock=CompactPanel(_layoutLibrarySection,6,6);_layoutLibraryDock.CustomMinimumSize=new Vector2(260,0);_layoutLibraryDock.SizeFlagsHorizontal=SizeFlags.Fill;_layoutLibraryDock.SizeFlagsVertical=SizeFlags.ExpandFill;_layoutLibrarySplit.AddChild(_layoutLibraryDock);
 
         _layoutInspectorSplit=new HSplitContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ExpandFill,DraggerVisibility=SplitContainer.DraggerVisibilityEnum.Visible};
         _layoutInspectorSplit.AddThemeConstantOverride("separation",5);_layoutLibrarySplit.AddChild(_layoutInspectorSplit);_layoutInspectorSplit.MinimumSizeChanged+=FitLibraryDock;
@@ -252,24 +252,31 @@ public partial class GoPrevisApp
         }
         if(_workspacePreset=="Animate")
         {
-            _layoutLibraryDock.Visible=width>=1280;
             _layoutInspectorDock.CustomMinimumSize=new Vector2(262,0);
             _layoutTimelinePane.CustomMinimumSize=new Vector2(0,Math.Clamp(height*.46f,280,560));
         }
         else if(_workspacePreset=="Camera")
         {
-            _layoutLibraryDock.Visible=true;
             float dualInspector=Math.Clamp(width*.34f,320,Math.Max(320,Math.Min(540,width-660)));
             _layoutInspectorDock.CustomMinimumSize=new Vector2(dualInspector,0);
             _layoutTimelinePane.CustomMinimumSize=new Vector2(0,Math.Clamp(height*.22f,220,310));
         }
         else
         {
-            _layoutLibraryDock.Visible=true;
             _layoutTimelinePane.CustomMinimumSize=new Vector2(0,Math.Clamp(height*.30f,250,430));
         }
         if(_shotStripPanel?.Visible==true)_layoutTimelinePane.CustomMinimumSize+=new Vector2(0,74);
-        FitCompactPreview();UpdateViewportToolbarCompact(width);UpdateCompactChrome();FitLibraryDock();
+        ShowLeftDocks();FitCompactPreview();UpdateViewportToolbarCompact(width);UpdateCompactChrome();FitLibraryDock();
+    }
+    const float TreeMinimumWidth=200;
+    /// <summary>The scene tree stays in view and the library opens next to it. A narrow window has room for one of them.</summary>
+    void ShowLeftDocks()
+    {
+        if(_layoutTreeDock==null||_layoutLibraryDock==null)return;
+        float width=GetViewportRect().Size.X;bool library=_category!="Outliner",room=_workspacePreset!="Animate"||width>=1280;
+        _layoutLibraryDock.Visible=room&&library;_layoutTreeDock.Visible=room&&(!library||width>=1450);
+        float tree=LibraryPrefs.TreeWidth>0?LibraryPrefs.TreeWidth:width<1450?238:width<2150?270:330;
+        _layoutTreeSplit.SplitOffsets=new[]{(int)tree};
     }
     /// <summary>Sizes the Library dock. Expanded, it takes the width the 3D view and the inspector can spare, so the row never grows wider than the window.</summary>
     void FitLibraryDock()
@@ -278,7 +285,7 @@ public partial class GoPrevisApp
         if(_libraryExpanded)
         {
             // The rest of the row is measured: the inspector and the viewport toolbar change their minimum width with the workspace and the selection.
-            float others=_layoutLibrarySplit.GetParent<Control>().GetCombinedMinimumSize().X-(_layoutLibraryDock.Visible?_layoutLibraryDock.GetCombinedMinimumSize().X:0);
+            float others=_layoutTreeSplit.GetParent<Control>().GetCombinedMinimumSize().X-(_layoutLibraryDock.Visible?_layoutLibraryDock.GetCombinedMinimumSize().X:0);
             wanted=Math.Clamp(width*.38f,compact,Math.Max(compact,Math.Min(1000,width-others)));
         }
         if(_layoutLibraryDock.CustomMinimumSize.X!=wanted)_layoutLibraryDock.CustomMinimumSize=new Vector2(wanted,0);

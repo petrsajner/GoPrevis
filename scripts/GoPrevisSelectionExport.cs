@@ -313,6 +313,8 @@ public partial class GoPrevisApp
         var subset = JsonSerializer.Deserialize<ProjectData>(JsonSerializer.SerializeToUtf8Bytes(full))!;
         subset.Objects = subset.Objects.Where(o => includedObjectIds.Contains(o.Id)).ToList();
         subset.Cameras = subset.Cameras.Where(c => requestedCameraIds.Contains(c.Id)).ToList();
+        var usedFolders = subset.Objects.Select(o => o.FolderId).Concat(subset.Cameras.Select(c => c.FolderId)).Where(id => !string.IsNullOrEmpty(id)).Distinct().ToList();
+        subset.Folders = subset.Folders.Where(f => usedFolders.Any(id => SceneFolders.Inside(full.Folders, id!, f.Id))).ToList();
         if (!includeCameraReferences)
             foreach (var c in subset.Cameras) c.Reference = new CameraReferenceData();
 

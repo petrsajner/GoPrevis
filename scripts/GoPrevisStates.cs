@@ -284,11 +284,13 @@ public partial class GoPrevisApp
         }
         string source = Own(entry, out bool shown, out string by);
         if (!shown) return ("Hidden: " + source, new { by, source });
+        if (HidingFolder(entry) is { } folder) return ($"Hidden: folder {folder.Name}", new { by = "folder", folderId = folder.Id, source = folder.Name });
         var seen = new HashSet<string>(StringComparer.Ordinal) { entry.Data.Id }; string? id = ParentIdAt(entry.Data, _time); bool solo = !IsSoloActive || _isolatedIds.Contains(entry.Data.Id);
         while (!string.IsNullOrEmpty(id) && seen.Add(id) && _entries.FirstOrDefault(e => e.Data.Id == id) is { } parent)
         {
             string above = Own(parent, out bool visible, out string kind);
             if (!visible) return ($"Hidden: parent {parent.Data.Name} ({above})", new { by = "parent", parentId = parent.Data.Id, source = above, parentHiddenBy = kind });
+            if (HidingFolder(parent) is { } parentFolder) return ($"Hidden: parent {parent.Data.Name} (folder {parentFolder.Name})", new { by = "folder", folderId = parentFolder.Id, source = parentFolder.Name });
             solo |= _isolatedIds.Contains(parent.Data.Id); id = ParentIdAt(parent.Data, _time);
         }
         if (!solo) return ("Hidden: Solo shows other objects", new { by = "solo", source = "Solo" });

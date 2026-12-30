@@ -196,6 +196,7 @@ public partial class GoPrevisApp
                 }
                 doc.Shots=shots;
                 return;
+            case "set_folder":case "remove_folder":StageFolder(doc,kind,id,op);return;
             case "set_sounds":
                 if(id!="scene")throw new ArgumentException("Use id='scene' for the sounds.");
                 var sounds=new List<SoundData>();
@@ -241,6 +242,7 @@ public partial class GoPrevisApp
                 if(item==null&&camera==null)throw new ArgumentException("Unknown object or camera: "+id);
                 float[] moveTo=VectorArg("position"),rotationTo=VectorArg("rotation"),scaleTo=VectorArg("scale"),colorTo=VectorArg("color");
                 AiVector(moveTo,"Position");AiVector(rotationTo,"Rotation");AiVector(scaleTo,"Scale",scale:true);AiVector(colorTo,"Color");
+                if(op.ContainsKey("folderId")){string? place=FolderFromArgs(doc,op);if(camera!=null)camera.FolderId=place;else item!.FolderId=place;}
                 if(camera!=null)
                 {
                     if(scaleTo.Length>0||colorTo.Length>0)throw new ArgumentException("A camera has no scale or color.");

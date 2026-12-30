@@ -1,3 +1,12 @@
+# Development after 0.34.6 — the scene tree
+
+- **Sections and folders.** The tree lists Cameras, Characters, Set & props and Lights. Folders can be in one another and in any section, hide and lock what is in them and move nothing. **Sort into folders by name** makes them from names that begin alike.
+- **The tree stays in view** next to an open library. Under 1450 px there is room for one of them.
+- `--scene-tree-test`, new, 50 checks with pictures: sorting, Undo, selecting and dragging with mouse events, renaming in the row, hiding and locking, search and filters, shot numbers, saving and opening, agents, export of a part, and both docks in a large and a small window. The eye was checked by its signal and not by a click, because Godot asks for the position of the real mouse.
+- On a copy of a production project with 710 objects and 107 cameras sorting put 659 items into 72 folders in 0.24 s; the tree is rebuilt in about 30 ms.
+- `--ux-clickthrough`, `--features-test` and `--library-browser-test` passed. Two checks of the first and one of the second expected the library in the place of the tree and were changed: with the tree and the library open the 3D view has at least 48 % of a 1920 px window, with the library closed at least 60 %.
+- The format of projects stays 14. Older versions open these files, show no folders and drop them when they save.
+
 # GoPrevis 0.34.6 Alpha — left and right of people, the elbow at the chest
 
 - **New people have their left on their left.** The bones named Left were on the right side of the figure and recordings were reflected to match, so a right-handed movement looked left-handed and the pose export named the joints the wrong way round. New figures play recordings with the sides they were recorded with. Over-shoulder cameras stand behind the shoulder in their name, also for objects without shoulders.

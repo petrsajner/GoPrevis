@@ -223,7 +223,7 @@ public partial class GoPrevisApp
                 var vpMin = ObjectGizmoToViewport(rect.Position);
                 var vpMax = ObjectGizmoToViewport(rect.End);
                 var vpRect = new Rect2(vpMin.Min(vpMax), (vpMax - vpMin).Abs());
-                var cam = _cameras.FirstOrDefault(c => c.Rig.IsVisibleInTree() && !c.Locked
+                var cam = _cameras.FirstOrDefault(c => c.Rig.IsVisibleInTree() && !CameraLocked(c)
                     && !_editorCamera.IsPositionBehind(c.Rig.GlobalPosition)
                     && vpRect.HasPoint(_editorCamera.ScreenPoint(c.Rig.GlobalPosition)));
                 if (cam != null) SelectCamera(cam);
@@ -319,21 +319,18 @@ public partial class GoPrevisApp
             switch (preset)
             {
                 case "Layout":
-                    _layoutLibraryDock.Visible = true;
                     _layoutInspectorDock.CustomMinimumSize = new Vector2(breakpoint == 0 ? 270 : 286, 0);
                     _layoutTimelinePane.CustomMinimumSize = new Vector2(0, Math.Clamp(height * .30f, 250, 430));
                     if (_layoutWorkSplit != null) _layoutWorkSplit.SplitOffsets = new[] { 0 };
                     if (_layoutInspectorSplit != null) _layoutInspectorSplit.SplitOffsets = new[] { 0 };
                     break;
                 case "Animate":
-                    _layoutLibraryDock.Visible = width >= 1280;
                     _layoutInspectorDock.CustomMinimumSize = new Vector2(262, 0);
                     _layoutTimelinePane.CustomMinimumSize = new Vector2(0, Math.Clamp(height * .46f, 280, 560));
                     if (_layoutWorkSplit != null) _layoutWorkSplit.SplitOffsets = new[] { 0 };
                     if (_layoutInspectorSplit != null) _layoutInspectorSplit.SplitOffsets = new[] { 0 };
                     break;
                 case "Camera":
-                    _layoutLibraryDock.Visible = true;
                     if (_previewAspect != null)
                     {
                         _previewAspect.Visible = true;
@@ -346,6 +343,7 @@ public partial class GoPrevisApp
                     if (_layoutInspectorSplit != null) _layoutInspectorSplit.SplitOffsets = new[] { 0 };
                     break;
             }
+            ShowLeftDocks();
             FitCompactPreview();
             UpdateViewportToolbarCompact(width);
         }
@@ -615,7 +613,7 @@ public partial class GoPrevisApp
                 case 2: StartPoseEditing(); break;
                 case 3: StartDrawingPath(); break;
                 case 4:
-                    var groundTargets = SelectedEntries().Where(e => !e.Data.Locked).ToList();
+                    var groundTargets = SelectedEntries().Where(e => !e.Data.Locked && !InLockedFolder(e)).ToList();
                     if (groundTargets.Count <= 1) PlaceSelectedOnGround();
                     else
                     {
