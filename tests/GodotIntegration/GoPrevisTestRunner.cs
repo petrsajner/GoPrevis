@@ -55,6 +55,7 @@ public partial class GoPrevisApp
         else if (args.Contains("--ai-semantic-live-test")) _ = RunAiSemanticChecksAndQuit(true);
         else if (args.Contains("--ai-semantic-test")) _ = RunAiSemanticChecksAndQuit(false);
         else if (args.Contains("--ai-live-test")) _ = RunAiChecksAndQuit(true);
+        else if (args.Contains("--ai-grouping-live-test")) _ = RunAiGroupingLiveAndQuit();
         else if (args.Contains("--ai-grouping-test")) _ = RunAiGroupingChecksAndQuit();
         else if (args.Contains("--ai-test")) _ = RunAiChecksAndQuit(false);
         else if (args.Contains("--editor-refinements-test")) _ = RunEditorRefinementChecksAndQuit();

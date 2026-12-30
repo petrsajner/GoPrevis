@@ -1,3 +1,9 @@
+# Development after 0.34.4 — a paid run of AI Director
+
+- One request with Gemini 4 Neon (`--ai-grouping-live-test`): a gazebo as a group with a dome, a finial that follows its top and four columns, a table, and a person who takes a mug at 2 s. All of it was made with the new fields: the finial goes from 3.7 to 4.3 m with a dome 0.6 m higher, and the mug keeps its distance from the hand from 2 s on. 24 provider requests, about 1.70 USD.
+- The scene stood after the first of nine drafts. Seven corrected the arm so that the hand reaches the mug: poses are only given as rotations of bones, and there is no way to say where the hand should be.
+- `inspect_view` ignores `cameraId` outside `reverse_camera` instead of refusing it, and the summary of a plan describes the complete shot. `--ai-test` and `--agent-construction-test` passed.
+
 # GoPrevis 0.34.4 Alpha — AI Director with groups, domes and hand-overs
 
 Verified on Windows x64 from source, with the tests of these corrections and of the parts they touch.

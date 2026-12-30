@@ -171,7 +171,6 @@ public partial class GoPrevisApp
         if (orthoSize.HasValue && (!orthogonal || !float.IsFinite(orthoSize.Value) || orthoSize.Value <= 0))
             throw new ArgumentException("orthoSize is a positive span in metres for top, front or side views.");
         if (position.HasValue && mode != "perspective") throw new ArgumentException("A custom camera position requires perspective mode.");
-        if (!string.IsNullOrEmpty(cameraId) && mode != "reverse_camera") throw new ArgumentException("cameraId selects the source for reverse_camera.");
         camera.Near = .025f;
         if (mode == "reverse_camera")
         {

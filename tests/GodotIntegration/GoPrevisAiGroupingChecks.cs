@@ -9,6 +9,30 @@ namespace GoPrevis;
 
 public partial class GoPrevisApp
 {
+    /// <summary>One paid request with the model and connection of the user. Records what the model did; the scene stays for a look.</summary>
+    async Task RunAiGroupingLiveAndQuit()
+    {
+        string folder = ProjectSettings.GlobalizePath("res://output/ai-grouping-live/run-" + Guid.NewGuid().ToString("N")[..10]); System.IO.Directory.CreateDirectory(folder); int code = 1;
+        try
+        {
+            var own = AiConnectionSettings.Load(ProjectSettings.GlobalizePath("user://settings/ai-connections.json")); OpenAiDirector();
+            AiSettings.ProfileId = own.ProfileId; AiSettings.CustomModel = own.CustomModel; AiSettings.UseVividia = own.UseVividia; AiSettings.MaxEstimatedUsd = 2; AiSettings.MaxRequests = 25; RefreshAiConnection(); _aiModeChoice.Select(1);
+            Require(AiCredentials.Read(AiSettings.Provider, AiSettings.UseVividia) != null, "no key for " + AiSettings.Provider); GD.Print("LIVE model " + AiSettings.Provider + " " + AiSettings.Model);
+            _aiPrompt.Text = "Vytvoř 6sekundový záběr. Na zemi stojí malý altán: střecha je skupina, ve které je kupole o poloměru 2 m a výšce 1,2 m a na jejím vrcholu špice, která na vrcholu zůstane, i když se výška kupole později změní. Střecha leží na čtyřech sloupech vysokých 2,5 m, které jsou ve stejné skupině. Vedle altánu stojí stůl a na něm hrnek. U stolu stojí postava, v čase 2 s vezme hrnek do pravé ruky, zvedne ho k hrudi a drží ho do konce záběru. Statická kamera zabírá altán i postavu.";
+            await BuildAiShot(); System.IO.File.WriteAllText(System.IO.Path.Combine(folder, "session.json"), JsonSerializer.Serialize(_aiSession, _json));
+            GD.Print("LIVE usage " + AiUsageText(_aiSession!).Replace("\n", " ") + " actions " + string.Join(",", _aiSession!.Actions)); GD.Print("LIVE result " + _aiResult.Text.Replace("\n", " | "));
+            if (_aiLastResult is { } result)
+            {
+                System.IO.File.WriteAllText(System.IO.Path.Combine(folder, "plan.json"), JsonSerializer.Serialize(result.Plan, AiDirectorClient.Json)); SaveTo(System.IO.Path.Combine(folder, "altan")); _aiDialog!.Hide();
+                foreach (var entry in _entries) GD.Print($"LIVE object {entry.Data.Id} · {AiAssetId(entry.Data)} · parent {entry.Data.Parent?.TargetId} · at {entry.Node.GlobalPosition} · shape {(entry.Data.Shape == null ? "" : string.Join(" ", entry.Data.Shape.Values.Select(v => v.Key + "=" + v.Value)))} · follows {string.Join(" ", entry.Data.Follows.Select(f => f.Axis + ":" + f.SourceId + "." + f.Point + "+" + f.Offset))} · held {string.Join(" ", entry.Data.Attachments.Select(k => k.Time + ":" + k.TargetId + "." + k.BoneName))}");
+                foreach (double time in new[] { 0, 1.9, 2.5, 4, 5.9 }) { SetTime(time); for (int i = 0; i < 4; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); GetViewport().GetTexture().GetImage().SavePng(System.IO.Path.Combine(folder, "at-" + time.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".png")); }
+                await ExportShotAsync(new() { OutputDirectory = System.IO.Path.Combine(folder, "shot"), Width = 960, Height = 540, Fps = 4, EndSeconds = _duration, IncludeColor = true, IncludeDepth = false, IncludePose = false, ExportMp4 = false, ExportPngSequence = true }); code = 0;
+            }
+        }
+        catch (Exception error) { GD.PrintErr("LIVE failed " + error); }
+        GD.Print("LIVE folder " + folder); GetTree().Quit(code);
+    }
+
     /// <summary>AI Director with groups, shapes, follows, hand-overs, states and shots. Plans come as JSON, as a model sends them; no provider is asked.</summary>
     async Task RunAiGroupingChecksAndQuit()
     {
