@@ -67,7 +67,11 @@ Removing a motion preserves the actor's path, transforms and additive pose layer
 
 ## AI Director
 
-A set can also be written as a Python script with the `goprevis` SDK of the private Python environment (`tools/sdk`, [guide](docs/PYTHON-SDK.md)). It works through the MCP server of the open editor.
+A set can also be written as a Python script with the `goprevis` SDK of the private Python environment (`tools/sdk`, [guide](docs/PYTHON-SDK.md)). It works through the MCP server of the open editor. What a script wrote is stored with each object and camera as `Built` (`scripts/Scene/BuiltPartData.cs`): the values and content keys at the time of writing. A value that differs now was changed by hand. The mark counts only while its `ItemId` equals the ID of its object, so a duplicate has none.
+
+`ObjectData.Shape` holds the numbers of an editable shape (`Type`, `Version`, `Values`), `scripts/Scene/ShapeData.cs` turns them into a mesh. The mesh is stored as an ordinary model beside the project, so a program that does not know the type or a newer version still shows it. `ObjectData.OwnModel` keeps an object out of "all with this model". These fields are optional and the project format stays at version 14.
+
+`check_scene` and **Tools > Check the set…** share `scripts/GoPrevisSceneChecks.cs`. The geometry is read at the current time on the main thread, split into connected shells and compared on a worker thread with a tree of triangles for each shell (`scripts/Scene/SolidGeometry.cs`). The depth of two overlapping bodies is the thinnest extent of the space they share, the depth of a cloth or another open surface how far it goes into the body. Below the tolerance it is a contact; two open surfaces only cross.
 
 For extensions to an existing set, choose **Edit current scene**. The director can inspect the space behind a shot camera, render a top section through a roof and look closely at a named mesh. It can measure existing parts, reuse their geometry and materials, extrude a new planar outline into a solid or construct a custom triangle mesh from local vertices and UV coordinates. It can repeat a view on its staged draft to check the changes before applying them. The original camera and playhead are restored after inspection. The same construction operations are available through MCP. [Agent workflows](docs/MCP-AGENT-GUIDE.md)
 

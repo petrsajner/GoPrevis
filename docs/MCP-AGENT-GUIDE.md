@@ -43,6 +43,16 @@ For a faceted finial, folded canopy or other nonplanar shape, use `create_mesh`.
 
 For a whole set with columns, stairs, curtains or railings, write a script with the `goprevis` Python SDK instead of long lists of triangles; see [Model a set with Python](PYTHON-SDK.md), topic `agent/python`. It can be run again after a change and keeps what somebody adjusted by hand.
 
+## Group, copy and check a set
+
+`create_group` makes an empty group; `parent` in `create_mesh`, `create_shape`, `copy_object` and the other creating operations places a new object inside it, in the coordinates of the group. `set_item` with `parent` moves an existing object into a group, or out of it with an empty string, and leaves it where it stands. Moving the group moves everything in it.
+
+`copy_object` copies an object with its look, keys and path, and a group with everything inside. With `linked: true`, the default, both keep one model: `replace_model` with scope `all` changes them together. `linked: false`, or `set_item` with `ownModel: true`, makes one independent.
+
+`create_shape` with `type: "dome"` and `shape: {"radius": 2.24, "height": 1.5, "ribs": 24}` makes a dome from numbers. Read them in `get_scene` with `includeBase: true` and change them with `set_item` and `shape`; only the values you send change. The artist edits the same numbers in Properties, so read them again before you build on them.
+
+Call `check_scene` before handing a set over. Without arguments it reports floors lying in the plane of the visible ground, broken meshes and parts that nothing carries. Ask for `intersections` with the `ids` of the objects you care about, and for `clearance` with a `route`. It never changes the scene: lower the ground with `set_property` and the path `Scene.GroundHeight` when the report suggests it.
+
 ## World space and timing
 
 Coordinates are metres, with Y up. Shot cameras look along their local −Z axis. Read the project's duration and frame rate instead of assuming 24 fps. A time in frames becomes seconds by dividing by FPS. Standard Euler transform channels and orbit sweeps use degrees. Asset forward axes and pivots can differ, so inspect the result before assigning large rotation offsets. Position bounds describe the evaluated geometry, which can extend away from the object's origin.

@@ -2,7 +2,7 @@
 
 The `goprevis` SDK builds sets for previs in the open editor: shapes, curves and repeated parts instead of hand-made triangles. It comes with the Python environment of GoPrevis and talks to the editor through the same MCP tools. A script holds the parameters of the set. Run it again after a change: only the parts that differ are written, and what somebody moved, painted or framed by hand stays.
 
-The complete sample is `examples/python/pavilion.py`: terrace, balustrade, columns, curtains, ribbed dome and furniture.
+The complete sample is `examples/python/pavilion.py`: terrace, balustrade, columns, curtains, ribbed dome and furniture, each in its group.
 
 ## Start
 
@@ -55,7 +55,7 @@ A bevel larger than half of the shortest side is reduced to that half, with a wa
 ```python
 column = lathe([(0, 0), (0.29, 0), (0.29, 0.13), (0.18, 0.34), (0.15, 4), (0.3, 4.3), (0, 4.3)])
 niche = lathe([(1, 0), (1.2, 0), (1.2, 2.4), (1, 2.4), (1, 0)], sweep=180)
-dome = lathe([(2, 0), (1.8, 0.8), (1.1, 1.4), (0, 1.7)], ribs=24, rib_depth=0.03, sides=192)
+onion = lathe([(2, 0), (2.2, 0.6), (1.4, 1.5), (0.2, 2), (0, 2.4)], ribs=24, rib_depth=0.03, sides=192)
 ```
 
 **Curves.** `sweep` leads a closed section of `(right, up)` points along a path, `tube` makes a round bar. Paths come from `arc`, `circle`, `spline` or your own points. A handrail stays level when it climbs; `upright=False` lets the section follow the curve.
@@ -93,37 +93,107 @@ Faces that meet at a smaller angle than `smooth` look like one curved surface. T
 
 `create_mesh` and `replace_model` of `apply_edits` take the same values directly: `smoothAngle`, `sharpEdges` as pairs of vertex indices, or ready `normals`.
 
+## Groups
+
+Everything a build writes lies in one group with the name of the set, so the whole set can be moved in the editor. `b.group` puts parts together inside it. A part belongs to the group it was added in; its place is then measured from the group.
+
+```python
+with editor.build("Pavilion") as b:
+    gold = b.material("Gold", "#f0b750")
+    with b.group("Roof", at=(0, 4.9, 0)):
+        b.add("Dome", dome(2.2, 1.5, ribs=24), gold)
+    b.camera("Front", (0, 1.9, 15), target=(0, 2.7, 0))
+```
+
+Groups can lie in groups. IDs do not change when a part moves to another group: `Pavilion` is the whole set, `Pavilion:Roof` the group and `Pavilion.Dome` the part. Cameras stay outside, so moving the set does not move them.
+
+## Several objects with one shape
+
+`b.add(..., places=...)` gives every place its own object. All share one model: a new shape in the script changes all of them, while position, colour and keys belong to each.
+
+`b.change` gives one of them something else.
+
+```python
+with editor.build("Gazebo") as b:
+    column = cylinder(0.15, 3)
+    b.add("Column", column, "#d8cbb0", places=around(8, 2.6))
+    b.change("Column 3", mesh=cylinder(0.15, 1.7), material="#b0a58c")
+```
+
+In the editor, **Make independent of the other N with this model** in the context menu does the same for a selected object. A model replaced in "all with this model" then leaves it alone.
+
+## A dome that stays editable
+
+`dome` gives a shape whose numbers stay in the project. Its lower ring has the given radius and stays the same when the height changes.
+
+```python
+roof = dome(2.24, 1.5, ribs=24, rib_depth=0.03, thickness=0.05)
+```
+
+The artist changes radius, height, ribs, rib depth, thickness, sides, rings and smoothing in **Properties**, by typing or by dragging a value. The script then reads what was set there and lets other parts follow:
+
+```python
+with editor.build("Pavilion") as b:
+    height = b.by_hand("Dome", "height", otherwise=1.5)
+    b.add("Dome", dome(2.24, height, ribs=24), "#f0b750", at=(0, 4.9, 0))
+    b.add("Finial", cylinder(0.1, 0.6, top=0), "#f0b750", at=(0, 4.85 + height, 0))
+```
+
+`by_hand` works for every number of a shape and for `position`, `rotation`, `scale` and `color` of any part. **Convert to ordinary model** in Properties ends the editing by numbers; look, pivot, ID and links stay.
+
 ## Run the script again
 
 A part is found by the name of its set and its key, so keep both when you change a script. The result tells what happened:
 
 ```text
-created 0, updated 2, removed 0, unchanged 46
+created 0, updated 2, removed 0, unchanged 58
 kept as changed by hand: Curtain 2 (color)
 kept as changed by hand: Front (position)
 ```
 
 - An updated part keeps its ID, keys, path and attachments.
-- A value changed in the editor stays and is named in the result. `editor.build(name, keep_manual=False)` writes the values of the script again.
+- A value changed in the editor stays and is named in the result. `editor.build(name, keep_manual=False)` writes the values of the script again. For one object, **Take the values of the script** in Properties does it.
 - A part that is no longer in the script is removed, unless somebody changed it by hand.
+- A part deleted in the editor stays deleted and is named as `deleted`. `keep_manual=False` brings it back.
 - Undo in the editor is not a manual change: the next run writes the part again.
-- A part deleted in the editor also comes back with the next run. Take it out of the script as well, or hide it instead.
 - Large sets are written in several batches, each one Undo step. When somebody works in the scene between two batches, the SDK reads it again, keeps that change and goes on.
 - When another project is opened in the editor meanwhile, the build stops and says so. That project is not changed.
 - An error in the script writes nothing. An error in one batch names the part; batches written before it stay in the scene and the next run continues from them.
 
-What the script has written is remembered in `<project>.build.json` beside the project. Keep it with the project when you move it. Without the file the parts are still found by their IDs, the values that differ are then taken as changed by hand, and the shapes are written again.
+What the script has written is noted in the project, next to each part. A copy of the project under another name can be built again as well. Properties show it as **Made by a script** together with what was changed by hand. A duplicate made in the editor belongs to nobody and no script touches it.
+
+## Check the set
+
+A build looks for wrong triangles and for floors in the plane of the ground on its own and puts them in `result.problems`. The rest is a question of its own, because parts of a set often overlap on purpose:
+
+```python
+editor = connect()
+report = editor.check("ground", "meshes", "support", ids="Pavilion")
+for problem in report["problems"]:
+    print(problem["text"], problem["ids"])
+cup = editor.check("intersections", ids="Pavilion.Cup", against="Pavilion:Furniture")
+way = editor.check("clearance", route=[(0, 0, 6), (0, 0, 1.6)], minWidth=0.9)
+print(way["clearance"]["width"], way["clearance"]["left"], way["clearance"]["right"])
+```
+
+- `ground`: an upper side in the plane of the visible ground flickers with it. Feet that only stand on the ground are fine. Set the ground with `b.ground(height=-0.75)` or hide it with `b.ground(visible=False)`.
+- `meshes`: wrong indices, triangles without an area, neighbours facing opposite sides, bodies inside out.
+- `intersections`: pairs that overlap by more than `tolerance` (0.01 m). A shallower overlap counts as a contact. Leave pairs out with `allowed=[(first, second)]` and objects with `ignore`.
+- `support`: parts that no contact connects with the ground.
+- `clearance`: the narrowest place, the lowest headroom and obstacles on a route for somebody `height` tall.
+
+A group ID stands for everything in the group. Nothing is changed. The editor has the same check in **Tools > Check the set…**.
 
 ## Any other tool
 
 `editor.call(name, **arguments)` calls any MCP tool. `editor.edit(operation, ...)` runs operations of `apply_edits` as one Undo step. `editor.scene()` returns all objects and cameras. `editor.look(position, target)` renders a picture from any place without adding a camera.
 
-`set_item` of `apply_edits` changes stored values of an object or a camera without adding keys: `name`, `position`, `rotation`, `scale`, `color` and `focalLength`.
+`set_item` of `apply_edits` changes stored values of an object or a camera without adding keys: `name`, `position`, `rotation`, `scale`, `color`, `focalLength`, the group in `parent`, the numbers of a dome in `shape` and `ownModel`. Position and rotation of an object in a group are measured from the group.
 
 ## Limits
 
 - Materials are named colours. For textures and surface finish use `override_part_material` or an imported model.
 - There are no boolean operations. Overlapping solids are fine for previs; leave openings out of the outline or the row.
 - An outline must not cross itself, and it has no holes.
-- Repeated parts are separate objects with one shared model. Groups and linked copies are not available yet.
-- The SDK does not check whether parts stand on the ground or run into each other. Look at the pictures.
+- The dome is the only shape with numbers in Properties. Change other shapes in the script.
+- A check compares visible geometry at the current time. It finds problems of measurements; whether the set looks right is seen in the pictures.

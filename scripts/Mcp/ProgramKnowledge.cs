@@ -18,7 +18,7 @@ internal static class ProgramKnowledge
         "Use get_program_guide for GoPrevis capabilities, editing workflows, and the topic index. " +
         "Search or read the English manual with search_program_help and read_program_help. " +
         "Knowledge and tool discovery work before the editor starts. For local Python asset scripts, call get_python_environment for GoPrevis's checked virtual environment and interpreter path. " +
-        "To model a set, write a script with its goprevis SDK (topic agent/python): shapes, curves and repeated parts without hand-made triangles, and later runs keep what the user changed by hand. " +
+        "To model a set, write a script with its goprevis SDK (topic agent/python): shapes, curves and repeated parts without hand-made triangles, and later runs keep what the user changed by hand. Call check_scene before handing a set over. " +
         "Before editing, read get_scene for object IDs and the current revision. Inspect get_properties for exact channels. " +
         "For scene extensions scout top and reverse views with inspect_view. Read inspect_object for mesh paths, dimensions and source materials. Use copy_geometry to repeat details, extrude_profile for a planar outline, create_mesh for a custom 3D surface, create_image_plane for a textured panel in metres, or set_part_visibility and override_part_material to hide or re-texture individual parts without repacking GLBs. " +
         "Prefer native travel paths for characters and native orbit/follow/path controls for cameras. " +

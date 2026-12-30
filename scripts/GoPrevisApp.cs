@@ -230,7 +230,7 @@ public partial class GoPrevisApp : Control
         }
         _inspector.AddChild(Button("◆ Key transform",()=>CaptureSelectedTransformKey("All")));
         _editPoseShortcut=Button("Edit body pose",StartPoseEditing);_editPoseShortcut.TooltipText="Edit keyed corrections above the current motion.";_inspector.AddChild(_editPoseShortcut);
-        BuildBuiltInspector();BuildShapeInspector();BuildLightInspector();BuildObjectAppearanceInspector();BuildPlacementInspector();BuildParentingInspector();
+        BuildShapeInspector();BuildBuiltInspector();BuildLightInspector();BuildObjectAppearanceInspector();BuildPlacementInspector();BuildParentingInspector();
         BuildSequenceInspector();BuildPoseInspector();
     }
 

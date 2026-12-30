@@ -153,7 +153,7 @@ class Shapes(unittest.TestCase):
 
     def test_guide(self):
         guide = (Path(__file__).resolve().parents[2] / "docs/PYTHON-SDK.md").read_text(encoding="utf-8")
-        examples = [block for block in re.findall(r"```python\n(.*?)```", guide, re.S) if "connect()" not in block]
+        examples = [block for block in re.findall(r"```python\n(.*?)```", guide, re.S) if "editor" not in block]
         names = {}
         for example in examples:
             exec(example, names)

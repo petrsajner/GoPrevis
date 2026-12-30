@@ -3,7 +3,9 @@
     python tests/sdk/live.py <pid of the editor> <empty folder>
 """
 from math import cos, radians, sin
+import os
 from pathlib import Path
+import re
 import sys
 import time
 
@@ -124,7 +126,7 @@ check(content() == plain and not build(editor, 0.35).updated, "and one Undo brin
 replaced = editor._fresh("apply_edits", operations=[{"op": "set_item", "id": "Pavilion.Column-3", "ownModel": True}, {"op": "replace_model", "id": "Pavilion.Column-1", "scope": "all", "geometry": box(0.4, 4.42, 0.4).geometry()}])
 check(len(set(content())) == 2 and content()[2] == plain[2] and len(replaced["results"][0]["objects"]) == 3, "an independent copy keeps its model when the shared one changes")
 check(all("shape" in build(editor, 0.35).kept[f"Column {i}"] for i in (1, 2, 4)), "a model replaced by hand stays")
-editor._fresh("undo_edit") if False else editor.edit(*({"op": "remove_item", "id": f"Pavilion.Column-{i}"} for i in range(1, 5)))
+editor.edit(*({"op": "remove_item", "id": f"Pavilion.Column-{i}"} for i in range(1, 5)))
 gone = build(editor, 0.35)
 check(all(gone.kept[f"Column {i}"] == ["deleted"] for i in range(1, 5)) and not gone.created, f"deleted parts stay deleted: {gone}")
 check(set(build(editor, 0.35, keep_manual=False).created) == {f"Column {i}" for i in range(1, 5)}, "keep_manual=False makes them again")
@@ -292,4 +294,18 @@ editor.open(shapes)
 equal(picture(editor.preview(camera="Shapes.Side")), "after opening again")
 editor.open(part)
 equal(picture(editor.preview(camera="Shapes.Side")), "exported selection")
+# Every example of the guide that talks to the editor, each in its own project.
+guide = (ROOT / "docs/PYTHON-SDK.md").read_text(encoding="utf-8")
+examples = [block for block in re.findall(r"```python\n(.*?)```", guide, re.S) if "editor" in block]
+os.chdir(folder)
+for number, example in enumerate(examples):
+    editor.new(folder / f"Guide {number}.goprevis")
+    if "editor.check(" in example:
+        build(editor)
+    names = {name: getattr(goprevis, name) for name in goprevis.__all__} | {"editor": editor}
+    exec(example.replace("connect()", f"connect(pid={pid})"), names)
+    editor.save()
+    if "way" in names:
+        check(abs(names["way"]["clearance"]["width"] - 1.4547) < 0.002 and names["report"]["problems"] == [], f"checks of the guide: {names['way']}")
+check(len(examples) == 5, f"{len(examples)} examples ran")
 print(f"SDK_LIVE_PASSED {checks} checks, {parts} parts in {seconds:.2f} s")
