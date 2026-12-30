@@ -1,4 +1,4 @@
-# Development after 0.34.5 — left and right of people, the elbow at the chest
+# GoPrevis 0.34.6 Alpha — left and right of people, the elbow at the chest
 
 - **New people have their left on their left.** The bones named Left were on the right side of the figure and recordings were reflected to match, so a right-handed movement looked left-handed and the pose export named the joints the wrong way round. New figures play recordings with the sides they were recorded with. Over-shoulder cameras stand behind the shoulder in their name, also for objects without shoulders.
 - **People of older projects stay as they were.** A figure without the new mark in its file keeps its old sides, and saving does not add the mark. 54 frames of nine older projects rendered in 0.34.5 and now: 48 are the same to the pixel; for the others the installed 0.34.5 also differs between two runs, and in repeated runs both versions gave a picture in common for each.

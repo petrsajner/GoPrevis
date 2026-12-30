@@ -1,5 +1,7 @@
 # GoPrevis 0.22.0 Alpha - Fast 3D previs for AI video
 
+Version **0.34.6** gives new people the right left and right side and plays motions with the sides they were recorded with. People of older projects stay as they were made. The elbow stays out of the torso when a hand is close to the chest.
+
 Version **0.34.5** adds **Reach**: say where a hand should be and when, and the arm follows. In the Pose panel, for agents, in the Python SDK and in AI Director.
 
 Version **0.34.4** teaches **AI Director** groups, domes with editable values, followed points and hand-overs, and keeps parts in place when they change groups that move.
