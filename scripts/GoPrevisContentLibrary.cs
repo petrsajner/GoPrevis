@@ -75,7 +75,7 @@ public partial class GoPrevisApp
         var texture=new TextureRect{ExpandMode=TextureRect.ExpandModeEnum.IgnoreSize,StretchMode=TextureRect.StretchModeEnum.KeepAspectCentered,CustomMinimumSize=new Vector2(80,76),SizeFlagsVertical=SizeFlags.ExpandFill,MouseFilter=MouseFilterEnum.Ignore};box.AddChild(texture);
         var label=Text(item.Name,11);label.HorizontalAlignment=HorizontalAlignment.Center;label.AutowrapMode=TextServer.AutowrapMode.WordSmart;label.MaxLinesVisible=2;label.CustomMinimumSize=new Vector2(0,28);label.MouseFilter=MouseFilterEnum.Ignore;box.AddChild(label);
         if(item.Animation!=null){texture.Texture=SavedAnimationIcon(item.Animation);return;}
-        string path="res://assets/content/thumbnails/"+item.Id+".png";Texture2D? cover=ResourceLoader.Exists(path)?GD.Load<Texture2D>(path):null;if(cover==null&&item.Pose!=null){string saved=SavedPoseLibrary.ThumbnailPath(item.Id);if(System.IO.File.Exists(saved))cover=ImageTexture.CreateFromImage(Image.LoadFromFile(saved));}texture.Texture=cover;
+        string path="res://assets/content/thumbnails/"+item.Id+".png";Texture2D? cover=ResourceLoader.Exists(path)?GD.Load<Texture2D>(path):null;if(cover==null&&item.Pose!=null){string saved=SavedPoseLibrary.ThumbnailPath(item.Id);if(System.IO.File.Exists(saved))cover=ImageTexture.CreateFromImage(Image.LoadFromFile(saved));}texture.Texture=cover==null?null:CoverWithTrueSides(item.Pose,item.Motion,cover);
         SubViewport? viewport=null;RiggedActor? actor=null;NativeMotionTrack? native=null;double time=.2;bool hovered=false;
         void CreatePreview()
         {

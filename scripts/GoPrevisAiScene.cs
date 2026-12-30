@@ -34,7 +34,7 @@ public partial class GoPrevisApp
                 worldBounds=new{min=Array3(PlacementWorldBounds(e).Position),size=Array3(PlacementWorldBounds(e).Size)},
                 path=e.Data.Path,pathOffset=e.Data.PathOffset,keys=e.Data.TransformAnimation,poseKeys=e.Data.PoseCorrections,propertyKeys=e.Data.PropertyAnimation.Channels.Where(c=>c.Value.Keys.Count>0).Select(c=>c.Key).ToArray(),
                 motions=e.Data.MotionClips.Select(c=>new{name=c.Name,start=c.Start,duration=c.Duration,speed=c.Speed,loop=c.Loop,blendIn=c.BlendIn}),
-                bones=e.NativeTrack?.PoseBoneNames??(e.Node is RiggedActor?AiHumanBones:Array.Empty<string>())}),
+                bones=e.NativeTrack?.PoseBoneNames??(e.Node is RiggedActor?AiHumanBones:Array.Empty<string>()),swappedSides=e.Node is RiggedActor{TrueSides:false}?true:(bool?)null}),
             cameras=(replace?Enumerable.Empty<CameraEntry>():_cameras).Select(c=>new{id=c.Id,name=c.Name,position=Array3(c.BasePosition),rotation=Array3(c.BaseRotation),focalLength=c.BaseLens,
                 worldPosition=Array3(c.Rig.ShotCamera.GlobalPosition),worldForward=Array3(-c.Rig.ShotCamera.GlobalBasis.Z.Normalized()),currentFocalLength=c.Rig.FocalLengthMm,
                 tracking=c.Tracking,movement=c.Movement,keys=c.Animation,propertyKeys=c.PropertyAnimation.Channels.Where(ch=>ch.Value.Keys.Count>0).Select(ch=>ch.Key).ToArray()}),
@@ -198,7 +198,7 @@ public partial class GoPrevisApp
                 if(model==null&&!IsSceneLightKind(item.AssetId))throw new ArgumentException("Unknown model ID: "+item.AssetId+". Search the library first. A dome is made with shape, a group with assetId group.");
                 data=new ObjectData{Id=item.Id,Name=item.Name==""?model?.Name??SceneLightName(item.AssetId):item.Name,LibraryModelId=model?.Id,ActorFamily=model?.ActorFamily??""};
                 if(IsSceneLightKind(item.AssetId)){data.Kind=item.AssetId;data.Light=new();data.Position=new[]{0f,3f,0f};if(item.AssetId=="directional_light")data.Rotation=new[]{-48f,-28f,0f};}
-                else if(model!.IsBuiltin){data.Kind=model.BuiltinKind;data.Scale=model.BodyScale.ToArray();}
+                else if(model!.IsBuiltin){data.Kind=model.BuiltinKind;data.TrueSides=data.Kind=="actor";data.Scale=model.BodyScale.ToArray();}
                 else{data.Kind="imported";data.ModelPath=ContentCatalog.MaterializeSource(model);data.ModelUnitScale=model.Scale;data.ModelGrounded=true;data.ModelAnimation=model.DefaultAnimation;}
                 document.Objects.Add(data);
             }

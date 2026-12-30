@@ -267,10 +267,10 @@ public partial class GoPrevisApp : Control
         Status("Neutral studio ready · choose a camera, append motion clips, or draw a character path.");
     }
 
-    Entry AddObject(string kind, Vector3 position, string? name = null,bool prepareAppearance=true)
+    Entry AddObject(string kind, Vector3 position, string? name = null,bool prepareAppearance=true,bool trueSides=true)
     {
-        Node3D node = kind == "actor" ? new RiggedActor() : IsSceneLightKind(kind) ? CreateSceneLight(kind) : IsNullHelperKind(kind) ? CreateNullHelper() : PropFactory.Create(kind);
-        var data = new ObjectData { Kind = kind, Name = name ?? (kind == "actor" ? "Actor" : IsSceneLightKind(kind) ? SceneLightName(kind) : IsNullHelperKind(kind) ? "Null" : PropFactory.DisplayName(kind)), Position = Array3(position), ActorFamily = kind == "actor" ? "human" : "", Light = IsSceneLightKind(kind) ? new() : null };
+        Node3D node = kind == "actor" ? new RiggedActor { TrueSides = trueSides } : IsSceneLightKind(kind) ? CreateSceneLight(kind) : IsNullHelperKind(kind) ? CreateNullHelper() : PropFactory.Create(kind);
+        var data = new ObjectData { Kind = kind, Name = name ?? (kind == "actor" ? "Actor" : IsSceneLightKind(kind) ? SceneLightName(kind) : IsNullHelperKind(kind) ? "Null" : PropFactory.DisplayName(kind)), Position = Array3(position), ActorFamily = kind == "actor" ? "human" : "", TrueSides = kind == "actor" && trueSides, Light = IsSceneLightKind(kind) ? new() : null };
         var entry = new Entry { Node = node, Data = data }; node.Name = "Object_" + data.Id; node.SetMeta("entry_id", data.Id);
         _world.AddChild(node); node.Position = position; _entries.Add(entry);ApplySceneLight(entry);if(prepareAppearance)ApplyObjectAppearance(entry);RefreshObjects();return entry;
     }
@@ -844,7 +844,7 @@ public partial class GoPrevisApp : Control
                 if (!string.IsNullOrWhiteSpace(ov.AlbedoTexturePath) && !Path.IsPathRooted(ov.AlbedoTexturePath))
                     ov.AlbedoTexturePath = Path.GetFullPath(Path.Combine(baseDirectory, ov.AlbedoTexturePath));
         }
-        Entry e = retained ?? (copy.Kind == "imported" ? standIn ? ImportModelOrStandIn(copy) : ImportModelData(copy) : AddObject(copy.Kind, Vector(copy.Position), copy.Name,false));
+        Entry e = retained ?? (copy.Kind == "imported" ? standIn ? ImportModelOrStandIn(copy) : ImportModelData(copy) : AddObject(copy.Kind, Vector(copy.Position), copy.Name,false,copy.TrueSides));
         if (retained != null) _entries.Add(e);
         e.Data = copy;if(e.Node is RiggedActor&&copy.ActorFamily=="")copy.ActorFamily="human"; e.Node.SetMeta("entry_id", copy.Id); e.Node.Position = Vector(copy.Position); e.Node.RotationDegrees = Vector(copy.Rotation); e.Node.Scale = Vector(copy.Scale, Vector3.One);
         if(e.Node is RiggedActor human){ApplyHumanAppearance(human,copy.LibraryModelId);human.SetStaticPose(copy.StaticPose);if(copy.MotionClips.Count>0){if(standIn)RebuildTrackOrStandStill(e);else RebuildTrack(e);}else if(!string.IsNullOrEmpty(copy.MotionPath)&&(!standIn||LegacyMotionLoads(e))){string? label=copy.MotionName;LoadMotion(e,copy.MotionPath,copy.SourceScale);var clip=copy.MotionClips[0];clip.Speed=copy.Speed;clip.Loop=copy.Loop;clip.InPlace=copy.InPlace;clip.Duration/=Math.Max(.1,copy.Speed);if(!string.IsNullOrEmpty(label))clip.Name=copy.MotionName=label;RebuildTrack(e);}}else if(e.NativeTrack!=null){if(copy.MotionClips.Count>0)RebuildTrack(e);else if(_loadingVersion<3)InitializeNativeClip(e);else e.NativeTrack.SetClips(Array.Empty<MotionClipData>());}if(_loadingVersion<10&&e.NativeTrack!=null&&copy.MotionClips.Count==1){var initial=copy.MotionClips[0];if(initial.Start==0&&initial.Name==initial.SourceAnimation&&initial.Loop&&Math.Abs(initial.Duration-_duration)<1.0/_fps)initial.IsPlaceholder=true;}if(e.ModelProblem!=null&&copy.MotionClips.Count>0)RebuildTrack(e);ApplySceneLight(e);ApplyObjectAppearance(e);RefreshObjects();RefreshTimelineSize();return e;

@@ -18,7 +18,7 @@ public partial class RiggedActor
         EnsureRig();var root=_skeleton!.GetBonePosePosition(0)-_bones[0].Offset;
         var forward=_faceMarker==null?Vector3.Forward:new Vector3(_faceMarker.Position.X,0,_faceMarker.Position.Z);
         if(forward.LengthSquared()<.000001f)forward=Vector3.Forward;forward=forward.Normalized();
-        var result=new StaticPoseData{Name=name,RootPosition=new[]{root.X,root.Y,root.Z},Forward=new[]{forward.X,0f,forward.Z}};
+        var result=new StaticPoseData{TrueSides=TrueSides,Name=name,RootPosition=new[]{root.X,root.Y,root.Z},Forward=new[]{forward.X,0f,forward.Z}};
         for(int i=0;i<_bones.Count;i++)result.BoneRotations[_bones[i].Name]=PoseCorrectionRuntime.Values(_skeleton.GetBonePoseRotation(i).Normalized());
         return result;
     }

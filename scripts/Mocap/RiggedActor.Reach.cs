@@ -12,7 +12,7 @@ public partial class RiggedActor
     const float MostLean = 55;
 
     /// <summary>The end of the fingers in the space of the hand bone, which starts at the wrist.</summary>
-    public static Vector3 FingerTip(string hand) => new(hand == "LeftHand" ? .096f : -.096f, 0, 0);
+    public Vector3 FingerTip(string hand) => new((hand == "LeftHand" ? LeftX : -LeftX) * .096f, 0, 0);
 
     /// <summary>
     /// Bends the shoulder, the elbow and the wrist so that a point of the hand comes to the target. The hand goes on in the
@@ -49,9 +49,11 @@ public partial class RiggedActor
         Vector3 origin = fk[start].Origin, delta = goal - origin; float wanted = delta.Length();
         Vector3 direction = wanted > 1e-6f ? delta / wanted : Vector3.Down;
         float distance = Math.Clamp(wanted, Math.Abs(first - second) + 1e-5f, first + second - 1e-5f);
-        // The elbow of a person hangs down, a little outwards and behind the hand.
+        // The elbow of a person hangs down, a little outwards and behind the hand. The more the arm goes across the body, the
+        // more it points to the side instead of back, where the torso is.
         var body = fk[chest].Basis.Orthonormalized(); var facing = new Vector3(displayed.Forward[0], 0, displayed.Forward[2]); facing = facing.LengthSquared() > 1e-6f ? facing.Normalized() : Vector3.Forward;
-        Vector3 bend = body * (Vector3.Down + new Vector3(Math.Sign(_bones[end].Offset.X), 0, 0) * .45f - facing * .35f); bend -= direction * bend.Dot(direction);
+        Vector3 outwards = new(Math.Sign(_bones[end].Offset.X), 0, 0); float across = Math.Clamp(-direction.Dot(body * outwards), 0, 1);
+        Vector3 bend = body * (Vector3.Down + outwards * (.45f + .9f * across) - facing * .35f * (1 - Math.Min(1, across * 2))); bend -= direction * bend.Dot(direction);
         if (bend.LengthSquared() < 1e-6f) { bend = body * facing; bend -= direction * bend.Dot(direction); }
         bend = bend.Normalized();
         float along = (first * first - second * second + distance * distance) / (2 * distance), height = Mathf.Sqrt(Math.Max(0, first * first - along * along));
@@ -68,13 +70,26 @@ public partial class RiggedActor
     }
 
     /// <summary>
-    /// How much a turn of the hand asks from the body, in degrees: a bent wrist, a lean, and above all an arm through the head.
+    /// How much a turn of the hand asks from the body, in degrees: a bent wrist, a lean, and above all an arm through the head
+    /// or the torso.
     /// </summary>
     public float ReachEffort(ArmReach reach, string hand)
     {
         var fk = EditingTransforms(reach.Pose); int end = EditableBoneIndex(hand), head = EditableBoneIndex("Head"); Vector3 elbow = fk[_bones[end].Parent].Origin, wrist = fk[end].Origin, fingers = fk[end] * FingerTip(hand), middle = fk[head] * new Vector3(0, .087f, 0);
         float close = Math.Min(Geometry3D.GetClosestPointToSegment(middle, elbow, wrist).DistanceTo(middle), Geometry3D.GetClosestPointToSegment(middle, wrist, fingers).DistanceTo(middle));
-        return Mathf.RadToDeg((wrist - elbow).AngleTo(fingers - wrist)) + reach.LeanDegrees + reach.Missing * 2000 + Math.Max(0, .155f - close) * 3000;
+        return Mathf.RadToDeg((wrist - elbow).AngleTo(fingers - wrist)) + reach.LeanDegrees + reach.Missing * 2000 + Math.Max(0, .155f - close) * 3000 + InTorso(reach, hand) * 3000;
+    }
+    /// <summary>How deep the forearm and the hand are in the torso, in metres.</summary>
+    public float InTorso(ArmReach reach, string hand)
+    {
+        var fk = EditingTransforms(reach.Pose); int end = EditableBoneIndex(hand); Vector3 elbow = fk[_bones[end].Parent].Origin, wrist = fk[end].Origin, fingers = fk[end] * FingerTip(hand); float deep = 0;
+        foreach (var (low, high, radius) in new[] { ("Spine", "Chest", .13f), ("Chest", "Neck", .148f) })
+            foreach (var (from, to) in new[] { (elbow, wrist), (wrist, fingers) })
+            {
+                var near = Geometry3D.GetClosestPointsBetweenSegments(fk[EditableBoneIndex(low)].Origin, fk[EditableBoneIndex(high)].Origin, from, to);
+                deep = Math.Max(deep, radius + .037f - near[0].DistanceTo(near[1]));
+            }
+        return deep;
     }
     /// <summary>A level hand with the fingers in a direction and the palm to the middle of the body, as it grasps a cup.</summary>
     public Quaternion GraspTurn(string hand, Vector3 direction)

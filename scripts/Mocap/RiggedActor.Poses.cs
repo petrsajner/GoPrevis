@@ -47,7 +47,7 @@ public partial class RiggedActor
         var pose = new StaticPoseData
         {
             Name = string.IsNullOrWhiteSpace(name) ? "Custom pose" : name.Trim(),
-            RootPosition = new[] { 0f, root.Y, 0f },
+            TrueSides = TrueSides, RootPosition = new[] { 0f, root.Y, 0f },
             Forward = new[] { forward.X, forward.Y, forward.Z }
         };
         for (int i = 0; i < _bones.Count; i++)
@@ -194,6 +194,7 @@ public partial class RiggedActor
 
     private StaticPoseData CopyValidatedStaticPose(StaticPoseData pose)
     {
+        // A pose saved from a figure with the other sides keeps its left and right hand.
         if (pose.RootPosition == null || pose.RootPosition.Length != 3 || pose.RootPosition.Any(value => !float.IsFinite(value) || Math.Abs(value) > 1000))
             throw new FormatException("Static pose root offset must contain three finite metre values.");
         if (pose.BoneRotations == null || pose.BoneRotations.Count > _bones.Count)
@@ -205,7 +206,7 @@ public partial class RiggedActor
         forward = forward.Normalized();
         var result = new StaticPoseData
         {
-            CatalogId = pose.CatalogId,
+            TrueSides = pose.TrueSides, CatalogId = pose.CatalogId,
             Name = string.IsNullOrWhiteSpace(pose.Name) ? "Custom pose" : pose.Name.Trim(),
             RootPosition = pose.RootPosition.ToArray(),
             Forward = new[] { forward.X, 0f, forward.Z },
@@ -222,12 +223,12 @@ public partial class RiggedActor
             rotation = rotation.Normalized();
             result.BoneRotations[item.Key] = new[] { rotation.X, rotation.Y, rotation.Z, rotation.W };
         }
-        return result;
+        return result.WithSides(TrueSides);
     }
 
     private static StaticPoseData CloneStaticPose(StaticPoseData pose) => new()
     {
-        CatalogId = pose.CatalogId, Name = pose.Name, RootPosition = pose.RootPosition.ToArray(), Forward = pose.Forward.ToArray(),
+        TrueSides = pose.TrueSides, CatalogId = pose.CatalogId, Name = pose.Name, RootPosition = pose.RootPosition.ToArray(), Forward = pose.Forward.ToArray(),
         BoneRotations = pose.BoneRotations.ToDictionary(item => item.Key, item => item.Value.ToArray(), StringComparer.Ordinal)
     };
 }

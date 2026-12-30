@@ -116,17 +116,17 @@ public partial class GoPrevisApp
         }
         if(entry==null)
         {
-            Vector3 center=_shot.GlobalPosition-_shot.GlobalBasis.Orthonormalized().Z*6;return new FramingSubject(new Aabb(center-Vector3.One,Vector3.One*2),Vector3.Forward,center+Vector3.Up*.65f,Vector3.Forward,center+new Vector3(.3f,.45f,0),center+new Vector3(-.3f,.45f,0));
+            Vector3 center=_shot.GlobalPosition-_shot.GlobalBasis.Orthonormalized().Z*6;return new FramingSubject(new Aabb(center-Vector3.One,Vector3.One*2),Vector3.Forward,center+Vector3.Up*.65f,Vector3.Forward,center+new Vector3(-.3f,.45f,0),center+new Vector3(.3f,.45f,0));
         }
         var local=PreparedEntryBounds(entry);bool found=false;Vector3 minimum=Vector3.Zero,maximum=Vector3.Zero;
         for(int i=0;i<8;i++){var point=entry.Node.GlobalTransform*local.GetEndpoint(i);if(!found){minimum=maximum=point;found=true;}else{minimum=minimum.Min(point);maximum=maximum.Max(point);}}
         var bounds=new Aabb(minimum,maximum-minimum);var direction=entry.Node.GlobalBasis*(entry.NativeTrack?.AnimatedForward??Vector3.Forward);direction.Y=0;if(direction.LengthSquared()<.00001f)direction=Vector3.Forward;direction=direction.Normalized();
-        var right=Vector3.Up.Cross(direction);var centerBounds=bounds.GetCenter();var head=centerBounds+Vector3.Up*bounds.Size.Y*.3f;var leftShoulder=centerBounds+Vector3.Up*bounds.Size.Y*.15f-right*bounds.Size.X*.25f;var rightShoulder=centerBounds+Vector3.Up*bounds.Size.Y*.15f+right*bounds.Size.X*.25f;
+        var toLeft=Vector3.Up.Cross(direction);var centerBounds=bounds.GetCenter();var head=centerBounds+Vector3.Up*bounds.Size.Y*.3f;var leftShoulder=centerBounds+Vector3.Up*bounds.Size.Y*.15f+toLeft*bounds.Size.X*.25f;var rightShoulder=centerBounds+Vector3.Up*bounds.Size.Y*.15f-toLeft*bounds.Size.X*.25f;
         if(entry.Node is RiggedActor actor)
         {
             var face=actor.CaptureEvaluatedPose();var localForward=new Vector3(face.Forward[0],face.Forward[1],face.Forward[2]);var bodyForward=entry.Node.GlobalBasis*(actor.GetPoseJointGlobalRotation("Hips")*localForward);bodyForward.Y=0;if(bodyForward.LengthSquared()>.00001f)direction=bodyForward.Normalized();
             var headRotation=actor.GetPoseJointGlobalRotation("Head");head=actor.GlobalTransform*(actor.GetPoseJointPosition("Head")+headRotation*new Vector3(0,.087f,0));
-            return new FramingSubject(bounds,direction,head,actor.GlobalBasis*(headRotation*localForward),actor.GlobalTransform*actor.GetPoseJointPosition("LeftUpperArm"),actor.GlobalTransform*actor.GetPoseJointPosition("RightUpperArm"),true){Pelvis=actor.GlobalTransform*actor.GetPoseJointPosition("Hips")};
+            return new FramingSubject(bounds,direction,head,actor.GlobalBasis*(headRotation*localForward),actor.GlobalTransform*actor.GetPoseJointPosition(actor.TrueSides?"LeftUpperArm":"RightUpperArm"),actor.GlobalTransform*actor.GetPoseJointPosition(actor.TrueSides?"RightUpperArm":"LeftUpperArm"),true){Pelvis=actor.GlobalTransform*actor.GetPoseJointPosition("Hips")};
         }
         var nativeSkeleton=Descendants(entry.Node).OfType<Skeleton3D>().FirstOrDefault();
         if(nativeSkeleton!=null)

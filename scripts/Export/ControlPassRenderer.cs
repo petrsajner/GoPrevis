@@ -305,9 +305,9 @@ public sealed class ControlPassRenderer : IDisposable
         Vector3 Bone(string name)=>actor.GlobalTransform*actor.GetPoseJointPosition(name);
         var result=new Vector3[18];result[2]=Bone("RightUpperArm");result[3]=Bone("RightLowerArm");result[4]=Bone("RightHand");result[5]=Bone("LeftUpperArm");result[6]=Bone("LeftLowerArm");result[7]=Bone("LeftHand");result[1]=(result[2]+result[5])*.5f;
         result[8]=Bone("RightUpperLeg");result[9]=Bone("RightLowerLeg");result[10]=Bone("RightFoot");result[11]=Bone("LeftUpperLeg");result[12]=Bone("LeftLowerLeg");result[13]=Bone("LeftFoot");
-        var pose=actor.CaptureEvaluatedPose();Vector3 forward=new(pose.Forward[0],0,pose.Forward[2]);forward=forward.Normalized();
+        var pose=actor.CaptureEvaluatedPose();Vector3 left=actor.TrueSides?Vector3.Left:Vector3.Right,right=-left;Vector3 forward=new(pose.Forward[0],0,pose.Forward[2]);forward=forward.Normalized();
         var head=actor.GlobalTransform*new Transform3D(new Basis(actor.GetPoseJointGlobalRotation("Head")),actor.GetPoseJointPosition("Head"));
-        result[0]=head*(Vector3.Up*.10f+forward*.115f);result[14]=head*(Vector3.Up*.125f+forward*.095f+Vector3.Left*.045f);result[15]=head*(Vector3.Up*.125f+forward*.095f+Vector3.Right*.045f);result[16]=head*(Vector3.Up*.095f+Vector3.Left*.105f);result[17]=head*(Vector3.Up*.095f+Vector3.Right*.105f);return result;
+        result[0]=head*(Vector3.Up*.10f+forward*.115f);result[14]=head*(Vector3.Up*.125f+forward*.095f+right*.045f);result[15]=head*(Vector3.Up*.125f+forward*.095f+left*.045f);result[16]=head*(Vector3.Up*.095f+right*.105f);result[17]=head*(Vector3.Up*.095f+left*.105f);return result;
     }
     bool DepthVisible(Vector2 point,float cameraDepth,byte[]? depth,int width,int height,float tolerance)
     {

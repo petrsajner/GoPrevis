@@ -1,9 +1,19 @@
+# Development after 0.34.5 — left and right of people, the elbow at the chest
+
+- **New people have their left on their left.** The bones named Left were on the right side of the figure and recordings were reflected to match, so a right-handed movement looked left-handed and the pose export named the joints the wrong way round. New figures play recordings with the sides they were recorded with. Over-shoulder cameras stand behind the shoulder in their name, also for objects without shoulders.
+- **People of older projects stay as they were.** A figure without the new mark in its file keeps its old sides, and saving does not add the mark. 54 frames of nine older projects rendered in 0.34.5 and now: 48 are the same to the pixel; for the others the installed 0.34.5 also differs between two runs, and in repeated runs both versions gave a picture in common for each.
+- Library poses, saved poses, saved animations and **Copy pose** move the same hand on a figure of either kind. Pictures of human motions and poses in the library are turned over when shown. `get_scene` marks older figures with `swappedSides`.
+- **The elbow** stays in front of the shoulder and out of the torso when the hand is close to the chest; the turn of the hand is chosen with regard to the torso as well.
+- `--sides-test`, new, 24 checks: 49 library motions at four times and 118 poses are mirror images of what they were, a file whose own sides are swapped, poses and animations between both kinds, saving, copying, Undo, AI Director, agents, the pose export, cameras, and the arm for fingertips on a grid in front of the chest and a mug held at five places.
+- `--reach-test`, `--hand-over-test`, `--pose-test`, `--manual-pose-test`, `--correction-test`, `--shot-export-test`, `--scene-settings-test`, `--library-browser-test`, `--ai-test`, `--ai-grouping-test`, `--agent-construction-test` and `tests/sdk/live.py` passed. `--hand-over-test` failed at first: it allowed 5 cm of movement in a frame in which the hand itself now moves 5.8 cm; the limit is the movement of the hand now.
+- Not run: another paid request to a provider.
+
 # Development after 0.34.5 — a second paid run of AI Director
 
 - The same request, model and limit as before 0.34.5 (`--ai-grouping-live-test`, Gemini 4 Neon), now with reaches: 14 provider requests instead of 24, 0.63 instead of 1.98 million input tokens, three drafts instead of nine, 0.79 instead of 1.70 USD. One run each; the first one also came before two corrections it led to (`inspect_view` with `cameraId`, the summary), so not all of the difference is due to reaches.
 - The person grasps the mug at 2 s and holds it at the chest to the end. The model wrote two reaches and no arm rotations.
-- Found, not corrected: with the hand close to the chest and near the middle of the body the elbow goes behind the torso. The third draft was made to avoid it.
-- Found, not corrected: **left and right of prepared people are swapped.** A figure faces −Z, but its bones named Left are at +X, which is its right side; a figure facing the camera reaches with its left arm when told `RightHand`. Recordings that face +Z are reflected to match, so a right-handed movement is seen as left-handed, and the pose export names the joints by these bones.
+- Found, corrected above: with the hand close to the chest and near the middle of the body the elbow goes behind the torso. The third draft was made to avoid it.
+- Found, corrected above: **left and right of prepared people were swapped.** A figure faces −Z, but its bones named Left are at +X, which is its right side; a figure facing the camera reaches with its left arm when told `RightHand`. Recordings that face +Z are reflected to match, so a right-handed movement is seen as left-handed, and the pose export names the joints by these bones.
 
 # GoPrevis 0.34.5 Alpha — reach for an object
 

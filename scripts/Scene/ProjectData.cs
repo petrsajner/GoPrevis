@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
 
 namespace GoPrevis;
 
@@ -94,6 +95,9 @@ public sealed class ObjectData
     public float[] PathOffset { get; set; } = new float[3];
     public TransformAnimationData TransformAnimation { get; set; } = new();
     public string ActorFamily { get; set; } = "";
+    /// <summary>A person whose left side is on its left. People of older projects have the sides swapped and keep them.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool TrueSides { get; set; }
     public StaticPoseData? StaticPose { get; set; }
     public PoseCorrectionAnimationData PoseCorrections { get; set; } = new();
     public ObjectAppearanceData Appearance { get; set; } = new();

@@ -212,7 +212,7 @@ public partial class GoPrevisApp
     }
     void ApplySavedObject(ObjectData source,Entry target,SavedAnimationPreset original,bool relative)
     {
-        var data=target.Data;bool path=SavedObjectPathPresent(source);var delta=relative?target.Node.GlobalPosition-Vector(original.AnchorPosition):Vector3.Zero;
+        var data=target.Data;if(target.Node is RiggedActor person&&source.TrueSides!=person.TrueSides)PoseCorrectionRuntime.SwapSides(source.PoseCorrections,source.PropertyAnimation);bool path=SavedObjectPathPresent(source);var delta=relative?target.Node.GlobalPosition-Vector(original.AnchorPosition):Vector3.Zero;
         if(relative)
         {
             ShiftSavedWorldProperties(source.PropertyAnimation,"Path.Points.",delta);

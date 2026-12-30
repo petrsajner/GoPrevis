@@ -63,7 +63,7 @@ public partial class GoPrevisApp
             string side = hand[..^4]; var arm = new[] { side + "UpperArm", side + "LowerArm", hand };
 
             // What the hand carries comes to the place instead of the fingers, turned as it was when the hand took it.
-            Vector3 tip = RiggedActor.FingerTip(hand); Quaternion? orientation = null;
+            Vector3 tip = actor.FingerTip(hand); Quaternion? orientation = null;
             float front = 0;
             if (held != null)
             {

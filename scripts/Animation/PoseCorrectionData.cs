@@ -25,6 +25,16 @@ public static class PoseCorrectionRuntime
 {
     public const double TimeTolerance=.000001;
 
+    /// <summary>Corrections for a figure with the other placement of sides, so that the right hand does what the right hand did.</summary>
+    public static void SwapSides(PoseCorrectionAnimationData? corrections,PropertyAnimationData? channels)
+    {
+        foreach(var key in corrections?.Root??new())if(key.Value is{Length:3})key.Value=new[]{-key.Value[0],key.Value[1],key.Value[2]};
+        foreach(var key in corrections?.Bones?.Values.SelectMany(keys=>keys)??Enumerable.Empty<PoseCorrectionKeyData>())if(key.Rotation is{Length:4})key.Rotation=StaticPoseData.SwapSides(key.Rotation);
+        foreach(var channel in channels?.Channels??new())
+            if(channel.Key=="Pose.Root.X"||channel.Key.StartsWith("Pose.Bones.",StringComparison.Ordinal)&&!channel.Key.EndsWith(".X",StringComparison.Ordinal))
+                foreach(var key in channel.Value.Keys){key.Value=-key.Value;key.InSlope=-key.InSlope;key.OutSlope=-key.OutSlope;}
+    }
+
     public static bool HasKeys(PoseCorrectionAnimationData? data) => data!=null&&
         ((data.Root?.Any(ValidRoot)??false)||(data.Bones?.Values.Any(keys=>keys?.Any(ValidRotation)==true)??false));
 

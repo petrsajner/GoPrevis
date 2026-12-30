@@ -22,7 +22,7 @@ public partial class GoPrevisApp
         JsonNode Agent(params object[] operations) => JsonNode.Parse(McpEdit(new() { ["expectedRevision"] = McpDocumentRevision(), ["operations"] = JsonSerializer.SerializeToNode(operations) }, CancellationToken.None)["content"]![0]!["text"]!.GetValue<string>())!;
         JsonObject Reached(object operation) => (JsonObject)Agent(operation)["results"]![0]!;
         string Refused(object operation) { string before = McpContentRevision(); try { Agent(operation); return ""; } catch (ArgumentException error) { Require(McpContentRevision() == before, "a refused reach changes nothing"); return error.Message; } }
-        Vector3 Fingers(double time, string hand = "RightHand", string id = "anna") { SetTime(time); return ReachedPoint(Person(id), hand, RiggedActor.FingerTip(hand)); }
+        Vector3 Fingers(double time, string hand = "RightHand", string id = "anna") { SetTime(time); return ReachedPoint(Person(id), hand, Person(id).FingerTip(hand)); }
         Vector3 Point(JsonNode result) => new(result["point"]![0]!.GetValue<float>(), result["point"]![1]!.GetValue<float>(), result["point"]![2]!.GetValue<float>());
         Entry Add(string kind, string id, Vector3 at, Vector3 size) { var made = AddObject(kind, at); made.Data.Id = id; made.Data.Name = char.ToUpperInvariant(id[0]) + id[1..]; made.Data.Scale = Array3(size); return made; }
         int shots = 0; var images = new List<Image>();

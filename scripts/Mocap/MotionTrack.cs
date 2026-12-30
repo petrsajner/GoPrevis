@@ -46,7 +46,7 @@ public partial class RiggedActor
         public required float Scale;
         public float GroundCorrection;
         public Vector3 RestForward;
-        public bool ReflectZ;
+        public Vector2 Axes;
     }
 
     private sealed class PreparedMotionClip
@@ -130,7 +130,7 @@ public partial class RiggedActor
         PreparedMotion first = _motionTrack[0].Source;
         _motion = first.Motion; _sourceMap = first.Mapping; _corrections = first.Corrections;
         _rootCurve = first.RootCurve; _sourceRotations = first.SourceRotations;
-        _sourceScale = first.Scale; _initialGroundCorrection = first.GroundCorrection; _sourceForward = first.RestForward;_legacyReflectZ=first.ReflectZ;
+        _sourceScale = first.Scale; _initialGroundCorrection = first.GroundCorrection; _sourceForward = first.RestForward;_sourceAxes=first.Axes;
         MotionName = _motionTrack[0].Name;
         ImportSummary = MotionTrackSummary;
         EvaluateTimeline(0);
@@ -179,22 +179,22 @@ public partial class RiggedActor
         int mapped = map.Count(index => index >= 0);
         if (mapped < 7) throw new FormatException($"Only {mapped} humanoid joints could be mapped. At least seven recognizable spine and limb joints are required.");
         Vector3 authoredForward=HorizontalFacing(SourceAim(motion,map,FindBone("LeftFoot"))+SourceAim(motion,map,FindBone("RightFoot")));
-        bool reflectZ=authoredForward.Z>.5f&&Math.Abs(authoredForward.X)<.5f;
+        Vector2 axes=SourceAxes(motion,map,authoredForward);
         var corrections = new Quaternion[_bones.Count];
         for (int i = 0; i < map.Length; i++)
         {
             corrections[i] = Quaternion.Identity;
             if (map[i] < 0) continue;
-            Vector3 aim = CanonicalMotionVector(SourceAim(motion, map, i),reflectZ);
+            Vector3 aim = CanonicalMotionVector(SourceAim(motion, map, i),axes);
             if (aim.LengthSquared() > .00001f && _bones[i].Aim.LengthSquared() > .00001f)
                 corrections[i] = Align(_bones[i].Aim.Normalized(), aim.Normalized());
         }
         var source = new PreparedMotion
         {
             Motion = motion, Mapping = map, Corrections = corrections, Scale = scale,
-            RootCurve = motion.BuildRootCurve(map[0]).Select(point=>CanonicalMotionVector(point,reflectZ)).ToArray(), SourceRotations = new Quaternion[motion.Joints.Count],ReflectZ=reflectZ,
+            RootCurve = motion.BuildRootCurve(map[0]).Select(point=>CanonicalMotionVector(point,axes)).ToArray(), SourceRotations = new Quaternion[motion.Joints.Count],Axes=axes,
             GlobalRotations = new Quaternion[_bones.Count],
-            RestForward = CanonicalMotionVector(authoredForward,reflectZ)
+            RestForward = CanonicalMotionVector(authoredForward,axes)
         };
         // Ground calibration uses temporary math only. Preparing a failed track cannot change
         // the currently displayed skeleton, its picker, or any playable legacy motion.
@@ -230,7 +230,7 @@ public partial class RiggedActor
             int parent = _bones[i].Parent;
             Quaternion parentRotation = parent < 0 ? Quaternion.Identity : source.GlobalRotations[parent];
             source.GlobalRotations[i] = source.Mapping[i] >= 0
-                ? (CanonicalMotionRotation(source.SourceRotations[source.Mapping[i]],source.ReflectZ) * source.Corrections[i]).Normalized() : parentRotation;
+                ? (CanonicalMotionRotation(source.SourceRotations[source.Mapping[i]],source.Axes) * source.Corrections[i]).Normalized() : parentRotation;
             locals[i] = (parentRotation.Inverse() * source.GlobalRotations[i]).Normalized();
         }
     }
@@ -286,8 +286,22 @@ public partial class RiggedActor
         direction.Y = 0;
         return direction.LengthSquared() > .00001f ? direction.Normalized() : Vector3.Forward;
     }
-    static Vector3 CanonicalMotionVector(Vector3 value,bool reflectZ)=>reflectZ?new Vector3(value.X,value.Y,-value.Z):value;
-    static Quaternion CanonicalMotionRotation(Quaternion value,bool reflectZ)=>reflectZ?new Quaternion(-value.X,-value.Y,value.Z,value.W):value;
+    /// <summary>
+    /// The signs of X and Z that make a recording face -Z. One that faces +Z is turned around, which keeps its left and right;
+    /// only a file whose own sides are swapped is reflected. Figures of older projects reflect every recording that faces +Z.
+    /// </summary>
+    Vector2 SourceAxes(BvhMotion motion,int[] map,Vector3 forward)
+    {
+        bool facesZ=forward.Z>.5f&&Math.Abs(forward.X)<.5f;
+        if(!TrueSides)return new Vector2(1,facesZ?-1:1);
+        Vector3 Rest(string bone){var at=Vector3.Zero;for(int joint=map[FindBone(bone)];joint>=0;joint=motion.Joints[joint].Parent)at+=motion.Joints[joint].Offset;return at;}
+        Vector3 Side(string part)=>map[FindBone("Left"+part)]<0||map[FindBone("Right"+part)]<0?Vector3.Zero:Rest("Left"+part)-Rest("Right"+part);
+        var left=Vector3.Up.Cross(forward);float legs=Side("UpperLeg").Dot(left);bool swapped=(Math.Abs(legs)>1e-5f?legs:Side("UpperArm").Dot(left))<-1e-5f;
+        if(facesZ)return new Vector2(swapped?1:-1,-1);
+        return !swapped?Vector2.One:forward.Z<-.5f?new Vector2(-1,1):new Vector2(1,-1);
+    }
+    static Vector3 CanonicalMotionVector(Vector3 value,Vector2 axes)=>new(value.X*axes.X,value.Y,value.Z*axes.Y);
+    static Quaternion CanonicalMotionRotation(Quaternion value,Vector2 axes)=>new(value.X*axes.Y,value.Y*axes.X*axes.Y,value.Z*axes.X,value.W);
 
     private static Vector3 BlendFacing(Vector3 from, Vector3 to, float weight)
     {

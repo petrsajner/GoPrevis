@@ -84,7 +84,7 @@ public static class CameraFramingCatalog
             {
                 bool left=preset.Id=="over-shoulder-left";var shoulder=left?subject.LeftShoulder:subject.RightShoulder;
                 float width=Math.Max(.2f,subject.LeftShoulder.DistanceTo(subject.RightShoulder));
-                float retreat=Math.Max(.55f,extent*.32f);var side=(left?-right:right)*width*.16f;
+                float retreat=Math.Max(.55f,extent*.32f);var side=(left?right:-right)*width*.16f; // right is Up x forward, the left of the subject.
                 var position=shoulder-forward*retreat+side+Vector3.Up*Math.Max(.04f,extent*.025f);
                 var target=shoulder+forward*Math.Max(1,extent*1.6f)+Vector3.Up*Math.Max(.03f,extent*.03f);
                 rig.GlobalTransform=Looking(position,target,Vector3.Up);rig.Scale=scale;rig.FocalLengthMm=50;return;

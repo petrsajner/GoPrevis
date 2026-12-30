@@ -32,7 +32,13 @@ public partial class RiggedActor : Node3D
     private float _sourceScale = 0.01f;
     private float _initialGroundCorrection;
     private Vector3 _sourceForward = Vector3.Forward;
-    bool _legacyReflectZ;
+    Vector2 _sourceAxes = Vector2.One;
+    /// <summary>
+    /// The left side of the figure is on its left, which is -X when it faces -Z. Figures of older projects have the sides
+    /// swapped and stay that way, so that their scenes do not change.
+    /// </summary>
+    public bool TrueSides { get; init; } = true;
+    float LeftX => TrueSides ? -1 : 1;
     private readonly List<BoneDefinition> _bones = new();
     private StandardMaterial3D? _bodyMaterial;
     private StandardMaterial3D? _jointMaterial;
@@ -54,17 +60,17 @@ public partial class RiggedActor : Node3D
         int mapped = map.Count(index => index >= 0);
         if (mapped < 7) throw new FormatException($"Only {mapped} humanoid joints could be mapped. This prototype requires a humanoid BVH with recognizable spine and limb names.");
         Vector3 authoredForward=SourceAim(candidate,map,FindBone("LeftFoot"))+SourceAim(candidate,map,FindBone("RightFoot"));authoredForward.Y=0;
-        bool reflectZ=authoredForward.LengthSquared()>.00001f&&authoredForward.Normalized().Z>.5f&&Math.Abs(authoredForward.Normalized().X)<.5f;
+        Vector2 axes=SourceAxes(candidate,map,authoredForward.LengthSquared()>.00001f?authoredForward.Normalized():Vector3.Zero);
         var corrections = new Quaternion[_bones.Count];
         for (int i = 0; i < map.Length; i++)
         {
             corrections[i] = Quaternion.Identity;
             if (map[i] < 0) continue;
-            Vector3 sourceAim = CanonicalMotionVector(SourceAim(candidate, map, i),reflectZ);
+            Vector3 sourceAim = CanonicalMotionVector(SourceAim(candidate, map, i),axes);
             if (sourceAim.LengthSquared() > 0.00001f && _bones[i].Aim.LengthSquared() > 0.00001f)
                 corrections[i] = Align(_bones[i].Aim.Normalized(), sourceAim.Normalized());
         }
-        Vector3[] rootCurve = candidate.BuildRootCurve(map[0]).Select(point=>CanonicalMotionVector(point,reflectZ)).ToArray();
+        Vector3[] rootCurve = candidate.BuildRootCurve(map[0]).Select(point=>CanonicalMotionVector(point,axes)).ToArray();
         var mappedSources = map.Where(index => index >= 0).ToHashSet();
         string[] unmapped = candidate.Joints.Select((joint, index) => (joint, index))
             .Where(item => !item.joint.IsEndSite && !mappedSources.Contains(item.index))
@@ -80,11 +86,11 @@ public partial class RiggedActor : Node3D
         _rootCurve = rootCurve;
         _sourceRotations = new Quaternion[candidate.Joints.Count];
         _sourceScale = sourceScale;
-        _legacyReflectZ=reflectZ;
+        _sourceAxes=axes;
         _initialGroundCorrection = 0;
         // BVH collections use both +Z and -Z as character forward. Match the
         // small heading marker to the foot-rest direction rather than reversing the motion.
-        Vector3 sourceForward = CanonicalMotionVector(authoredForward,reflectZ);
+        Vector3 sourceForward = CanonicalMotionVector(authoredForward,axes);
         sourceForward.Y = 0;
         _sourceForward = sourceForward.LengthSquared() > 0.00001f ? sourceForward.Normalized() : Vector3.Forward;
         if (_faceMarker != null && sourceForward.LengthSquared() > 0.00001f)
@@ -139,7 +145,7 @@ public partial class RiggedActor : Node3D
             int parent = _bones[i].Parent;
             Quaternion parentRotation = parent >= 0 ? _targetRotations[parent] : Quaternion.Identity;
             _targetRotations[i] = _sourceMap[i] >= 0
-                ? (CanonicalMotionRotation(_sourceRotations[_sourceMap[i]],_legacyReflectZ) * _corrections[i]).Normalized()
+                ? (CanonicalMotionRotation(_sourceRotations[_sourceMap[i]],_sourceAxes) * _corrections[i]).Normalized()
                 : parentRotation;
             Quaternion localRotation = (parentRotation.Inverse() * _targetRotations[i]).Normalized();
             Vector3 localPosition = _bones[i].Offset;
@@ -220,7 +226,7 @@ public partial class RiggedActor : Node3D
         Attachment("Head").AddChild(_faceMarker);
         foreach (string side in new[] { "Left", "Right" })
         {
-            float sign = side == "Left" ? 1 : -1;
+            float sign = side == "Left" ? LeftX : -LeftX;
             AddSegment(side + "Shoulder", new Vector3(sign * 0.10f, 0, 0), 0.055f, _bodyMaterial);
             AddSegment(side + "UpperArm", new Vector3(sign * 0.265f, 0, 0), 0.047f, _bodyMaterial);
             AddSegment(side + "LowerArm", new Vector3(sign * 0.235f, 0, 0), 0.038f, _bodyMaterial);
@@ -247,8 +253,8 @@ public partial class RiggedActor : Node3D
             _skeleton.SetBonePoseRotation(i, Quaternion.Identity);
             _skeleton.SetBonePoseScale(i, Vector3.One);
         }
-        _skeleton.SetBonePoseRotation(FindBone("LeftUpperArm"), new Quaternion(Vector3.Back, Mathf.DegToRad(-77)));
-        _skeleton.SetBonePoseRotation(FindBone("RightUpperArm"), new Quaternion(Vector3.Back, Mathf.DegToRad(77)));
+        _skeleton.SetBonePoseRotation(FindBone("LeftUpperArm"), new Quaternion(Vector3.Back, Mathf.DegToRad(-77 * LeftX)));
+        _skeleton.SetBonePoseRotation(FindBone("RightUpperArm"), new Quaternion(Vector3.Back, Mathf.DegToRad(77 * LeftX)));
     }
 
     private BoneAttachment3D Attachment(string boneName)
@@ -288,7 +294,7 @@ public partial class RiggedActor : Node3D
         foreach (string side in new[] { "Left", "Right" })
         {
             string prefix = side == "Left" ? "l" : "r";
-            float sign = side == "Left" ? 1 : -1;
+            float sign = side == "Left" ? LeftX : -LeftX;
             Add(side + "Shoulder", "Chest", new Vector3(sign * 0.095f, 0.105f, 0), new Vector3(sign, 0, 0), prefix + "clavicle", side + "Collar", prefix + "collar", "clavicle" + prefix, "shoulder" + prefix, "bip01" + prefix + "clavicle");
             Add(side + "UpperArm", side + "Shoulder", new Vector3(sign * 0.10f, 0, 0), new Vector3(sign, 0, 0), side + "Arm", prefix + "humerus", prefix + "upperarm", "upperarm" + prefix, "arm" + prefix, "bip01" + prefix + "upperarm");
             Add(side + "LowerArm", side + "UpperArm", new Vector3(sign * 0.265f, 0, 0), new Vector3(sign, 0, 0), side + "ForeArm", prefix + "radius", prefix + "forearm", "lowerarm" + prefix, "forearm" + prefix, "bip01" + prefix + "forearm");

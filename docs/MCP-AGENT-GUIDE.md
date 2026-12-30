@@ -120,6 +120,7 @@ Inspect the start, turn and end from an oblique camera. Check that the face and 
 - What the hand holds at that time comes to the place instead of the fingers and stays upright. On a `targetId` it is put on top, at a `position` its origin arrives there.
 - `from` is when the arm starts to move (0.6 s before, or the previous key), `until` keeps the hand there while the body or the target moves, `back` is when the arm is again in its own motion. Without `back` it stays. Without `hand` the closer one is used. `lean: false` keeps the torso.
 - Write the operations in the order of time, and a reach before the hand-over at the same time.
+- `RightHand` is the right hand of the person. Only people of projects made before 0.34.6 have the sides the other way round and keep them; `get_scene` marks them with `swappedSides: true`. Ask for the other hand there.
 - The answer has `reached`, `point` and `leanDegrees`. When a place is too far, `note` says by how much and `moveBy` where to move the figure.
 
 ## Hand a prop over

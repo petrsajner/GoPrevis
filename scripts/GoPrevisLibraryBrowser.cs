@@ -204,8 +204,16 @@ public partial class GoPrevisApp
         icon=ResourceLoader.Exists(path)?GD.Load<Texture2D>(path):null;string local=ProjectSettings.GlobalizePath(path);
         if(icon==null&&System.IO.File.Exists(local))icon=ImageTexture.CreateFromImage(Image.LoadFromFile(local));
         if(icon==null&&item.Pose!=null){string saved=SavedPoseLibrary.ThumbnailPath(item.Id);if(System.IO.File.Exists(saved))icon=ImageTexture.CreateFromImage(Image.LoadFromFile(saved));}
+        if(icon!=null)icon=CoverWithTrueSides(item.Pose,item.Motion,icon);
         if(icon!=null||item.Pose==null||item.Pose.Category!="My poses")_libraryIcons[item.Id]=icon;
         return icon;
+    }
+    /// <summary>The covers of human motions and poses were taken of figures with the sides swapped, so they are turned over.</summary>
+    static Texture2D CoverWithTrueSides(LibraryPose? pose,LibraryMotion? motion,Texture2D cover)
+    {
+        if(!(motion?.ActorFamily=="human"||pose!=null&&pose.Pose.RigModelId==null&&!pose.Pose.TrueSides))return cover;
+        var image=cover.GetImage();if(image==null||image.IsEmpty()||image.IsCompressed()&&image.Decompress()!=Godot.Error.Ok)return cover;
+        image.FlipX();return ImageTexture.CreateFromImage(image);
     }
     void RefreshSavedPoseIcon(string poseId)
     {
@@ -214,7 +222,7 @@ public partial class GoPrevisApp
         if(!System.IO.File.Exists(saved))return;
         var image=Image.LoadFromFile(saved);
         if(image==null||image.IsEmpty())return;
-        var tex=ImageTexture.CreateFromImage(image);
+        var tex=CoverWithTrueSides(FindLibraryPose(poseId),null,ImageTexture.CreateFromImage(image));
         _libraryIcons[poseId]=tex;
         if(_category=="Poses"&&_libraryGrid!=null&&GodotObject.IsInstanceValid(_libraryGrid))
         {

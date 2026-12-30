@@ -20,6 +20,7 @@ public partial class GoPrevisApp
     sealed class PoseFrameClipboard
     {
         public string RigSignature="";
+        public bool TrueSides;
         public Dictionary<string,float[]> BoneDeltas=new(StringComparer.Ordinal);
         public float[]? RootDelta;
     }
@@ -242,7 +243,7 @@ public partial class GoPrevisApp
         if(_selected==null||(_selected.Node is not RiggedActor&&_selected.NativeTrack==null))return;
         IReadOnlyList<string> allBones=_selected.Node is RiggedActor actor?actor.PoseBoneNames:_selected.NativeTrack!.PoseBoneNames;
         var data=_selected.Data.PoseCorrections;
-        var clip=new PoseFrameClipboard{RigSignature=CurrentPoseRigSignature(_selected)};
+        var clip=new PoseFrameClipboard{RigSignature=CurrentPoseRigSignature(_selected),TrueSides=_selected.Data.TrueSides};
         foreach(string bone in allBones)
         {
             var q=data.Bones.TryGetValue(bone,out var list)?PoseCorrectionRuntime.EvaluateRotation(list,_time):Quaternion.Identity;
@@ -273,7 +274,7 @@ public partial class GoPrevisApp
         foreach(string bone in allBones)
         {
             if(!_poseClipboard.BoneDeltas.TryGetValue(bone,out var raw))continue;
-            var q=PoseCorrectionRuntime.ReadRotation(raw);
+            var q=PoseCorrectionRuntime.ReadRotation(_poseClipboard.TrueSides==_selected.Data.TrueSides?raw:StaticPoseData.SwapSides(raw));
             bool alreadyHas=data.Bones.TryGetValue(bone,out var list)&&list.Count>0;
             if(!alreadyHas&&IsIdentity(q))continue;
             if(!data.Bones.TryGetValue(bone,out var keys))data.Bones[bone]=keys=new();
@@ -283,7 +284,7 @@ public partial class GoPrevisApp
         bool wroteRoot=false;
         if(_selected.Node is RiggedActor&&_poseClipboard.RootDelta!=null)
         {
-            var r=Vector(_poseClipboard.RootDelta);
+            var r=Vector(_poseClipboard.RootDelta);if(_poseClipboard.TrueSides!=_selected.Data.TrueSides)r.X=-r.X;
             if(r.LengthSquared()>1e-8f||data.Root.Count>0)
             {
                 TransformLayerRuntime.Upsert(data.Root,_time,r);
