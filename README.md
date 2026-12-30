@@ -1,5 +1,7 @@
 # GoPrevis 0.22.0 Alpha - Fast 3D previs for AI video
 
+Version **0.35.0** has a new window with three workspaces: **Set** builds the scene, **Animate** moves it on one time axis, and **Cut** makes the film from the cameras. The scene tree has sections and folders, every control has one place, and the menu, the library and Export replace the doubled buttons. Agents and AI Director can change single shots and export the film. Depth, masks and pose are right where point lights cast shadows.
+
 Version **0.34.6** gives new people the right left and right side and plays motions with the sides they were recorded with. People of older projects stay as they were made. The elbow stays out of the torso when a hand is close to the chest.
 
 Version **0.34.5** adds **Reach**: say where a hand should be and when, and the arm follows. In the Pose panel, for agents, in the Python SDK and in AI Director.

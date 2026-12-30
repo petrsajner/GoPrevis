@@ -1,4 +1,4 @@
-# Development after 0.34.6 — Set, Animate and Cut, and one place for every button
+# GoPrevis 0.35.0 Alpha — Set, Animate and Cut, and one place for every button
 
 - **Set, Animate and Cut** in the middle of the header, also with Ctrl+1, Ctrl+2 and Ctrl+3, take the place of the menu with Layout, Animate, Camera and Cut. Set has time as a slim strip; Animate opens the time axis and leaves the panels, the selection and the view where they were. The former names still work in `set_workspace`.
 - **The active camera** with its lens, key and picture is in the corner of the 3D view, or large beside it, and no longer above the properties of an object that has nothing to do with it.
@@ -10,7 +10,7 @@
 - On a copy of a production project with 107 cameras a step of the playhead takes 37 to 45 ms in Set, 48 ms in Animate and 39 ms in Cut.
 - The format of projects stays 14.
 
-# Development after 0.34.6 — the Cut workspace, and the cut in the hands of agents
+# GoPrevis 0.35.0 Alpha — the Cut workspace, and the cut in the hands of agents
 
 - **Cut** is a workspace for the film: cameras as pictures, the film through them, the properties of the current shot, and only shots and sounds below. No function was taken out of the other workspaces.
 - `--cut-test`, new, 63 checks with mouse and key events: looking through cameras and cutting to them, using, dragging and searching cameras, typing with one Undo for a visit to a field, trimming, playing the film, the way to Animate and back, two window sizes. Dropping a camera was checked by calls and not by the mouse, because Godot takes the place of a drop from the real mouse.
@@ -21,7 +21,7 @@
 - On a copy of a production project with 107 cameras a step of the playhead takes 36 ms in Cut and 39 ms in Layout, the film plays at 28 frames per second, Cut opens in 0.35 s the first time and pictures of 12 cameras are drawn in 0.5 s.
 - The format of projects stays 14.
 
-# Development after 0.34.6 — depth, masks and pose with shadows of point lights
+# GoPrevis 0.35.0 Alpha — depth, masks and pose with shadows of point lights
 
 - **Depth pictures and object masks could be black, and pose showed joints that are behind something, where a point light casts shadows.** The view that draws these passes had no shadow atlas, and the engine then draws every mesh black, also with materials that take no light. Colour, normals and directional lights were right.
 - In exports and `render_batch` since 0.33.0, in the pixel coverage of `query_visibility` since 0.32.0. The atlas is now set in the one place all of them go through.
@@ -31,7 +31,7 @@
 - On a copy of a production project depth and masks of 24 cameras were compared with and without the fix: all are the same, so its pictures were not affected. Why its one light with shadows does not cause the fault was not looked into.
 - The message "Index sampler = 0 is out of bounds" when that project opens has another cause; it is still there.
 
-# Development after 0.34.6 — one time axis
+# GoPrevis 0.35.0 Alpha — one time axis
 
 - **Shots, sounds, motions and keys share one axis**: one ruler, one playhead and one zoom. Shots lie over the part of the scene they film instead of one after another; their order in the film is a number, changed in the right-click menu or in the shot's details. Motions, paths, hand-overs and camera moves are bars on the rows of their objects.
 - The rows list what moves and the selected object; the **Show** menu has the rest, also the former Clips view. A click in the timeline and Undo leave the rows where they are.
@@ -42,7 +42,7 @@
 - On a copy of a production project with 710 objects a step of the playhead takes 45 ms as before; the rows are 99 instead of 824.
 - The format of projects stays 14 and is not touched.
 
-# Development after 0.34.6 — the scene tree
+# GoPrevis 0.35.0 Alpha — the scene tree
 
 - **Sections and folders.** The tree lists Cameras, Characters, Set & props and Lights. Folders can be in one another and in any section, hide and lock what is in them and move nothing. **Sort into folders by name** makes them from names that begin alike.
 - **The tree stays in view** next to an open library. Under 1450 px there is room for one of them.
