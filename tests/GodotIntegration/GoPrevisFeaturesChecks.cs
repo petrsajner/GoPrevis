@@ -166,7 +166,7 @@ public partial class GoPrevisApp
             ShowAllHiddenObjects();
             Check(childProp.Data.Visible && childProp.Node.Visible, "Show all hidden objects restores visibility");
             ShowCategory("Scene");
-            Check(_tabs.ContainsKey("Scene") && _sceneBackground != null && _sceneBrightnessSlider != null, "Dedicated Scene left-rail tab exposes lighting and background directly");
+            Check(_tabs.ContainsKey("Scene") && _sceneBackground != null && _sceneBrightnessSlider != null, "Dedicated Scene library tab exposes lighting and background directly");
             ShowCategory("Models");
 
             // 8. Wave C UX: Pro Transport, Command Palette, Export Presets, Multi-Select, Workspaces & Pose helpers
@@ -192,8 +192,7 @@ public partial class GoPrevisApp
             Check(_shotExportColor.ButtonPressed && _shotExportDepth.ButtonPressed && _shotExportNormal.ButtonPressed && _shotExportSegmentation.ButtonPressed && _shotExportDepth16.ButtonPressed, "Full 5-Pass Pro preset enables all five control passes + 16-bit depth");
             _shotExportDialog!.Hide();
             ApplyWorkspacePreset("Animate"); Check(_workspacePreset == "Animate", "Workspace preset switches to Animate layout");
-            ApplyWorkspacePreset("Camera"); Check(_workspacePreset == "Camera", "Workspace preset switches to Camera Dual-View layout");
-            ApplyWorkspacePreset("Layout");
+            ApplyWorkspacePreset("Set"); Check(_workspacePreset == "Set", "Workspace preset switches back to Set");
             var cmdList = BuildCommandPaletteEntries();
             Check(cmdList.Count >= 35 && cmdList.Any(c => c.Label.Contains("Move gizmo")) && cmdList.Any(c => c.Category == "Camera"), "Command Palette indexes tools, workspaces, cameras and live scene objects");
             var poseActor = _entries.FirstOrDefault(e => e.Node is RiggedActor);

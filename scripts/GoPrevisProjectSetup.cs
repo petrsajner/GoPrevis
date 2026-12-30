@@ -46,17 +46,14 @@ public partial class GoPrevisApp
     {
         var next=new ProjectSetupData{Width=setup?.Width??1920,Height=setup?.Height??1080}.ValidatedCopy();
         _projectSetup=next;RefreshFrameSteps();
-        if(_fpsChoice!=null){bool before=_refreshing;_refreshing=true;SelectFps(_fpsChoice,_fps);_refreshing=before;}
-        if(_projectSetupButton!=null)_projectSetupButton.Text="Project · "+ProjectAspectLabel+" · "+FrameRates.Label(_fps);
-        if(_previewAspect!=null)_previewAspect.Ratio=ProjectAspect;
-        FitCompactPreview();UpdateProjectCameraView();RefreshProjectSetupControls();
+        if(_projectSetupButton!=null)_projectSetupButton.Text=ProjectAspectLabel+" · "+FrameRates.Label(_fps);
+        FitCameraMonitor();UpdateProjectCameraView();RefreshProjectSetupControls();
         UpdateCameraReference();
     }
     void ChangeProjectFps(double fps)
     {
         if(_refreshing)return;if(!(fps>0))throw new ArgumentException("Choose a positive frame rate.");fps=FrameRates.Exact(fps);
         if(_fps==fps)return;PushUndo();_fps=fps;_scrub.Step=1.0/fps;
-        bool before=_refreshing;_refreshing=true;SelectFps(_fpsChoice,fps);_refreshing=before;
         ApplyProjectSetup(_projectSetup);SetTime(_time);
     }
     static void EnsureOptionId(OptionButton option,int id,string label)
@@ -66,7 +63,7 @@ public partial class GoPrevisApp
         if(_previewCamera==null||_shot==null)return;
         foreach(var camera in _cameras)camera.Rig.AspectRatio=ProjectAspect;
         _shot.CopyLensTo(_previewCamera);UpdateLensFocus();
-        if(_cameraInfo!=null){string tracking=ActiveCameraTrackingLabel;_cameraInfo.Text=$"{ActiveCameraName} · {_shot.FocalLengthMm:0} mm · {ProjectAspectLabel} · {FrameRates.Label(_fps)} · "+(tracking==""?ActiveCameraKeyCount()+" keys":tracking);_cameraInfo.TooltipText=_cameraInfo.Text;}
+        if(_cameraChoice!=null){string tracking=ActiveCameraTrackingLabel;_cameraChoice.TooltipText=$"{ActiveCameraName} · {_shot.FocalLengthMm:0} mm · {ProjectAspectLabel} · {FrameRates.Label(_fps)} · "+(tracking==""?ActiveCameraKeyCount()+" keys":tracking);}
         if(_pilot)
         {
             _editorCamera.KeepAspect=Camera3D.KeepAspectEnum.Width;
@@ -106,7 +103,6 @@ public partial class GoPrevisApp
             {
                 var next=(_setupDraft??SnapshotProjectSetup()).ValidatedCopy();next.Width=(int)_setupWidth.Value;next.Height=(int)_setupHeight.Value;
                 double fps=_setupFps.GetSelectedId()==0?FrameRates.Exact(_setupCustomFps.Value):SelectedFps(_setupFps);PushUndo();_fps=fps;_scrub.Step=1.0/fps;
-                bool before=_refreshing;_refreshing=true;SelectFps(_fpsChoice,fps);_refreshing=before;
                 _setupDraft=null;ApplyProjectSetup(next);SetTime(_time);Status("Project setup applied · "+ProjectAspectLabel+" · "+FrameRates.Label(fps)+".");
             }catch(Exception ex){Error(ex.Message);}
         };

@@ -199,10 +199,10 @@ public partial class GoPrevisApp
         void Place(HBoxContainer target,Control[] controls)
         {for(int i=0;i<controls.Length;i++){if(controls[i].GetParent()!=target)controls[i].Reparent(target,false);target.MoveChild(controls[i],i);}}
         Place(_animationToolbarMain,primary);Place(_animationToolbarSecondary,secondary);
-        _animationToolbarSecondary.Visible=arrangement==0;_animationToolbarPanel.Visible=arrangement<2&&!CutMode;_animationToolbarMain.Visible=!CutMode;
+        _animationToolbarSecondary.Visible=arrangement==0;_animationToolbarPanel.Visible=arrangement<2&&!CutMode;_animationToolbarMain.Visible=AnimateMode;
         Node home=arrangement<2?_animationToolbarSecondary.GetParent():_transportRow;
         if(_animationToolbarMain.GetParent()==home)return;
-        _animationToolbarMain.Reparent(home,false);home.MoveChild(_animationToolbarMain,arrangement<2?0:_shotsToggle!.GetIndex());
+        _animationToolbarMain.Reparent(home,false);home.MoveChild(_animationToolbarMain,arrangement<2?0:-1);
     }
 
     internal void SetAnimationWorkspaceMode(string mode)

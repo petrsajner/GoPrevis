@@ -19,7 +19,7 @@ public partial class GoPrevisApp
 
     void OpenAllShotsExport()
     {
-        if (_shots.Count == 0) { Status("Add a shot first: + Shot uses the active camera."); return; }
+        if (_shots.Count == 0) { Status("The film has no shots yet. Make them in Cut from the cameras."); return; }
         RunSafeAsync(() => OpenShotExportAsync(AllShotsChoice), "Export shots");
     }
     void OpenShotExportFor(ShotData shot) => RunSafeAsync(() => OpenShotExportAsync(FirstShotChoice + _shots.IndexOf(shot)), "Export shot");
@@ -85,7 +85,7 @@ public partial class GoPrevisApp
 
     void ChooseEdlFile()
     {
-        if (_shots.Count == 0) { Status("Add a shot first: + Shot uses the active camera."); return; }
+        if (_shots.Count == 0) { Status("The film has no shots yet. Make them in Cut from the cameras."); return; }
         ChooseFile("Export edit list (EDL)", FileDialog.FileModeEnum.SaveFile, new[] { "*.edl;Edit decision list" }, path =>
         {
             if (!path.EndsWith(".edl", StringComparison.OrdinalIgnoreCase)) path += ".edl";
@@ -104,7 +104,7 @@ public partial class GoPrevisApp
 
     void ChooseStoryboardFile()
     {
-        if (_shots.Count == 0) { Status("Add a shot first: + Shot uses the active camera."); return; }
+        if (_shots.Count == 0) { Status("The film has no shots yet. Make them in Cut from the cameras."); return; }
         ChooseFile("Export storyboard", FileDialog.FileModeEnum.SaveFile, new[] { "*.pdf;PDF document" }, path =>
         {
             if (!path.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)) path += ".pdf";

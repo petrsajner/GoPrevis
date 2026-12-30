@@ -94,6 +94,7 @@ public partial class GoPrevisApp
     }
     void ApplyTimelinePropertyReveal(string? group=null,bool add=false,TimelinePropertyReveal mode=TimelinePropertyReveal.Groups)
     {
+        ShowTimeline();
         string? target=_selected?.Data.Id??_selectedCamera?.Id;
         var channels=AnimationBindings().Where(b=>target==null||b.TargetId==target).ToArray();
         bool collapse=mode==TimelinePropertyReveal.Groups&&group!=null&&!add&&_timelinePropertyReveal==mode&&_timelineAdditionalVisibleChannels.Count==0&&_timelinePropertyGroups.SetEquals(new[]{group});

@@ -41,6 +41,7 @@ public partial class GoPrevisApp
         string folder=Path.GetFullPath(ProjectSettings.GlobalizePath("res://output/release-022-media"));
         Directory.CreateDirectory(folder);
         var window=GetWindow();window.ContentScaleFactor=1;window.Mode=Window.ModeEnum.Windowed;window.Size=new Vector2I(1440,860);
+        ApplyWorkspacePreset("Animate");
         _libraryPreferences=new();_libraryExpanded=false;_libraryExpandButton!.Text="Expand";_layoutBreakpoint=-1;ApplyResponsiveLayout();
         async Task Settle(){for(int i=0;i<8;i++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);}
         async Task Capture(string name){await Settle();await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);using var image=GetViewport().GetTexture().GetImage();image.SavePng(Path.Combine(folder,name));}

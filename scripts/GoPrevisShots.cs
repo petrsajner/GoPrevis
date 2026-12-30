@@ -15,7 +15,7 @@ public partial class GoPrevisApp
     Control? _shotStripPanel;
     ShotStripView? _shotStrip;
     GridContainer? _shotButtons;
-    Button? _shotsToggle, _playCutButton;
+    Button? _playCutButton;
     bool _playingCut, _cutTurnedPilotOn;
     int _cutIndex;
     readonly Dictionary<string, (int Key, ImageTexture Picture)> _shotPictures = new(StringComparer.Ordinal);
@@ -24,7 +24,6 @@ public partial class GoPrevisApp
     bool _shotPicturesRunning, _shotPicturesStopped;
     double _shotPictureTime, _shotPictureReturn;
     double _shotPicturePlayhead = double.NaN;
-    Action? _restoreEditorView;
 
     List<PlacedShot> PlacedShots() => ShotSequence.Place(_shots, _duration, _fps);
     CameraEntry ShotCamera(ShotData shot) => _cameras.FirstOrDefault(c => c.Id == shot.CameraId) ?? _cameras.First(c => c.Id == ActiveCameraId);
@@ -44,15 +43,10 @@ public partial class GoPrevisApp
     /// <summary>The shots on the time axis, each over the part of the scene it films. The film plays them in the order of their numbers.</summary>
     Control BuildShotLane()
     {
-        _playCutButton = Button("▶ Play all", TogglePlayCut); _playCutButton.TooltipText = "Play all shots one after another, each through its own camera";
-        var add = Button("+ Shot", AddShot); add.TooltipText = "Add a shot of the active camera. It covers the In/Out range, or the part of the scene after the last shot.";
-        var split = Button("Split here", SplitShotAtPlayhead); split.TooltipText = "Divide the current shot at the playhead. The second part uses the active camera.";
-        var more = new MenuButton { Text = "Export ⌄", FocusMode = FocusModeEnum.None, TooltipText = "Export the cut" };
-        var popup = more.GetPopup();
-        popup.AddItem("All shots and the cut…", 0); popup.AddItem("Storyboard PDF…", 1); popup.AddItem("Edit list (EDL)…", 2);
-        popup.IdPressed += id => { if (OperationRunning()) return; if (id == 0) OpenAllShotsExport(); else if (id == 1) ChooseStoryboardFile(); else ChooseEdlFile(); };
+        _playCutButton = Button("▶ Play film", TogglePlayCut); _playCutButton.TooltipText = "Play all shots one after another, each through its own camera";
+        var edit = Button("Edit in Cut", () => { if (!OperationRunning()) ApplyWorkspacePreset("Cut"); }); edit.TooltipText = "Add, cut, trim and order the shots in the Cut workspace";
         _shotButtons = new GridContainer { Columns = 2 }; _shotButtons.AddThemeConstantOverride("h_separation", 3); _shotButtons.AddThemeConstantOverride("v_separation", 2);
-        foreach (var button in new Button[] { add, _playCutButton, split, more })
+        foreach (var button in new[] { edit, _playCutButton })
         {
             button.AddThemeFontSizeOverride("font_size", 11); button.CustomMinimumSize = new Vector2(0, 21); button.ClipText = true;
             button.AddThemeStyleboxOverride("normal", CompactStyle(new Color("26262d"), 6, 1)); button.AddThemeStyleboxOverride("hover", CompactStyle(new Color("33333d"), 6, 1));
@@ -87,7 +81,6 @@ public partial class GoPrevisApp
     {
         if (_shotStripPanel == null) return;
         RefreshOutlinerShots();
-        if (_shotsToggle != null) { _shotsToggle.Text = _shots.Count == 0 ? "Shots" : "Shots " + _shots.Count; _shotsToggle.SetPressedNoSignal(_shotStripPanel.Visible); }
         foreach (string id in _shotPictures.Keys.Where(id => _shots.All(s => s.Id != id)).ToArray()) _shotPictures.Remove(id);
         FitShotLane(); _shotStrip!.QueueRedraw();
     }
@@ -188,7 +181,7 @@ public partial class GoPrevisApp
     {
         if (_playingCut) { SetPlaying(false); return; }
         if (OperationRunning()) return;
-        if (_shots.Count == 0) { Status("Add a shot first: + Shot uses the active camera."); return; }
+        if (_shots.Count == 0) { Status("The film has no shots yet. Make them in Cut from the cameras."); return; }
         var placed = PlacedShots(); int index = placed.FindIndex(p => p.Shot.Id == _currentShotId);
         bool resume = index >= 0 && ShotCamera(placed[index].Shot).Id == ActiveCameraId && _workingStateId == placed[index].Shot.StateId && _time >= placed[index].Start - 1e-6 && _time < placed[index].End - 1.5 / _fps;
         SetPlaying(false);
@@ -196,7 +189,6 @@ public partial class GoPrevisApp
         else if (!resume) { index = 0; GoToShot(placed[0].Shot, placed[0].Start); }
         if (!_pilot)
         {
-            _restoreEditorView = KeepEditorView();
             TogglePilot(); _cutTurnedPilotOn = true;
         }
         _cutIndex = index; _currentShotId = placed[index].Shot.Id; _playingCut = _playing = true; _play.Text = "Ⅱ"; _playCutButton!.Text = "Ⅱ Pause";
@@ -222,8 +214,8 @@ public partial class GoPrevisApp
     void EndCutPlayback()
     {
         if (!_playingCut) return;
-        _playingCut = false; _playCutButton!.Text = "▶ Play all";
-        if (_cutTurnedPilotOn) { _cutTurnedPilotOn = false; if (_pilot) { TogglePilot(); _restoreEditorView?.Invoke(); } }
+        _playingCut = false; _playCutButton!.Text = "▶ Play film";
+        if (_cutTurnedPilotOn) { _cutTurnedPilotOn = false; if (_pilot) TogglePilot(); }
         SetActiveCamera(ActiveCameraId); RefreshStateControls(); RefreshObjects(); _shotStrip?.QueueRedraw();
     }
 
@@ -326,7 +318,7 @@ public partial class GoPrevisApp
         {
             var font = GetThemeDefaultFont(); var column = App.TimeColumnIn(this); float left = column.Position.X, right = column.End.X; var placed = Placed;
             DrawRect(new Rect2(Vector2.Zero, Size), new Color("1b1b20")); DrawRect(column, new Color("202027"));
-            if (placed.Count == 0) DrawString(font, new Vector2(left + 8, (App.CutMode ? Math.Min(Size.Y, RowHeight) : Size.Y) * .5f + 4), App.CutMode ? "No shots yet. Drag a camera here, or choose one and press + Shot." : "No shots yet. + Shot makes one with " + App.ActiveCameraName + ".", HorizontalAlignment.Left, column.Size.X - 12, 11, new Color("8a8698"));
+            if (placed.Count == 0) DrawString(font, new Vector2(left + 8, (App.CutMode ? Math.Min(Size.Y, RowHeight) : Size.Y) * .5f + 4), App.CutMode ? "No shots yet. Drag a camera here, or choose one and press + Shot." : "No shots yet. Cut makes them from the cameras.", HorizontalAlignment.Left, column.Size.X - 12, 11, new Color("8a8698"));
             bool tall = RowHeight >= 60; int text = tall ? 12 : 10; float caption = tall ? 20 : 14;
             if (App.CutMode) DrawString(font, new Vector2(10, Math.Min(Size.Y, RowHeight * Math.Max(1, _rowCount)) / 2 + 4), "Picture", HorizontalAlignment.Left, left - 16, 12, new Color("d2cedd"));
             if (!double.IsNaN(_dropAt)) { var gap = App.GapAt(_dropAt) ?? (0, App._duration); float a = Math.Max(left, App.TimeX(column, gap.Start)), b = Math.Min(right, App.TimeX(column, gap.End)); if (b > a) DrawRect(new Rect2(a, 1, b - a, Math.Min(Size.Y, RowHeight) - 2), new Color("b7a5ee", .35f)); }

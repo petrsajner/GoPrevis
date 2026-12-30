@@ -99,7 +99,7 @@ public partial class GoPrevisApp
     {
         if(_selected!=null)_lastTrackingTargetId=_selected.Data.Id;
         if(_drawingPath)CancelDrawingPath();CancelPlacement();_selected=null;_multiSelectedIds.Clear();SyncPoseEditorSelection();_selectedCamera=camera;_selectionState.SelectCamera(camera.Id);SetActiveCamera(camera.Id);_refreshing=true;_name.Text=camera.Name;
-        _cameraQuickControls.Visible=true;ShowInspectorSection("Object");UpdateTransformFields();SyncOutlinerSelection();_refreshing=false;UpdateSelection();RefreshAllObjectLabels();UpdateObjectAppearanceInspector();UpdatePlacementInspector();UpdateParentingInspector();UpdateFollowInspector();RefreshAnimatedProperties();
+        ShowInspectorSection("Object");UpdateTransformFields();SyncOutlinerSelection();_refreshing=false;UpdateSelection();RefreshAllObjectLabels();UpdateObjectAppearanceInspector();UpdatePlacementInspector();UpdateParentingInspector();UpdateFollowInspector();RefreshAnimatedProperties();
     }
     void EnsureCameraAnimation(CameraEntry camera)
     {

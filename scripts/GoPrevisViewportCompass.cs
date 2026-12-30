@@ -13,11 +13,12 @@ public partial class GoPrevisApp
     {
         public string NavigationPreset { get; set; } = "GoPrevis";
         public bool ShowCameraFrustums { get; set; } = true;
+        /// <summary>Off, Small in the corner of the view, or Large beside it.</summary>
+        public string CameraPicture { get; set; } = "Small";
     }
 
     EditorUiPreferences? _uiPreferences;
     ViewportCompassOverlay? _viewportCompass;
-    MenuButton? _viewportOverlaysMenu;
     Button? _viewportCameraButton;
     bool _showCameraFrustums = true;
     string _compassHoverId = "";
@@ -120,7 +121,7 @@ public partial class GoPrevisApp
             _showCameraFrustums = v;
             UiPrefs.ShowCameraFrustums = v;
             SaveUiPreferences();
-            RefreshViewportOverlaysMenu();
+            RefreshViewportViewMenu();
             UpdatePreview();
         };
         box.AddChild(frustumToggle);
@@ -134,56 +135,6 @@ public partial class GoPrevisApp
         dialog.Canceled += () => dialog.QueueFree();
         AddChild(dialog);
         dialog.PopupCentered(new Vector2I(500, 275));
-    }
-
-    Control BuildViewportOverlaysMenu()
-    {
-        _viewportOverlaysMenu = new MenuButton
-        {
-            Text = "Overlays",
-            FocusMode = FocusModeEnum.None,
-            TooltipText = "Toggle viewport helpers: grid, object labels, Rule of Thirds, Safe Frames, and camera frustums."
-        };
-        _viewportOverlaysMenu.AddThemeFontSizeOverride("font_size", 11);
-        var popup = _viewportOverlaysMenu.GetPopup();
-        popup.AddCheckItem("Ground & Grid", 1);
-        popup.AddCheckItem("Object labels", 2);
-        popup.AddCheckItem("Camera frustums", 3);
-        popup.AddSeparator();
-        popup.AddCheckItem("Rule of thirds", 4);
-        popup.AddCheckItem("Safe frames (90% / 80%)", 5);
-        popup.IdPressed += id =>
-        {
-            switch (id)
-            {
-                case 1: ChangeSceneSetting(s => s.GroundVisible = !s.GroundVisible); break;
-                case 2: ChangeSceneSetting(s => s.ObjectLabelsVisible = !s.ObjectLabelsVisible); break;
-                case 3:
-                    _showCameraFrustums = !_showCameraFrustums;
-                    UiPrefs.ShowCameraFrustums = _showCameraFrustums;
-                    SaveUiPreferences();
-                    RefreshViewportOverlaysMenu();
-                    UpdatePreview();
-                    break;
-                case 4: ChangeSceneSetting(s => s.ShowRuleOfThirds = !s.ShowRuleOfThirds); break;
-                case 5: ChangeSceneSetting(s => s.ShowSafeFrames = !s.ShowSafeFrames); break;
-            }
-        };
-        popup.AboutToPopup += RefreshViewportOverlaysMenu;
-        RefreshViewportOverlaysMenu();
-        return _viewportOverlaysMenu;
-    }
-
-    void RefreshViewportOverlaysMenu()
-    {
-        if (_viewportOverlaysMenu == null) return;
-        var popup = _viewportOverlaysMenu.GetPopup();
-        void SetCheck(int id, bool value) { int idx = popup.GetItemIndex(id); if (idx >= 0) popup.SetItemChecked(idx, value); }
-        SetCheck(1, _sceneSettings.GroundVisible);
-        SetCheck(2, _sceneSettings.ObjectLabelsVisible);
-        SetCheck(3, _showCameraFrustums);
-        SetCheck(4, _sceneSettings.ShowRuleOfThirds);
-        SetCheck(5, _sceneSettings.ShowSafeFrames);
     }
 
     void BuildViewportCompassOverlay()
@@ -204,9 +155,7 @@ public partial class GoPrevisApp
         public override void _Draw() => App.DrawViewportCompass(this);
     }
 
-    Vector2 CompassCenter(Vector2 viewportSize) => new(viewportSize.X - 54f, 54f);
-    Rect2 CompassProjPillRect(Vector2 viewportSize) => new(viewportSize.X - 96f, 102f, 44f, 19f);
-    Rect2 CompassCamPillRect(Vector2 viewportSize) => new(viewportSize.X - 48f, 102f, 36f, 19f);
+    Vector2 CompassCenter(Vector2 viewportSize) => new(viewportSize.X - 54f - CameraMonitorRoom, 54f);
 
     readonly record struct CompassAxisPoint(string Id, string Label, string ViewPreset, Vector2 Screen, float Depth, Color Color, bool Positive);
 
@@ -278,28 +227,12 @@ public partial class GoPrevisApp
             canvas.DrawRect(rect, new Color(0.09f, 0.09f, 0.13f, 0.85f));
             canvas.DrawString(font, rect.Position + new Vector2(6f, 14f), tip, fontSize: 10, modulate: new Color("f0e8ff"));
         }
-
-        // Compact projection & camera pills beneath compass
-        bool isOrtho = _editorCamera.Projection == Camera3D.ProjectionType.Orthogonal;
-        var projRect = CompassProjPillRect(size);
-        bool hoverProj = _compassHoverId == "PROJ";
-        canvas.DrawRect(projRect, hoverProj ? new Color("352f46") : isOrtho ? new Color("3b3152") : new Color(0.11f, 0.11f, 0.15f, 0.78f));
-        canvas.DrawRect(projRect, isOrtho ? _accent : new Color(0.45f, 0.45f, 0.55f, 0.35f), false, 1f);
-        canvas.DrawString(font, projRect.Position + new Vector2(6f, 13f), isOrtho ? "ORTHO" : "PERSP", fontSize: 9, modulate: isOrtho ? new Color("f0e6ff") : _muted);
-
-        var camRect = CompassCamPillRect(size);
-        bool hoverCam = _compassHoverId == "CAM";
-        canvas.DrawRect(camRect, hoverCam ? new Color("352f46") : new Color(0.11f, 0.11f, 0.15f, 0.78f));
-        canvas.DrawRect(camRect, hoverCam ? _accent : new Color(0.45f, 0.45f, 0.55f, 0.35f), false, 1f);
-        canvas.DrawString(font, camRect.Position + new Vector2(7f, 13f), "CAM", fontSize: 9, modulate: hoverCam ? Colors.White : _muted);
     }
 
     string HitViewportCompass(Vector2 pos)
     {
         if (_viewportCompass == null || !_viewportCompass.Visible) return "";
         var size = _sceneContainer.Size;
-        if (CompassProjPillRect(size).HasPoint(pos)) return "PROJ";
-        if (CompassCamPillRect(size).HasPoint(pos)) return "CAM";
         var center = CompassCenter(size);
         if (pos.DistanceTo(center) > 46f) return "";
         var axes = ComputeCompassAxes(size);
@@ -324,16 +257,6 @@ public partial class GoPrevisApp
         {
             string hit = HitViewportCompass(button.Position);
             if (string.IsNullOrEmpty(hit)) return false;
-            if (hit == "PROJ")
-            {
-                TogglePerspectiveOrthographicInPlace();
-                return true;
-            }
-            if (hit == "CAM")
-            {
-                TogglePilot();
-                return true;
-            }
             var axis = ComputeCompassAxes(_sceneContainer.Size).FirstOrDefault(a => a.Id == hit);
             if (!string.IsNullOrEmpty(axis.ViewPreset))
             {

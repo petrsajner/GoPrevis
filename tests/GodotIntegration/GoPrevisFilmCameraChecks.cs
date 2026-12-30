@@ -130,7 +130,7 @@ public partial class GoPrevisApp
         Check(gate.Rig.Shift.Y == .146f && Math.Abs(gate.Rig.SensorWidthMm - 24.89) < 1e-4 && gate.Rig.DepthOfField && gate.Rig.FocusDistance == 6, "an agent creates a camera with its sensor, shift and focus in one batch");
 
         // ---- Film frame rates ----
-        NewSceneCore(); await Settle(); ChangeProjectFps(23.976); Check(_fps == 24000 / 1001.0 && _fpsChoice.GetItemText(_fpsChoice.Selected) == "23.976", "23.976 is the exact film rate 24000/1001");
+        NewSceneCore(); await Settle(); ChangeProjectFps(23.976); Check(_fps == 24000 / 1001.0 && _projectSetupButton!.Text.Contains("23.976"), "23.976 is the exact film rate 24000/1001");
         _durationField.Value = 60; SetTime(1000 / _fps); Check(_timeLabel.Text == "00:41:16", "its timecode counts 24 frames per second");
         string film = Path.Combine(root, "film.goprevis"); SaveTo(film); LoadProjectFromPath(film); Check(_fps == 24000 / 1001.0, "the film rate survives saving");
         if (window)

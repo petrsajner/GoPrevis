@@ -198,17 +198,19 @@ public partial class GoPrevisApp
             new("View", "Back orthographic view", "Ctrl+Numpad 1", () => SetEditorAxisView("Back")),
             new("View", "Left orthographic view", "Ctrl+Numpad 3", () => SetEditorAxisView("Left")),
             new("View", "Toggle Perspective / Orthographic", "Numpad 5", TogglePerspectiveOrthographicInPlace),
-            new("View", "Toggle Camera view", "Numpad 0", TogglePilot),
+            new("View", "Working view / through camera", "Numpad 0", TogglePilot),
             new("View", "Toggle Rule of thirds", "Guides", () => ChangeSceneSetting(s => s.ShowRuleOfThirds = !s.ShowRuleOfThirds)),
             new("View", "Toggle Safe frames (90%/80%)", "Guides", () => ChangeSceneSetting(s => s.ShowSafeFrames = !s.ShowSafeFrames)),
-            new("View", "Toggle Camera frustums", "Overlays", () => { _showCameraFrustums = !_showCameraFrustums; UiPrefs.ShowCameraFrustums = _showCameraFrustums; SaveUiPreferences(); UpdatePreview(); }),
+            new("View", "Toggle Camera frustums", "View", ToggleCameraFrustums),
             new("View", "Toggle Timecode / Frame counter", "Transport", ToggleTimeDisplayFormat),
 
             // Workspaces
-            new("Workspace", "Layout workspace", "Balanced 3D + Library + Timeline", () => ApplyWorkspacePreset("Layout")),
-            new("Workspace", "Animate workspace", "Tall timeline with keys and curves", () => ApplyWorkspacePreset("Animate")),
-            new("Workspace", "Camera workspace", "Expanded live camera preview", () => ApplyWorkspacePreset("Camera")),
-            new("Workspace", "Cut workspace", "Cameras as pictures, shots, sounds and the film", () => ApplyWorkspacePreset("Cut")),
+            new("Workspace", "Set workspace", "Ctrl+1 · build the scene", () => ApplyWorkspacePreset("Set")),
+            new("Workspace", "Animate workspace", "Ctrl+2 · motions, keys and curves", () => ApplyWorkspacePreset("Animate")),
+            new("Workspace", "Cut workspace", "Ctrl+3 · cameras as pictures, shots, sounds and the film", () => ApplyWorkspacePreset("Cut")),
+            new("Workspace", "Large camera picture beside the view", "Camera", () => ChooseCameraPicture("Large")),
+            new("Workspace", "Small camera picture in the view", "Camera", () => ChooseCameraPicture("Small")),
+            new("Workspace", "No camera picture", "Camera", () => ChooseCameraPicture("Off")),
 
             // Dialogs & File
             new("File", "Export shot…", "Video & AI passes", OpenShotExport),

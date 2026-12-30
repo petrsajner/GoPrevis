@@ -108,7 +108,7 @@ public partial class GoPrevisApp
 
             // ---- Next to the library ----
             _tabs["Objects"].EmitSignal(BaseButton.SignalName.Pressed); await Settle(); Check(_layoutTreeDock.Visible && _layoutLibraryDock.Visible && _layoutTreeDock.GetGlobalRect().End.X <= _layoutLibraryDock.GetGlobalRect().Position.X + 1 && _layoutRoot.Size.X <= GetViewportRect().Size.X + 1, $"the tree stays next to the open library: {_layoutTreeDock.Size.X:0} and {_layoutLibraryDock.Size.X:0}, view {_sceneContainer.Size.X:0}"); await Snap("2-library");
-            _tabs["Objects"].EmitSignal(BaseButton.SignalName.Pressed); await Settle(); Check(!_layoutLibraryDock.Visible && _layoutTreeDock.Visible, "the same button closes the library"); await Snap("3-tree");
+            Descendants(_layoutLibrarySection).OfType<Button>().First(b => b.Text == "✕").EmitSignal(BaseButton.SignalName.Pressed); await Settle(); Check(!_layoutLibraryDock.Visible && _layoutTreeDock.Visible, "its cross closes the library"); await Snap("3-tree");
             GetWindow().Size = new(1920, 1080); await Settle(8); Check(_layoutTreeDock.Visible, "a small window keeps the tree"); ShowCategory("Models"); await Settle(); Check(!_layoutTreeDock.Visible && _layoutLibraryDock.Visible && _layoutRoot.Size.X <= 1281, "and has room for one of them"); await Snap("4-small");
             GD.Print($"SCENE_TREE_OK {checks} checks · {root}"); GetTree().Quit(0);
         }

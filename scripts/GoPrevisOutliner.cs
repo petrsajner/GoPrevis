@@ -231,24 +231,7 @@ public partial class GoPrevisApp
             return menu;
         }
         _outlinerAddMenu = HeaderMenu("+ Add", "", "Add something to the scene", new Color("4a3d6b"));
-        var add = _outlinerAddMenu.GetPopup();
-        add.AddItem("People & animals…", 0); add.AddItem("Props & set…", 1); add.AddSeparator();
-        add.AddItem("Camera from this view", 2); add.AddItem("Point light", 3); add.AddItem("Directional light", 4); add.AddSeparator();
-        add.AddItem("Folder  (Ctrl+Shift+G)", 5); add.AddItem("Null / Pivot", 6);
-        add.IdPressed += id =>
-        {
-            if (OperationRunning()) return;
-            switch (id)
-            {
-                case 0: ShowCategory("Models"); break;
-                case 1: ShowCategory("Objects"); break;
-                case 2: AddCameraFromView(false); break;
-                case 3: AddSceneLight("point_light"); break;
-                case 4: AddSceneLight("directional_light"); break;
-                case 5: NewFolderFromSelection(); break;
-                case 6: AddNullHelper(); break;
-            }
-        };
+        FillAddMenu(_outlinerAddMenu.GetPopup());
 
         _outlinerLockMenu = HeaderMenu("", "dots", "Sort into folders, lock, unlock, show hidden", new Color("222228"));
         var lockPopup = _outlinerLockMenu.GetPopup();
@@ -830,7 +813,7 @@ public partial class GoPrevisApp
         else
         {
             _outlinerContextMenu.AddItem("Frame (F)", 1);
-            if (cam != null) _outlinerContextMenu.AddItem(_pilot && cam.Rig == _shot ? "Exit camera view (Numpad 0)" : "Enter camera view (Numpad 0)", 9);
+            if (cam != null) _outlinerContextMenu.AddItem(_pilot && cam.Rig == _shot ? "Working view (Numpad 0)" : "Look through camera (Numpad 0)", 9);
             if (!multi) _outlinerContextMenu.AddItem("Rename (F2)", 2);
             _outlinerContextMenu.AddItem("Duplicate" + groupSuffix + " (Ctrl+D)", 3);
             AddMoveTo();

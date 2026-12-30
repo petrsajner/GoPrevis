@@ -198,60 +198,6 @@ public partial class GoPrevisApp
         }
     }
 
-    Control BuildViewportViewMenu()
-    {
-        _viewportViewMenu = new MenuButton { Text = "Perspective", FocusMode = FocusModeEnum.None, TooltipText = "Switch working view (Numpad 7/1/3/5), reset view, or enter active camera (Numpad 0)." };
-        _viewportViewMenu.AddThemeFontSizeOverride("font_size", 11);
-        var popup = _viewportViewMenu.GetPopup();
-        popup.AddItem("Perspective", 0);
-        popup.AddItem("Top (Numpad 7)", 1);
-        popup.AddItem("Bottom (Ctrl+Numpad 7)", 6);
-        popup.AddItem("Front (Numpad 1)", 2);
-        popup.AddItem("Back (Ctrl+Numpad 1)", 4);
-        popup.AddItem("Right (Numpad 3)", 3);
-        popup.AddItem("Left (Ctrl+Numpad 3)", 5);
-        popup.AddSeparator();
-        popup.AddItem("Reset working view", 7);
-        popup.AddSeparator();
-        popup.AddCheckItem("Rule of thirds", 10);
-        popup.AddCheckItem("Safe frames (90% / 80%)", 11);
-        popup.IdPressed += id =>
-        {
-            switch (id)
-            {
-                case 0: SetEditorAxisView("Perspective"); break;
-                case 1: SetEditorAxisView("Top"); break;
-                case 2: SetEditorAxisView("Front"); break;
-                case 3: SetEditorAxisView("Right"); break;
-                case 4: SetEditorAxisView("Back"); break;
-                case 5: SetEditorAxisView("Left"); break;
-                case 6: SetEditorAxisView("Bottom"); break;
-                case 7: if (_pilot) TogglePilot(); ResetEditorView(); RefreshViewportViewMenu(); Status("Working view reset."); break;
-                case 10: ChangeSceneSetting(s => s.ShowRuleOfThirds = !s.ShowRuleOfThirds); break;
-                case 11: ChangeSceneSetting(s => s.ShowSafeFrames = !s.ShowSafeFrames); break;
-            }
-        };
-        RefreshViewportViewMenu();
-        return _viewportViewMenu;
-    }
-
-    void RefreshViewportViewMenu()
-    {
-        if (_viewportViewMenu != null)
-        {
-            string label = _pilot ? "Cam" : _editorViewPreset;
-            if (_viewportToolbarCompact && label == "Perspective") label = "Persp";
-            _viewportViewMenu.Text = label;
-            var popup = _viewportViewMenu.GetPopup();
-            int thirds = popup.GetItemIndex(10);
-            if (thirds >= 0) popup.SetItemChecked(thirds, _sceneSettings.ShowRuleOfThirds);
-            int safe = popup.GetItemIndex(11);
-            if (safe >= 0) popup.SetItemChecked(safe, _sceneSettings.ShowSafeFrames);
-        }
-        RefreshViewportOverlaysMenu();
-        RefreshUnifiedWorkflow();
-    }
-
     static void DrawCompositionGuides(Control canvas, Rect2 gate, bool thirds, bool safeFrames, bool showLabels)
     {
         if (gate.Size.X <= 4 || gate.Size.Y <= 4) return;

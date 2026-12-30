@@ -56,14 +56,13 @@ public partial class GoPrevisApp : Control
     Entry? _selected;
     readonly HashSet<string> _multiSelectedIds = new(StringComparer.Ordinal);
     VBoxContainer _library = null!, _inspector = null!;
-    Label _status = null!, _clipInfo = null!, _timeLabel = null!, _cameraInfo = null!;
+    Label _status = null!, _clipInfo = null!, _timeLabel = null!;
     LineEdit _name = null!;
     HSlider _scrub = null!;
-    Button _play = null!, _pilotButton = null!;
+    Button _play = null!;
     CheckButton _loop = null!, _inPlace = null!;
     SpinBox _speed = null!, _sourceScale = null!, _lens = null!;
     SpinBox _durationField = null!;
-    OptionButton _fpsChoice = null!;
     CameraFrameOverlay _framing = null!;
     OptionButton _animationChoice = null!;
     TimelineView _timeline = null!;
@@ -263,7 +262,7 @@ public partial class GoPrevisApp : Control
         _shot.SetPreset("Dolly in", _duration);var a=ActiveCameraId;
         var b=CreateCamera("Camera B",null,false);b.Rig.SetPose(new Vector3(-1.5f,1.65f,4),new Vector3(-1.5f,1,0));b.Rig.CaptureKey(0);
         var c=CreateCamera("Camera C",null,false);c.Rig.SetPose(new Vector3(-6,3.5f,-5),new Vector3(0,1,0));c.Rig.CaptureKey(0);SetActiveCamera(a);
-        Select(_entries[0]); ShowCategory("People"); SetTime(0); _undo.Clear(); _redo.Clear();
+        Select(_entries[0]); ShowCategory("Outliner"); SetTime(0); _undo.Clear(); _redo.Clear();
         Status("Neutral studio ready · choose a camera, append motion clips, or draw a character path.");
     }
 
@@ -281,7 +280,7 @@ public partial class GoPrevisApp : Control
         category=UnifiedLibraryCategory(category);_category=category;foreach(var tab in _tabs)tab.Value.ButtonPressed=tab.Key==category;
         ShowLeftDocks();if(category=="Outliner")return;
         foreach(Node child in _library.GetChildren()){_library.RemoveChild(child);child.QueueFree();}
-        _library.AddChild(Text(category.ToUpperInvariant(),12,true));
+        
         if(category=="Poses")BuildPoseLibrary();else if(category=="Motions")BuildMotionLibrary();else BuildUnifiedLibrary(category);
     }
 
@@ -290,7 +289,7 @@ public partial class GoPrevisApp : Control
         if(_placeOnObject&&entry?.Data.Id!=_placementSourceId)CancelPlacement();_selectedCamera=null;_selected = entry;
         if(!keepMultiSelection){_multiSelectedIds.Clear();if(entry!=null)_multiSelectedIds.Add(entry.Data.Id);}
         else if(entry!=null)_multiSelectedIds.Add(entry.Data.Id);
-        _selectionState.SelectObject(entry?.Data.Id); _refreshing = true;_cameraQuickControls.Visible=true;
+        _selectionState.SelectObject(entry?.Data.Id); _refreshing = true;
         _name.Text = entry?.Data.Name ?? "";
         foreach (var p in _fields) { string group = p.Key[..^1]; int axis = p.Key[^1] - '0'; Vector3? value = entry==null?null:group == "Position" ? Vector(entry.Data.Position) : group == "Rotation" ? Vector(entry.Data.Rotation) : entry.Node.Scale; p.Value.Value = value.HasValue ? value.Value[axis] : group == "Scale" ? 1 : 0; p.Value.Editable = entry != null; }
         _loop.ButtonPressed = entry?.Data.Loop ?? true; _inPlace.ButtonPressed = entry?.Data.InPlace ?? false; _speed.Value = entry?.Data.Speed ?? 1; _sourceScale.Value = entry?.Data.SourceScale ?? .01f;
@@ -442,7 +441,7 @@ public partial class GoPrevisApp : Control
     void CaptureCameraKey() { var camera=_cameras.First(c=>c.Rig==_shot);_selected=null;_selectedCamera=camera;CaptureSelectedTransformKey("All");SelectCamera(camera); }
     void UseCurrentView() { PushUndo();var camera=_cameras.First(c=>c.Rig==_shot);StoreCameraView(camera,_editorCamera.GlobalPosition,_editorCamera.GlobalRotationDegrees,true);SelectCamera(camera); }
 
-    void TogglePilot() { _pilot = !_pilot; _editorCamera.CullMask=_pilot?1u|LensFocusEffect.PilotLayer:3u; _pilotButton.ButtonPressed = _pilot; _pilotButton.Text = _pilot ? "Exit cam" : "Camera view"; if (_pilot) { _editorCamera.Projection=Camera3D.ProjectionType.Perspective; _editorCamera.GlobalTransform = _shot.GlobalTransform; } else { _editorCamera.Projection=Camera3D.ProjectionType.Perspective; _editorCamera.KeepAspect=Camera3D.KeepAspectEnum.Height; _editorCamera.Fov=50; ResetEditorView(); } UpdatePreview(); RefreshViewportViewMenu(); Status(_pilot ? "Camera view: RMB look + WASD/QE move. Add key at the desired frame." : "Working perspective view."); }
+    void TogglePilot() { if (!_pilot) _pilotRestoreView = KeepEditorView(); _pilot = !_pilot; _editorCamera.CullMask=_pilot?1u|LensFocusEffect.PilotLayer:3u; if (_pilot) { _editorCamera.Projection=Camera3D.ProjectionType.Perspective; _editorCamera.GlobalTransform = _shot.GlobalTransform; } else { _editorCamera.Projection=Camera3D.ProjectionType.Perspective; _editorCamera.KeepAspect=Camera3D.KeepAspectEnum.Height; _editorCamera.Fov=50; ResetEditorView(); _pilotRestoreView?.Invoke(); _pilotRestoreView=null; } ArrangeCameraMonitor(); UpdatePreview(); RefreshViewportViewMenu(); Status(_pilot ? "Camera view: RMB look + WASD/QE move. Add key at the desired frame." : "Working view."); }
     void ApplyShot(string shot)=>ApplyCameraFraming(shot);
     void ResetEditorView() { _editorViewPreset="Perspective"; if(_editorCamera!=null)_editorCamera.Projection=Camera3D.ProjectionType.Perspective; _orbitTarget = new Vector3(0, .9f, 0); _yaw = .65f; _pitch = .42f; _distance = 12; UpdateOrbit(); }
     void UpdateOrbit() { if (_editorCamera == null) return; if(_editorCamera.Projection==Camera3D.ProjectionType.Orthogonal)_editorCamera.Size=Math.Clamp(_distance*.95f,1.5f,140f); _editorCamera.Position = _orbitTarget + new Vector3(Mathf.Sin(_yaw) * Mathf.Cos(_pitch), Mathf.Sin(_pitch), Mathf.Cos(_yaw) * Mathf.Cos(_pitch)) * _distance; _editorCamera.LookAt(_orbitTarget); }
@@ -547,7 +546,7 @@ public partial class GoPrevisApp : Control
         UpdateObjectParents();UpdateObjectLinks();foreach(var camera in _cameras)EvaluateCamera(camera,_time); if(_pilot)_editorCamera.GlobalTransform = _shot.GlobalTransform;
         if(_renderingFrames)return;
         bool previous = _refreshing; _refreshing = true; _scrub.Value = _time; _lens.Value = _shot.FocalLengthMm; _refreshing = previous;
-        foreach(var lane in new Control?[]{_timeRuler,_shotStrip,_soundLane,_animationNavigator})if(lane?.IsVisibleInTree()==true)lane.QueueRedraw();
+        foreach(var lane in new Control?[]{_timeStrip,_timeRuler,_shotStrip,_soundLane,_animationNavigator})if(lane?.IsVisibleInTree()==true)lane.QueueRedraw();
         int frame = (int)Math.Floor(_time * _fps + .00001);
         int totalFrames = Math.Max(1, (int)Math.Round(_duration * _fps));
         int timebase = FrameRates.Timebase(_fps);
@@ -737,7 +736,7 @@ public partial class GoPrevisApp : Control
         {CancelActiveTransformDrag();GetViewport().SetInputAsHandled();return;}
         if(input is InputEventKey{Pressed:true,Echo:false,CtrlPressed:true,AltPressed:false,MetaPressed:false,Keycode:Key.K}&&!IsBusy&&!Descendants(this).OfType<Window>().Any(w=>w.Visible))
         {OpenCommandPalette();GetViewport().SetInputAsHandled();return;}
-        if(HandleTimelineNavigationInput(input)||HandleTimelinePropertyShortcut(input)){GetViewport().SetInputAsHandled();return;}
+        if(HandleWorkspaceShortcut(input)||HandleTimelineNavigationInput(input)||HandleTimelinePropertyShortcut(input)){GetViewport().SetInputAsHandled();return;}
         UpdateViewportModifiers(input);
         if(input is InputEventMouseButton { Pressed: false } button) { if(button.ButtonIndex==MouseButton.Right){_rightDown=false;_navZoomDown=false;} if(button.ButtonIndex==MouseButton.Middle){_middleDown=false;_middleZoom=false;_zoomUndo=false;_navOrbitDown=false;_navPanDown=false;_navZoomDown=false;} if(button.ButtonIndex==MouseButton.Left){_navOrbitDown=false;ReleasePoseViewportDrag();ReleaseObjectGizmoDrag();ReleasePathWaypointDrag();EndArrangeDrag();} }
     }
@@ -870,7 +869,7 @@ public partial class GoPrevisApp : Control
         _restoringEntries = true;
         try
         {
-            _loadingVersion=data.Version;ClearObjects(retained.Values.ToHashSet()); _fps = data.Fps > 0 ? FrameRates.Exact(data.Fps) : 24; _duration = Math.Max(data.Duration, 1 / _fps); _scrub.MaxValue = _duration; _scrub.Step = 1.0 / _fps; _refreshing=true;_durationField.Value=_duration;SelectFps(_fpsChoice,_fps);_refreshing=false;
+            _loadingVersion=data.Version;ClearObjects(retained.Values.ToHashSet()); _fps = data.Fps > 0 ? FrameRates.Exact(data.Fps) : 24; _duration = Math.Max(data.Duration, 1 / _fps); _scrub.MaxValue = _duration; _scrub.Step = 1.0 / _fps; _refreshing=true;_durationField.Value=_duration;_refreshing=false;
             foreach (var obj in data.Objects)
             {
                 retained.TryGetValue(obj.Id, out var existing);

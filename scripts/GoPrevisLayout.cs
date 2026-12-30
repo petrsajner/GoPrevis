@@ -11,7 +11,7 @@ namespace GoPrevis;
 /// </summary>
 public partial class GoPrevisApp
 {
-    VBoxContainer _layoutRoot=null!,_cameraQuickControls=null!;
+    VBoxContainer _layoutRoot=null!;
     PanelContainer _layoutTreeDock=null!,_layoutLibraryDock=null!,_layoutInspectorDock=null!;
     VSplitContainer _layoutWorkSplit=null!;
     Control _layoutLibrarySection=null!,_layoutOutlinerSection=null!;
@@ -21,6 +21,7 @@ public partial class GoPrevisApp
     Button _finishPathButton=null!;
     Control _layoutHeader=null!,_layoutTimelinePane=null!;
     HBoxContainer? _transportRow;
+    GridContainer _libraryTabs=null!;
     PythonEnvironmentDialog? _pythonEnvironmentDialog;
     int _layoutBreakpoint=-1;
 
@@ -38,36 +39,8 @@ public partial class GoPrevisApp
         editMenu.GetPopup().IdPressed+=id=>{if(OperationRunning())return;switch(id){case 0:Undo();break;case 1:Redo();break;case 2:DuplicateSelected();break;case 3:GroupSelectedUnderNull();break;case 4:DeleteSelected();break;}};
         ConfigureTimelineEditMenu(editMenu.GetPopup());
 
-        var addMenu=new MenuButton{Text="Add",FocusMode=FocusModeEnum.None};
-        var addPopup=addMenu.GetPopup();
-        addPopup.AddItem("Null / Pivot (empty axis)",5);
-        addPopup.AddSeparator();
-        addPopup.AddItem("Point light",0);
-        addPopup.AddItem("Directional light",1);
-        addPopup.AddSeparator();
-        addPopup.AddItem("Camera from current view",2);
-        addPopup.AddItem("Duplicate active camera",3);
-        addPopup.AddSeparator();
-        addPopup.AddItem("Blockout box",4);
-        addPopup.AddItem("Dome (editable values)",6);
-        addPopup.IdPressed+=id=>{if(OperationRunning())return;switch(id){case 0:AddSceneLight("point_light");break;case 1:AddSceneLight("directional_light");break;case 2:AddCameraFromView(false);break;case 3:AddCameraFromView(true);break;case 4:AddFromLibrary("box");break;case 5:AddNullHelper();break;case 6:AddShape("dome");break;}};
-
-        var viewMenu=new MenuButton{Text="View",FocusMode=FocusModeEnum.None};
-        var viewPopup=viewMenu.GetPopup();
-        viewPopup.AddItem("Perspective",0);
-        viewPopup.AddItem("Top (Numpad 7)",1);
-        viewPopup.AddItem("Front (Numpad 1)",2);
-        viewPopup.AddItem("Right (Numpad 3)",3);
-        viewPopup.AddItem("Back (Ctrl+Numpad 1)",4);
-        viewPopup.AddItem("Left (Ctrl+Numpad 3)",5);
-        viewPopup.AddSeparator();
-        viewPopup.AddItem("Toggle Camera view (Numpad 0)",6);
-        viewPopup.AddItem("Frame selected (F)",7);
-        viewPopup.AddItem("Reset working view",8);
-        viewPopup.AddSeparator();
-        viewPopup.AddItem("Toggle Rule of thirds",9);
-        viewPopup.AddItem("Toggle Safe frames",10);
-        viewPopup.IdPressed+=id=>{if(OperationRunning())return;switch(id){case 0:SetEditorAxisView("Perspective");break;case 1:SetEditorAxisView("Top");break;case 2:SetEditorAxisView("Front");break;case 3:SetEditorAxisView("Right");break;case 4:SetEditorAxisView("Back");break;case 5:SetEditorAxisView("Left");break;case 6:TogglePilot();break;case 7:FrameSelected();break;case 8:if(_pilot)TogglePilot();ResetEditorView();RefreshViewportViewMenu();break;case 9:ChangeSceneSetting(s=>s.ShowRuleOfThirds=!s.ShowRuleOfThirds);break;case 10:ChangeSceneSetting(s=>s.ShowSafeFrames=!s.ShowSafeFrames);break;}};
+        var addMenu=new MenuButton{Text="Add",FocusMode=FocusModeEnum.None};FillAddMenu(addMenu.GetPopup());
+        var viewMenu=new MenuButton{Text="View",FocusMode=FocusModeEnum.None};FillViewMenu(viewMenu.GetPopup());
 
         var toolsMenu=new MenuButton{Text="Tools",FocusMode=FocusModeEnum.None};
         var toolsPopup=toolsMenu.GetPopup();
@@ -108,9 +81,9 @@ public partial class GoPrevisApp
         filePopup.AddItem("Export scene archive…", 12);
         filePopup.IdPressed += id => { if (id == 12 && !IsBusy) ExportSceneArchive(); };
         ConfigureAnimatedExportMenu(filePopup);
-        var export=Button("Export shot",OpenShotExport);export.AddThemeStyleboxOverride("normal",CompactStyle(new Color("e5e2ec"),8,4));export.AddThemeStyleboxOverride("hover",CompactStyle(new Color("f4f2f8"),8,4));export.AddThemeColorOverride("font_color",new Color("202026"));
-        _projectSetupButton=Button("Project · 16:9 · 24 fps",OpenProjectSetup);_projectSetupButton.TooltipText="Shot aspect ratio, resolution and frame rate";
-        _projectNameLabel=Text("Untitled",13);_projectNameLabel.SizeFlagsHorizontal=SizeFlags.ExpandFill;_projectNameLabel.ClipText=true;_projectNameLabel.TextOverrunBehavior=TextServer.OverrunBehavior.TrimEllipsis;_projectNameLabel.HorizontalAlignment=HorizontalAlignment.Center;_projectNameLabel.MouseFilter=MouseFilterEnum.Pass;RefreshProjectIdentity();
+        var export=BuildExportMenu();
+        _projectSetupButton=Button("16:9 · 24 fps",OpenProjectSetup);_projectSetupButton.TooltipText="Project setup: aspect ratio, resolution and frame rate";
+        _projectNameLabel=Text("Untitled",13);_projectNameLabel.SizeFlagsHorizontal=SizeFlags.ExpandFill;_projectNameLabel.ClipText=true;_projectNameLabel.TextOverrunBehavior=TextServer.OverrunBehavior.TrimEllipsis;_projectNameLabel.HorizontalAlignment=HorizontalAlignment.Right;_projectNameLabel.MouseFilter=MouseFilterEnum.Pass;RefreshProjectIdentity();
         var headerMenuStyle=CompactStyle(new Color("222228"),5,4);
         var headerMenuHover=CompactStyle(new Color("303039"),5,4);
         foreach(var mb in new[]{fileMenu,editMenu,addMenu,viewMenu,toolsMenu,helpMenu})
@@ -121,39 +94,37 @@ public partial class GoPrevisApp
         var aiBtn=Button("AI Director",OpenAiDirector);aiBtn.AddThemeStyleboxOverride("normal",headerMenuStyle);aiBtn.AddThemeStyleboxOverride("hover",headerMenuHover);
         _projectSetupButton.AddThemeStyleboxOverride("normal",headerMenuStyle);_projectSetupButton.AddThemeStyleboxOverride("hover",headerMenuHover);
         var saveBtn=Button("Save",SaveProject);saveBtn.AddThemeStyleboxOverride("normal",headerMenuStyle);saveBtn.AddThemeStyleboxOverride("hover",headerMenuHover);
-        var cmdButton=Button("⌘",OpenCommandPalette);cmdButton.TooltipText="Command Palette (Ctrl+K) · jump to any tool, object, camera, view, or workspace";cmdButton.AddThemeFontSizeOverride("font_size",11);cmdButton.AddThemeStyleboxOverride("normal",headerMenuStyle);cmdButton.AddThemeStyleboxOverride("hover",headerMenuHover);cmdButton.CustomMinimumSize=new Vector2(24,0);
-        var header=Row(Text("GOPREVIS "+AppVersion,14),fileMenu,editMenu,addMenu,viewMenu,toolsMenu,helpMenu,BuildHistoryControls(),BuildWorkspacePresetMenu(),cmdButton,_projectNameLabel,aiBtn,_projectSetupButton,saveBtn,export);
+        // Both sides take the same room, so the workspaces stay in the middle.
+        var headerLeft=Row(Text("GOPREVIS "+AppVersion,14),fileMenu,editMenu,addMenu,viewMenu,toolsMenu,helpMenu);
+        var headerRight=Row(_projectNameLabel,_projectSetupButton,BuildHistoryControls(),aiBtn,saveBtn,export);
+        foreach(var side in new[]{headerLeft,headerRight}){side.SizeFlagsHorizontal=SizeFlags.ExpandFill;side.AddThemeConstantOverride("separation",3);}
+        var header=Row(headerLeft,BuildWorkspaceTabs(),headerRight);
         header.AddThemeConstantOverride("separation",3);_layoutHeader=CompactPanel(header,4,2);_layoutRoot.AddChild(_layoutHeader);
 
         _layoutWorkSplit=new VSplitContainer{SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,DraggerVisibility=SplitContainer.DraggerVisibilityEnum.Visible};
         _layoutWorkSplit.AddThemeConstantOverride("separation",5);_layoutRoot.AddChild(_layoutWorkSplit);
         var upper=new HBoxContainer{SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill};upper.AddThemeConstantOverride("separation",1);_layoutWorkSplit.AddChild(upper);
 
-        var rail=new VBoxContainer{CustomMinimumSize=new Vector2(60,0)};rail.AddThemeConstantOverride("separation",3);
+        // The kinds of the library stand above its items.
+        _libraryTabs=new GridContainer{Columns=3,SizeFlagsHorizontal=SizeFlags.ExpandFill};_libraryTabs.AddThemeConstantOverride("h_separation",3);_libraryTabs.AddThemeConstantOverride("v_separation",3);
         foreach(var (category,iconKey,tip) in new[]{
-            ("Outliner","rail_outliner","Scene tree: folders, visibility & locking. Closes the library."),
             ("Models","rail_models","People & animal rigs"),
             ("Objects","rail_objects","Props, furniture, vehicles & architecture"),
-            ("Scene","rail_scene","Scene lighting, background, ground & guides"),
-            ("Poses","rail_poses","Static poses for people & animals"),
             ("Motions","rail_motions","Mocap, animal motions & saved animations"),
-            ("Cameras","rail_cameras","Shot cameras & camera movement presets")
+            ("Poses","rail_poses","Static poses for people & animals"),
+            ("Cameras","rail_cameras","Shot cameras & camera movement presets"),
+            ("Scene","rail_scene","Scene lighting, background, ground & guides")
         })
         {
             string captured=category;
-            var button=Button(category,()=>ShowCategory(_category==captured?"Outliner":captured),true);
-            button.Icon=UiIcon(iconKey,new Color("ccc8da"),14);
-            button.IconAlignment=HorizontalAlignment.Center;
-            button.VerticalIconAlignment=VerticalAlignment.Top;
-            button.TooltipText=tip;button.ClipText=true;button.CustomMinimumSize=new Vector2(58,38);
-            button.AddThemeFontSizeOverride("font_size",10);
-            button.AddThemeStyleboxOverride("normal",CompactStyle(new Color("1a1a20"),2,2));
-            button.AddThemeStyleboxOverride("hover",CompactStyle(new Color("303039"),2,2));
-            var railPressed=CompactStyle(new Color("383045"),2,2);railPressed.BorderColor=new Color("706185");railPressed.SetBorderWidthAll(1);
-            button.AddThemeStyleboxOverride("pressed",railPressed);
-            rail.AddChild(button);_tabs[category]=button;
+            var button=Button(category,()=>ShowCategory(captured),true);
+            button.Icon=UiIcon(iconKey,new Color("ccc8da"),13);button.TooltipText=tip;button.ClipText=true;button.SizeFlagsHorizontal=SizeFlags.ExpandFill;button.CustomMinimumSize=new Vector2(0,24);
+            button.AddThemeFontSizeOverride("font_size",11);
+            button.AddThemeStyleboxOverride("normal",CompactStyle(new Color("222228"),5,3));
+            button.AddThemeStyleboxOverride("hover",CompactStyle(new Color("303039"),5,3));
+            foreach(string state in new[]{"pressed","hover_pressed"})button.AddThemeStyleboxOverride(state,CompactStyle(new Color("4a3d70"),5,3));
+            _libraryTabs.AddChild(button);_tabs[category]=button;
         }
-        rail.AddChild(new Control{SizeFlagsVertical=SizeFlags.ExpandFill});_layoutRail=CompactPanel(rail,2,5);upper.AddChild(_layoutRail);
 
         _layoutLibrarySplit=new HSplitContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ExpandFill,DraggerVisibility=SplitContainer.DraggerVisibilityEnum.Visible};
         _layoutLibrarySplit.AddThemeConstantOverride("separation",5);
@@ -164,7 +135,7 @@ public partial class GoPrevisApp
         _layoutTreeSplit.AddChild(_layoutTreeDock);_layoutTreeSplit.AddChild(_layoutLibrarySplit);
         _layoutTreeSplit.DragEnded+=()=>{if(CutMode)LibraryPrefs.CutCamerasWidth=_layoutTreeDock.Size.X;else LibraryPrefs.TreeWidth=_layoutTreeDock.Size.X;SaveLibraryPreferences();};
         var librarySection=new VBoxContainer{CustomMinimumSize=new Vector2(200,120),SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ExpandFill};librarySection.AddThemeConstantOverride("separation",5);
-        _libraryExpanded=LibraryPrefs.Expanded;_libraryExpandButton=Button(_libraryExpanded?"Collapse":"Expand",ToggleLibrarySize);_libraryExpandButton.TooltipText="Expand the library for browsing and drag-and-drop";var closeLibrary=Button("✕",()=>ShowCategory("Outliner"));closeLibrary.TooltipText="Close the library. + Add or the buttons on the left open it again.";librarySection.AddChild(Row(Text("LIBRARY",11,true),Space(),_libraryExpandButton,closeLibrary));
+        _libraryExpanded=LibraryPrefs.Expanded;_libraryExpandButton=Button(_libraryExpanded?"Collapse":"Expand",ToggleLibrarySize);_libraryExpandButton.TooltipText="Expand the library for browsing and drag-and-drop";var closeLibrary=Button("✕",()=>ShowCategory("Outliner"));closeLibrary.TooltipText="Close the library. + Add opens it again.";librarySection.AddChild(Row(Text("LIBRARY",11,true),Space(),_libraryExpandButton,closeLibrary));librarySection.AddChild(_libraryTabs);
         var libraryScroll=new ScrollContainer{SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled};
         _library=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ExpandFill};_library.AddThemeConstantOverride("separation",5);libraryScroll.AddChild(_library);librarySection.AddChild(libraryScroll);
         _layoutLibrarySection=librarySection;
@@ -176,25 +147,13 @@ public partial class GoPrevisApp
         _drawPathButton=Button("Draw path",StartDrawingPath,true);_finishPathButton=Button("Finish",FinishDrawingPath);_finishPathButton.Visible=false;
         _viewportToolbarPanel=CompactPanel(BuildUnifiedViewportToolbar(),4,2);center.AddChild(_viewportToolbarPanel);center.AddChild(BuildCutTitle());
         _sceneContainer=CreateSceneViewportContainer();_sceneContainer.Stretch=true;_sceneContainer.SizeFlagsVertical=SizeFlags.ExpandFill;_sceneContainer.SizeFlagsHorizontal=SizeFlags.ExpandFill;_sceneContainer.MouseFilter=MouseFilterEnum.Stop;
-        _sceneViewport=new SubViewport{Size=new Vector2I(800,500),RenderTargetUpdateMode=SubViewport.UpdateMode.Always,HandleInputLocally=true,PositionalShadowAtlasSize=2048,Msaa3D=Viewport.Msaa.Msaa4X};_sceneContainer.AddChild(_sceneViewport);_sceneContainer.GuiInput+=ViewportInput;center.AddChild(_sceneContainer);
+        _sceneViewport=new SubViewport{Size=new Vector2I(800,500),RenderTargetUpdateMode=SubViewport.UpdateMode.Always,HandleInputLocally=true,PositionalShadowAtlasSize=2048,Msaa3D=Viewport.Msaa.Msaa4X};_sceneContainer.AddChild(_sceneViewport);_sceneContainer.GuiInput+=ViewportInput;_viewRow=new HBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ExpandFill};_viewRow.AddThemeConstantOverride("separation",3);_viewRow.AddChild(_sceneContainer);center.AddChild(_viewRow);
         _framing=new CameraFrameOverlay{App=this,MouseFilter=MouseFilterEnum.Ignore};_framing.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);_sceneContainer.AddChild(_framing);BuildPoseViewportOverlay();BuildObjectGizmoOverlay();BuildViewportCompassOverlay();
+        _sceneContainer.AddChild(BuildCameraMonitor());_sceneContainer.Resized+=FitCameraMonitor;
 
         var right=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ExpandFill};right.AddThemeConstantOverride("separation",5);
-        var previewToggle=Button("Preview",()=>{_previewAspect!.Visible=!_previewAspect.Visible;RefreshPreviewRendering();});previewToggle.TooltipText="Show or hide the active camera preview";
-        _cameraChoice=new OptionButton{SizeFlagsHorizontal=SizeFlags.ExpandFill,FitToLongestItem=false,ClipText=true};_cameraChoice.ItemSelected+=i=>{if(!_refreshing&&i>=0&&i<_cameras.Count)SelectCamera(_cameras[(int)i]);};right.AddChild(Row(_cameraChoice,previewToggle));right.AddChild(BuildStateRow());
-        _previewAspect=new AspectRatioContainer{Ratio=ProjectAspect,StretchMode=AspectRatioContainer.StretchModeEnum.Fit,CustomMinimumSize=new Vector2(0,144),MouseFilter=MouseFilterEnum.Ignore};
-        _layoutCameraPreview=new SubViewportContainer{Stretch=true,MouseFilter=MouseFilterEnum.Ignore};
-        _previewAspect.Resized+=FitCompactPreview;
-        _previewViewport=new SubViewport{Size=new Vector2I(480,270),RenderTargetUpdateMode=SubViewport.UpdateMode.Always,PositionalShadowAtlasSize=2048,Msaa3D=Viewport.Msaa.Msaa4X};_layoutCameraPreview.AddChild(_previewViewport);_previewGuides=new PreviewGuideOverlay{App=this,MouseFilter=MouseFilterEnum.Ignore};_previewGuides.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);_layoutCameraPreview.AddChild(_previewGuides);_previewAspect.AddChild(_layoutCameraPreview);right.AddChild(_previewAspect);
-        _cameraInfo=Text("Active camera",11,true);_cameraInfo.ClipText=true;right.AddChild(_cameraInfo);
-        _cameraQuickControls=new VBoxContainer();_cameraQuickControls.AddThemeConstantOverride("separation",4);right.AddChild(_cameraQuickControls);
-        _pilotButton=Button("Camera view",TogglePilot,true);_pilotButton.AddThemeFontSizeOverride("font_size",11);_pilotButton.TooltipText="Enter or exit the active shot camera (Numpad 0).";
-        _lens=Spin(1,300,.1,35,true);_lens.CustomMinimumSize=new Vector2(58,0);_lens.ValueChanged+=ChangeCameraLens;
-        var keyCam=Button("◆",CaptureCameraKey);keyCam.TooltipText="Key active camera transform and focal length";keyCam.AddThemeFontSizeOverride("font_size",11);
-        var quickRow=Row(_pilotButton,Text("Lens",11,true),_lens,Text("mm",10,true),keyCam);quickRow.AddThemeConstantOverride("separation",4);
-        _cameraQuickControls.AddChild(quickRow);
-        var cameraBackground=Button("Camera background…",OpenActiveCameraBackground);cameraBackground.AddThemeFontSizeOverride("font_size",11);cameraBackground.TooltipText="Image or video reference for the active camera. Editor only; excluded from exports.";right.AddChild(cameraBackground);
-        right.AddChild(new HSeparator());_layoutInspectorScroll=new ScrollContainer{SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled,FollowFocus=true};
+        right.AddChild(BuildStateRow());
+        _layoutInspectorScroll=new ScrollContainer{SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled,VerticalScrollMode=ScrollContainer.ScrollMode.Reserve,FollowFocus=true};
         _inspector=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};_inspector.AddThemeConstantOverride("separation",6);_layoutInspectorScroll.AddChild(_inspector);right.AddChild(_layoutInspectorScroll);BuildInspector();
         foreach(var label in Descendants(_inspector).OfType<Label>())if(label.Text.Length>40)label.AutowrapMode=TextServer.AutowrapMode.WordSmart;
         foreach(var option in Descendants(_inspector).OfType<OptionButton>()){option.FitToLongestItem=false;option.ClipText=true;}
@@ -223,8 +182,8 @@ public partial class GoPrevisApp
         _timeDisplayButton.CustomMinimumSize=new Vector2(62,0);
         _scrub=new HSlider{MinValue=0,MaxValue=_duration,Step=1.0/_fps,SizeFlagsHorizontal=SizeFlags.ExpandFill};_scrub.ValueChanged+=v=>{if(!_refreshing)SetTime(v);};
         _durationField=Spin(.1,600,.1,_duration,true);_durationField.CustomMinimumSize=new Vector2(52,0);_durationField.SizeFlagsHorizontal=SizeFlags.ShrinkEnd;_durationField.TooltipText="Scene duration in seconds";_durationField.ValueChanged+=v=>{if(_refreshing||IsBusy)return;PushUndo();_duration=v;_scrub.MaxValue=v;_animationTimeRange.SetDocument(_duration,_fps);SetTime(Math.Min(_time,v));};
-        _fpsChoice=new OptionButton();FillFrameRates(_fpsChoice,"");SelectFps(_fpsChoice,_fps);_fpsChoice.TooltipText="Scene frame rate · more options in Project setup";_fpsChoice.ItemSelected+=i=>{if(!_refreshing)ChangeProjectFps(SelectedFps(_fpsChoice));};
-        var transport=Row(toStart,prevFrame,_play,nextFrame,prevKey,nextKey,_autoKeyButton,_timeDisplayButton,_timeLabel,Text("Len",10,true),_durationField,Text("fps",10,true),_fpsChoice,BuildCutTransport(),_scrub,Space(),_cutExportMenu=BuildCutExportMenu(),_shotsToggle=TransportBtn("Shots","Show or hide the shots of the film on the time axis",ToggleShotStrip,true));_scrub.Visible=_cutExportMenu.Visible=false;foreach(string state in new[]{"normal","hover"})_cutExportMenu.AddThemeStyleboxOverride(state,state=="hover"?tBtnHover:tBtnStyle);_cutExportMenu.AddThemeFontSizeOverride("font_size",11);_transportRow=transport;transport.AddThemeConstantOverride("separation",3);timelinePane.AddChild(CompactPanel(transport,5,2));
+        _timeStrip=new TimeStripView{App=this,CustomMinimumSize=new Vector2(120,20),SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ShrinkCenter,ClipContents=true,TooltipText="Time of the scene. Animate shows its keys, Cut its shots."};
+        var transport=Row(toStart,prevFrame,_play,nextFrame,prevKey,nextKey,_autoKeyButton,_timeDisplayButton,_timeLabel,Text("Len",10,true),_durationField,BuildCutTransport(),_timeStrip,_scrub,_transportSpace=Space());_scrub.Visible=false;_transportRow=transport;transport.AddThemeConstantOverride("separation",3);timelinePane.AddChild(CompactPanel(transport,5,2));
         _timeline=new TimelineView{App=this,CustomMinimumSize=new Vector2(0,150),SizeFlagsHorizontal=SizeFlags.ExpandFill};
         var timelineScroll=new ScrollContainer{SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled};timelineScroll.AddChild(_timeline);
         InstallAnimationWorkspace(timelinePane,timelineScroll);BuildAnimatedPropertyInspector();
@@ -232,7 +191,7 @@ public partial class GoPrevisApp
 
         _fileDialog=new FileDialog{Access=FileDialog.AccessEnum.Filesystem,UseNativeDialog=SystemFileWindows};void Chosen(string path){var action=_fileAction;_fileAction=null;_fileCancelled=null;_fileDialog.Hide();try{action?.Invoke(path);}catch(Exception ex){Error(ex.Message);}}_fileDialog.FileSelected+=Chosen;_fileDialog.DirSelected+=Chosen;_fileDialog.Canceled+=()=>{var cancelled=_fileCancelled;_fileCancelled=null;_fileAction=null;cancelled?.Invoke();};AddChild(_fileDialog);
         _message=new AcceptDialog{Title="GoPrevis"};AddChild(_message);
-        Resized+=ApplyResponsiveLayout;ApplyResponsiveLayout();Callable.From(ApplyResponsiveLayout).CallDeferred();
+        ArrangeWorkspace();Resized+=ApplyResponsiveLayout;ApplyResponsiveLayout();Callable.From(ApplyResponsiveLayout).CallDeferred();
     }
 
     StyleBoxFlat CompactStyle(Color color,int horizontal,int vertical)
@@ -246,41 +205,26 @@ public partial class GoPrevisApp
     void ApplyResponsiveLayout()
     {
         if(_layoutRoot==null)return;float width=GetViewportRect().Size.X,height=GetViewportRect().Size.Y;int breakpoint=width<1450?0:width<2150?1:2;
-        if(breakpoint!=_layoutBreakpoint)
-        {
-            _layoutBreakpoint=breakpoint;
-            if(_workspacePreset=="Layout")_layoutInspectorDock.CustomMinimumSize=new Vector2(breakpoint==0?270:286,0);
-        }
-        if(_workspacePreset=="Animate")
-        {
-            _layoutInspectorDock.CustomMinimumSize=new Vector2(262,0);
-            _layoutTimelinePane.CustomMinimumSize=new Vector2(0,Math.Clamp(height*.46f,280,560));
-        }
-        else if(_workspacePreset=="Camera")
-        {
-            float dualInspector=Math.Clamp(width*.34f,320,Math.Max(320,Math.Min(540,width-660)));
-            _layoutInspectorDock.CustomMinimumSize=new Vector2(dualInspector,0);
-            _layoutTimelinePane.CustomMinimumSize=new Vector2(0,Math.Clamp(height*.22f,220,310));
-        }
+        _layoutBreakpoint=breakpoint;
+        // The panels on the sides keep their places from Set to Animate; only the time axis opens.
+        if(!CutMode)_layoutInspectorDock.CustomMinimumSize=new Vector2(breakpoint==0?270:286,0);
+        if(SetMode)_layoutTimelinePane.CustomMinimumSize=Vector2.Zero;
         else if(CutMode)
         {
             _layoutInspectorDock.CustomMinimumSize=new Vector2(width<1450?250:width<2150?290:340,0);
             _layoutTimelinePane.CustomMinimumSize=new Vector2(0,Math.Clamp(height*.27f,220,420)+(_sounds.Count>0?_soundPanel!.CustomMinimumSize.Y:0));
         }
-        else
-        {
-            _layoutTimelinePane.CustomMinimumSize=new Vector2(0,Math.Clamp(height*.30f,250,430));
-        }
-        if(!CutMode&&_shotStripPanel?.Visible==true&&_shots.Count>0)_layoutTimelinePane.CustomMinimumSize+=new Vector2(0,_shotStripPanel.CustomMinimumSize.Y);
-        ShowLeftDocks();FitCompactPreview();UpdateViewportToolbarCompact(width);UpdateCompactChrome();FitLibraryDock();
+        else _layoutTimelinePane.CustomMinimumSize=new Vector2(0,Math.Clamp(height*.46f,280,560));
+        if(AnimateMode&&_shotStripPanel?.Visible==true&&_shots.Count>0)_layoutTimelinePane.CustomMinimumSize+=new Vector2(0,_shotStripPanel.CustomMinimumSize.Y);
+        ShowLeftDocks();FitCameraMonitor();UpdateViewportToolbarCompact(width);UpdateCompactChrome();FitLibraryDock();
     }
     const float TreeMinimumWidth=200;
     /// <summary>The scene tree stays in view and the library opens next to it. A narrow window has room for one of them.</summary>
     void ShowLeftDocks()
     {
         if(_layoutTreeDock==null||_layoutLibraryDock==null)return;
-        float width=GetViewportRect().Size.X;bool library=_category!="Outliner",room=_workspacePreset!="Animate"||width>=1280;
-        _layoutLibraryDock.Visible=room&&library;_layoutTreeDock.Visible=room&&(!library||width>=1450);
+        float width=GetViewportRect().Size.X;bool library=_category!="Outliner";
+        _layoutLibraryDock.Visible=library;_layoutTreeDock.Visible=!library||width>=1450;
         if(CutMode){_layoutTreeSplit.SplitOffsets=new[]{(int)(LibraryPrefs.CutCamerasWidth>0?LibraryPrefs.CutCamerasWidth:width<1450?250:width<2150?340:430)};return;}
         float tree=LibraryPrefs.TreeWidth>0?LibraryPrefs.TreeWidth:width<1450?238:width<2150?270:330;
         _layoutTreeSplit.SplitOffsets=new[]{(int)tree};
@@ -288,7 +232,7 @@ public partial class GoPrevisApp
     /// <summary>Sizes the Library dock. Expanded, it takes the width the 3D view and the inspector can spare, so the row never grows wider than the window.</summary>
     void FitLibraryDock()
     {
-        if(_layoutRoot==null)return;float width=GetViewportRect().Size.X,compact=width<1450?238:width<2150?260:280,wanted=compact;
+        if(_layoutRoot==null)return;_libraryTabs.Columns=_libraryExpanded?6:3;float width=GetViewportRect().Size.X,compact=width<1450?238:width<2150?260:280,wanted=compact;
         if(_libraryExpanded)
         {
             // The rest of the row is measured: the inspector and the viewport toolbar change their minimum width with the workspace and the selection.
@@ -297,6 +241,5 @@ public partial class GoPrevisApp
         }
         if(_layoutLibraryDock.CustomMinimumSize.X!=wanted)_layoutLibraryDock.CustomMinimumSize=new Vector2(wanted,0);
     }
-    void FitCompactPreview(){if(_previewAspect==null||_previewAspect.Size.X<1)return;float height=Math.Min(280,Mathf.Round(_previewAspect.Size.X/ProjectAspect));if(Math.Abs(_previewAspect.CustomMinimumSize.Y-height)>.5f)_previewAspect.CustomMinimumSize=new Vector2(0,height);_previewAspect.Ratio=ProjectAspect;}
     void UpdateCompactChrome(){if(_finishPathButton!=null)_finishPathButton.Visible=_drawingPath;}
 }

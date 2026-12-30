@@ -1,3 +1,15 @@
+# Development after 0.34.6 — Set, Animate and Cut, and one place for every button
+
+- **Set, Animate and Cut** in the middle of the header, also with Ctrl+1, Ctrl+2 and Ctrl+3, take the place of the menu with Layout, Animate, Camera and Cut. Set has time as a slim strip; Animate opens the time axis and leaves the panels, the selection and the view where they were. The former names still work in `set_workspace`.
+- **The active camera** with its lens, key and picture is in the corner of the 3D view, or large beside it, and no longer above the properties of an object that has nothing to do with it.
+- **Doubled controls are gone**: one way through the camera and one back, one View menu and one Add menu that open from two places, one Export menu. The rail on the left, the buttons for shots in Animate, the frame rate beside the transport and the pills under the compass were removed; what they did is in these menus, in Cut, in the library and in Project setup.
+- The working view returns exactly where it was after looking through a camera. Before, it was reset.
+- `--workspaces-test`, new, 55 checks with mouse and key events: the three workspaces, the strip of time, the camera picture in three sizes and three formats, menus that must be the same, buttons that must be there once, and three window sizes.
+- `set_workspace` takes `cameraPicture`; agents read about the workspaces in the program guide. No provider was asked.
+- Passed after the change: `--cut-test`, `--agent-cut-test`, `--time-axis-test`, `--scene-tree-test`, `--library-browser-test`, `--simple-ui-test`, `--ux-clickthrough`, `--project-setup-test`, `--project-files-test`, `--film-camera-test`, `--features-test`, `--interaction-test`, `--shots-test`, `--sound-test`, `--timeline-workflow-test`, `--animation-editing-test`, `--property-animation-test`, `--editor-refinements-test`, `--scene-settings-test`, `--history-test`, `--camera-reference-test`, `--camera-tracking-test`, `--states-test` and `--mcp-endpoint-test`. Those that work on the time axis now start in Animate.
+- On a copy of a production project with 107 cameras a step of the playhead takes 37 to 45 ms in Set, 48 ms in Animate and 39 ms in Cut.
+- The format of projects stays 14.
+
 # Development after 0.34.6 — the Cut workspace, and the cut in the hands of agents
 
 - **Cut** is a workspace for the film: cameras as pictures, the film through them, the properties of the current shot, and only shots and sounds below. No function was taken out of the other workspaces.

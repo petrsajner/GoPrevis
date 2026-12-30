@@ -117,7 +117,7 @@ public partial class GoPrevisApp
     {
         if (_timeRuler == null || !IsInsideTree()) return;
         void Label(Control? child, float y, float height) { if (child?.GetParent() is Control lane) { child.Position = new Vector2(4, y); child.Size = new Vector2(Math.Max(1, TimeColumnIn(lane).Position.X - 10), height); } }
-        Label(_shotButtons, 2, (_shotStrip?.CustomMinimumSize.Y ?? 26) > 40 ? 44 : 21); Label(_animationNavigationControls, 1, 22);
+        Label(_shotButtons, 2, 21); Label(_animationNavigationControls, 1, 22);
         if (_workAreaToggle?.GetParent() == _timeRuler) { var size = _workAreaToggle.GetCombinedMinimumSize(); _workAreaToggle.Size = new Vector2(size.X, 20); _workAreaToggle.Position = new Vector2(TimeColumnIn(_timeRuler).Position.X - size.X - 6, 1); }
         RedrawTimeAxis();
     }
@@ -145,10 +145,12 @@ public partial class GoPrevisApp
         var popup = menu.GetPopup();
         for (int i = 0; i < AnimationShowChoices.Length; i++) { popup.AddRadioCheckItem(AnimationShowChoices[i].Text, i); popup.SetItemTooltip(i, AnimationShowChoices[i].Tip); }
         popup.AddSeparator(); popup.AddItem("Expand all", 10); popup.AddItem("Expand animated properties", 11); popup.AddItem("Collapse all", 12);
-        popup.AddSeparator(); popup.AddCheckItem("Separate track for every motion, path and pose", 20);
+        popup.AddSeparator(); popup.AddCheckItem("Separate track for every motion, path and pose", 20); popup.AddCheckItem("Shots of the film", 21);
+        popup.AboutToPopup += () => popup.SetItemChecked(popup.GetItemIndex(21), _shotStripPanel?.Visible == true);
         popup.IdPressed += id =>
         {
             if (id == 20) SetAnimationWorkspaceMode(_animationWorkspaceMode == "Clips" ? "Dope sheet" : "Clips");
+            else if (id == 21) ToggleShotStrip();
             else if (id >= 10) ExpandAnimationRows((int)id - 10);
             else ChooseAnimationRows((int)id);
         };

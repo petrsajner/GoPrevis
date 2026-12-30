@@ -34,7 +34,7 @@ public partial class GoPrevisApp
                 var size=_layoutCameraPreview.Size;Check(size.Y>0&&Math.Abs(size.X/size.Y-ProjectAspect)<.03,format.Name+" preview uses the actual project aspect");
             }
             foreach(int fps in new[]{12,15,24,25,30,37})
-            {ChangeProjectFps(fps);Check(_fps==fps&&Math.Abs(_scrub.Step-1.0/fps)<.00001&&Math.Abs(SelectedFps(_fpsChoice)-fps)<1e-9,fps+" fps is selectable and controls timeline sampling");}
+            {ChangeProjectFps(fps);Check(_fps==fps&&Math.Abs(_scrub.Step-1.0/fps)<.00001&&_projectSetupButton!.Text.EndsWith(FrameRates.Label(_fps)),fps+" fps is selectable and controls timeline sampling");}
             var before=SnapshotProjectSetup();bool rejected=false;try{ApplyProjectSetup(new ProjectSetupData{Width=777});}catch(ArgumentException){rejected=true;}
             Check(rejected&&ProjectResolution==new Vector2I(before.Width,before.Height),"invalid odd dimensions fail before changing the project");
             var gate=AspectGate(new Vector2(1600,900),9f/16);Check(Math.Abs(gate.Size.X/gate.Size.Y-9f/16)<.00001&&gate.Position.X>0,"portrait camera gate is exact inside a landscape viewport");
@@ -46,7 +46,7 @@ public partial class GoPrevisApp
             Check((_editorCamera.CullMask&CameraReferenceLayer)==0,"the working orbit camera cannot see the reference layer");
             string projectFile=Path.Combine(output,"reference-scene.previs");SaveTo(projectFile);var serialized=JsonSerializer.Deserialize<ProjectData>(File.ReadAllText(projectFile))!;
             Check(serialized.Setup.Width==512&&serialized.Fps==37&&!Path.IsPathRooted(serialized.Cameras.Single(camera=>camera.Id==serialized.ActiveCameraId).Reference.Path)&&File.Exists(Path.Combine(output,serialized.Cameras.Single(camera=>camera.Id==serialized.ActiveCameraId).Reference.Path)),"portable projects bundle the original reference and custom frame rate");
-            LoadProjectFromPath(projectFile);await ReferenceReady();Check(ProjectResolution==new Vector2I(512,512)&&_fps==37&&SelectedFps(_fpsChoice)==37,"custom frame rate, aspect and reference reopen correctly");
+            LoadProjectFromPath(projectFile);await ReferenceReady();Check(ProjectResolution==new Vector2I(512,512)&&_fps==37,"custom frame rate, aspect and reference reopen correctly");
             BuildShotExportDialog();SelectFps(_shotExportFps,_fps," fps");Check(ShotExportDimensions(0)==ProjectResolution&&Math.Abs(ShotExportDimensions(1).X/(float)ShotExportDimensions(1).Y-ProjectAspect)<.00001,"export dimensions start from the project and keep its aspect when scaled");
             ApplyProjectSetup(new ProjectSetupData{Width=2582,Height=1080});
             Check(ShotExportDimensions(1)==new Vector2I(1292,540),"Half export on 2582x1080 scales cleanly to even 1292x540 instead of falling back to full size");
@@ -63,13 +63,14 @@ public partial class GoPrevisApp
                 var cube=AddObject("box",Vector3.Zero,"Opaque foreground");Select(cube);SetSelectedObjectColor(new Color(.5f,.5f,.5f));
                 var display=SnapshotSceneSettings();display.GroundVisible=false;display.ObjectLabelsVisible=false;display.BackgroundColor=new[]{.025f,.055f,.16f,1f};ApplySceneSettings(display);SetTime(0);
                 string baselinePath=Path.Combine(output,"export-no-reference.png");var off=ActiveCameraReference.ValidatedCopy();off.Enabled=false;ApplyActiveCameraReference(off);await Settle();await RenderFrame(baselinePath);using var clean=Image.LoadFromFile(baselinePath);
-                var on=ActiveCameraReference.ValidatedCopy();on.Enabled=true;ApplyActiveCameraReference(on);TogglePilot();await Settle(8);
+                var on=ActiveCameraReference.ValidatedCopy();on.Enabled=true;ApplyActiveCameraReference(on);await Settle(8);
                 using(var preview=_previewViewport.GetTexture().GetImage())
                 {
                     preview.SavePng(Path.Combine(output,"reference-camera-preview.png"));var background=preview.GetPixel(8,8);var foreground=preview.GetPixel(preview.GetWidth()/2,preview.GetHeight()/2);
                     Check(background.R>.9f&&background.B>.9f&&background.G<.1f,"camera preview pixels show the reference image behind the 3D scene");
                     Check(Difference(foreground,clean.GetPixel(256,256))<.08f,"opaque 3D objects stay unchanged rather than being faded under a reference overlay");
                 }
+                TogglePilot();await Settle(8);
                 using(var main=_sceneViewport.GetTexture().GetImage())
                 {
                     var mainGate=AspectGate(new Vector2(main.GetWidth(),main.GetHeight()),ProjectAspect);var p=mainGate.Position+mainGate.Size*.08f;var background=main.GetPixel((int)p.X,(int)p.Y);

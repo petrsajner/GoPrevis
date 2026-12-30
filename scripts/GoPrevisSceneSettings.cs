@@ -45,7 +45,7 @@ public partial class GoPrevisApp
             var color=gridMaterial.AlbedoColor;color.A=next.GroundOpacity;gridMaterial.AlbedoColor=color;
             gridMaterial.Transparency=next.GroundOpacity<.9999f?BaseMaterial3D.TransparencyEnum.Alpha:BaseMaterial3D.TransparencyEnum.Disabled;
         }
-        RefreshAllObjectLabels();RefreshSceneSettingsControls();RefreshViewportViewMenu();RefreshViewportOverlaysMenu();_framing?.QueueRedraw();_previewGuides?.QueueRedraw();
+        RefreshAllObjectLabels();RefreshSceneSettingsControls();RefreshViewportViewMenu();_framing?.QueueRedraw();_previewGuides?.QueueRedraw();
     }
     void ChangeSceneSetting(Action<SceneSettingsData> edit)
     {

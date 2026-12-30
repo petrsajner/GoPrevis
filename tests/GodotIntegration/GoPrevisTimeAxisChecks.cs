@@ -130,8 +130,7 @@ public partial class GoPrevisApp
             foreach (var size in new[] { new Vector2I(1100, 700), new Vector2I(1600, 900), new Vector2I(2600, 1500) })
             {
                 GetWindow().ContentScaleFactor = 1; GetWindow().Size = size; await Settle(10); var view = GetViewportRect(); string at = $"at {size.X} × {size.Y}";
-                foreach (var control in new Control[] { _timeRuler!, _shotStripPanel!, _soundPanel!, _animationNavigator!, _shotsToggle!, _animationShowMenu!, _animationSearch!, _workAreaToggle! }) Check(control.IsVisibleInTree() && view.Grow(1).Encloses(control.GetGlobalRect()), (control.Name.ToString().StartsWith('@') ? control.GetType().Name : control.Name) + " stays in the window " + at);
-                Check(_shotsToggle!.Size.X >= _shotsToggle.GetThemeFont("font").GetStringSize(_shotsToggle.Text, fontSize: 11).X + 8, "the Shots button shows its whole text " + at);
+                foreach (var control in new Control[] { _timeRuler!, _shotStripPanel!, _soundPanel!, _animationNavigator!, _animationShowMenu!, _animationSearch!, _workAreaToggle! }) Check(control.IsVisibleInTree() && view.Grow(1).Encloses(control.GetGlobalRect()), (control.Name.ToString().StartsWith('@') ? control.GetType().Name : control.Name) + " stays in the window " + at);
                 Check(_animationDopePanel!.Size.Y >= 48, "at least two rows are visible " + at); Aligned(at); await Snap("window-" + size.X);
             }
             GD.Print("TIME_AXIS_OK checks=" + checks + " output=" + root); GetTree().Quit(0);

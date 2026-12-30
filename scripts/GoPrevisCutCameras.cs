@@ -179,7 +179,7 @@ public partial class GoPrevisApp
                     case 2: App.LookAtCutCamera(camera); App.CutHere(); break;
                     case 3: App.LookAtCutCamera(camera); App.AddShot(); break;
                     case 4: App.OpenRenameDialog("cam:" + camera.Id); break;
-                    case 5: App.ApplyWorkspacePreset("Layout"); App.SelectCamera(camera); break;
+                    case 5: App.ApplyWorkspacePreset("Set"); App.SelectCamera(camera); break;
                 }
             };
             menu.PopupHide += menu.QueueFree; menu.Position = (Vector2I)(GetScreenPosition() + position); menu.Popup();

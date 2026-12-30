@@ -143,25 +143,21 @@ public partial class GoPrevisApp
         await Settle();
         Check(_editorCamera.Projection == Camera3D.ProjectionType.Orthogonal && EditorViewPreset == "Top", "Clicking +Y on 3D Compass switches to Top orthographic view");
 
-        var projPos = CompassProjPillRect(_sceneContainer.Size).GetCenter();
-        SendViewportEvent(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true, Position = projPos });
-        SendViewportEvent(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = false, Position = projPos });
+        SendKey(Key.Kp5);
         await Settle();
-        Check(_editorCamera.Projection == Camera3D.ProjectionType.Perspective, "Clicking ORTHO pill under Compass switches in-place to Perspective");
+        Check(_editorCamera.Projection == Camera3D.ProjectionType.Perspective, "Numpad 5 switches in-place to Perspective");
 
-        var camPillPos = CompassCamPillRect(_sceneContainer.Size).GetCenter();
-        SendViewportEvent(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true, Position = camPillPos });
-        SendViewportEvent(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = false, Position = camPillPos });
+        _viewportCameraButton!.EmitSignal(BaseButton.SignalName.Pressed);
         await Settle();
-        Check(_pilot && !_viewportCompass!.Visible, "Clicking CAM pill enters camera view and hides 3D Compass");
+        Check(_pilot && !_viewportCompass!.Visible && _viewportCameraButton.ButtonPressed && !_workingViewButton!.ButtonPressed, "Through camera enters the camera view and hides the 3D Compass");
         SendKey(Key.Kp0);
         await Settle();
         Check(!_pilot && _viewportCompass!.Visible, "Numpad 0 exits camera view and restores 3D Compass");
 
         // Overlays sync check
         ChangeSceneSetting(s => s.ShowRuleOfThirds = true);
-        var ovlPopup = _viewportOverlaysMenu!.GetPopup();
-        Check(ovlPopup.IsItemChecked(ovlPopup.GetItemIndex(4)), "Overlays menu checkboxes stay live-synced with scene settings");
+        var ovlPopup = _viewportViewMenu!.GetPopup();
+        Check(ovlPopup.IsItemChecked(ovlPopup.GetItemIndex(10)), "View menu checkboxes stay live-synced with scene settings");
         ChangeSceneSetting(s => s.ShowRuleOfThirds = false);
 
         // Navigation Presets: Maya Alt+LMB orbit, Alt+MMB pan (NOT zoom!), Alt+RMB zoom (NOT context menu!)
@@ -291,7 +287,7 @@ public partial class GoPrevisApp
         _autoKeyButton.EmitSignal(BaseButton.SignalName.Pressed); // turn off Auto key
 
         // 6. Outliner full-height tab, Search, Lock Protection against real Viewport click, and Space key while Outliner focused
-        _tabs["Outliner"].EmitSignal(BaseButton.SignalName.Pressed);
+        ShowCategory("Outliner");
         await Settle();
         Check(_layoutTreeDock.Visible && !_layoutLibraryDock.Visible && _outliner.Size.Y >= 400, $"Outliner opens as dedicated full-height tab (height={_outliner.Size.Y:0})");
         Check(_layoutTreeDock.Size.X >= 235, $"The scene tree has a readable width by default (width={_layoutTreeDock.Size.X:0})");
@@ -334,22 +330,22 @@ public partial class GoPrevisApp
         SendKey(Key.K, ctrl: true);
         await Settle();
         Check(_commandPaletteWindow != null && _commandPaletteWindow.Visible, "Ctrl+K opens Command Palette");
-        _commandPaletteInput!.Text = "Camera workspace";
-        RefreshCommandPaletteList("Camera workspace");
+        _commandPaletteInput!.Text = "Large camera picture";
+        RefreshCommandPaletteList("Large camera picture");
         await Snap("05-command-palette.png");
         ExecuteSelectedPaletteCommand();
         await Settle(4);
-        Check(!_commandPaletteWindow!.Visible && _workspacePreset == "Camera", "Running a Command Palette entry switches workspace and closes palette");
+        Check(!_commandPaletteWindow!.Visible && CameraMonitorBeside, "Running a Command Palette entry enlarges the camera picture and closes palette");
         await Snap("06-workspace-camera-dual.png");
 
         // Verify workspace survives window resize!
         ApplyResponsiveLayout();
         await Settle();
-        Check(_workspacePreset == "Camera" && _layoutInspectorDock.CustomMinimumSize.X >= 320, "Camera Dual-View workspace survives responsive resize");
+        Check(CameraMonitorBeside && _cameraMonitor!.Size.X >= 320, "the large camera picture beside the view survives responsive resize");
 
         ApplyWorkspacePreset("Animate");
         await Snap("07-workspace-animate.png");
-        ApplyWorkspacePreset("Layout");
+        ChooseCameraPicture("Small"); ApplyWorkspacePreset("Set");
         await Settle();
 
         // 8. Pose Helpers (Mirror L/R + Reset joint + Foot pins visual)
@@ -389,8 +385,8 @@ public partial class GoPrevisApp
         var p2 = ProjectWorldToViewport(g2.Node.GlobalPosition);
         var p3 = ProjectWorldToViewport(g3.Node.GlobalPosition);
         var pOut = ProjectWorldToViewport(gOut.Node.GlobalPosition);
-        var boxMin = p1.Min(p2).Min(p3) - new Vector2(36, 36);
-        var boxMax = p1.Max(p2).Max(p3) + new Vector2(36, 36);
+        var boxMin = p1.Min(p2).Min(p3) - new Vector2(80, 80);
+        var boxMax = p1.Max(p2).Max(p3) + new Vector2(80, 80);
         // Start drag from empty corner outside all objects
         var marqueeStart = new Vector2(Math.Max(14, boxMin.X), Math.Max(14, boxMin.Y));
         var marqueeEnd = new Vector2(Math.Min(_sceneContainer.Size.X - 14, boxMax.X), Math.Min(_sceneContainer.Size.Y - 14, boxMax.Y));

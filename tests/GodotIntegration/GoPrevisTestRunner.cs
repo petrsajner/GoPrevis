@@ -12,6 +12,8 @@ public partial class GoPrevisApp
     bool TryRunTestArguments()
     {
         var args = OS.GetCmdlineUserArgs();
+        // These work on the time axis, which is open in Animate.
+        if (args.Any(a => a is "--time-axis-test" or "--timeline-workflow-test" or "--timeline-delete-test" or "--animation-editing-test" or "--property-animation-test" or "--editor-refinements-test" or "--simple-ui-test" or "--interaction-test" or "--shots-test" or "--sound-test" or "--features-test" or "--smoke-test")) ApplyWorkspacePreset("Animate");
         if (args.Contains("--large-scene-history-test")) _ = RunLargeSceneHistoryCheck();
         else if (args.Contains("--speed-test")) _ = RunSpeedChecksAndQuit();
         else if (args.Contains("--film-camera-test")) _ = RunFilmCameraChecksAndQuit();
@@ -23,6 +25,7 @@ public partial class GoPrevisApp
         else if (args.Contains("--reach-test")) _ = RunReachChecksAndQuit();
         else if (args.Contains("--hand-over-test")) _ = RunHandOverChecksAndQuit();
         else if (args.Contains("--sound-test")) _ = RunSoundChecksAndQuit();
+        else if (args.Contains("--workspaces-test")) _ = RunWorkspacesChecksAndQuit();
         else if (args.Contains("--shots-test")) _ = RunShotsChecksAndQuit();
         else if (args.Contains("--reliability-test")) _ = RunReliabilityChecksAndQuit();
         else if (args.Contains("--anka-mcp-test")) _ = RunAnkaMcpChecksAndQuit();

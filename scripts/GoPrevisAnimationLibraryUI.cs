@@ -101,6 +101,7 @@ public partial class GoPrevisApp
     }
     void OpenAnimationLibraryEditingTarget()
     {
+        ShowTimeline();
         ClearTimelinePropertyReveal();
         _animationSelectedChannels.Clear();
         if(_animationSearch!=null)_animationSearch.Text="";

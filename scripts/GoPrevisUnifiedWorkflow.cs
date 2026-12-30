@@ -6,7 +6,7 @@ namespace GoPrevis;
 
 public partial class GoPrevisApp
 {
-    Button _arrangeButton=null!,_moveToolButton=null!,_rotateToolButton=null!,_scaleToolButton=null!,_gizmoSpaceButton=null!,_gizmoSnapButton=null!,_frameToolButton=null!,_inspectorBack=null!;
+    Button _arrangeButton=null!,_moveToolButton=null!,_rotateToolButton=null!,_scaleToolButton=null!,_gizmoSpaceButton=null!,_gizmoSnapButton=null!,_inspectorBack=null!;
     bool _viewportToolbarCompact;
     Label _inspectorContext=null!;
     bool _arrangeDragging,_arrangeGestureStarted;
@@ -72,12 +72,11 @@ public partial class GoPrevisApp
         _drawPathButton.Text="Path";_drawPathButton.TooltipText="Draw a travel path on the ground for the selected object.";ApplyCompact(_drawPathButton);
         ApplyCompact(_finishPathButton);
 
-        _frameToolButton=ToolBtn("Frame","Frame selected object (F).",FrameSelected,false);
-        _viewportCameraButton=ToolBtn("Camera","Enter or exit the active shot camera (Numpad 0).",TogglePilot);
+        _workingViewButton=ToolBtn("Working view","Look around the scene freely (Numpad 0 switches).",()=>{if(_pilot)TogglePilot();else RefreshUnifiedWorkflow();});
+        _viewportCameraButton=ToolBtn("Through camera","See and move the active camera (Numpad 0 switches).",()=>{if(!_pilot)TogglePilot();else RefreshUnifiedWorkflow();});
         var viewMenu=(MenuButton)BuildViewportViewMenu();ApplyCompact(viewMenu);
-        var overlaysMenu=(MenuButton)BuildViewportOverlaysMenu();ApplyCompact(overlaysMenu);
-        var sep1=new VSeparator();var sep2=new VSeparator();
-        var bar=Row(_arrangeButton,_moveToolButton,_rotateToolButton,_scaleToolButton,_gizmoSpaceButton,_gizmoSnapButton,sep1,_poseToolbarButton,_drawPathButton,_finishPathButton,Space(),_frameToolButton,viewMenu,_viewportCameraButton,sep2,overlaysMenu);
+        var sep1=new VSeparator();
+        var bar=Row(_arrangeButton,_moveToolButton,_rotateToolButton,_scaleToolButton,_gizmoSpaceButton,_gizmoSnapButton,sep1,_poseToolbarButton,_drawPathButton,_finishPathButton,Space(),_workingViewButton,_viewportCameraButton,viewMenu);
         bar.AddThemeConstantOverride("separation",2);
         RefreshUnifiedWorkflow();
         return bar;
@@ -92,7 +91,7 @@ public partial class GoPrevisApp
         var normal=CompactStyle(new Color("222228"),padX,4);
         var hover=CompactStyle(new Color("303039"),padX,4);
         var pressed=CompactStyle(new Color("383045"),padX,4);pressed.BorderColor=new Color("706185");pressed.SetBorderWidthAll(1);
-        foreach(var b in new Button?[]{_arrangeButton,_moveToolButton,_rotateToolButton,_scaleToolButton,_gizmoSpaceButton,_gizmoSnapButton,_poseToolbarButton,_drawPathButton,_finishPathButton,_frameToolButton,_viewportCameraButton,_viewportViewMenu,_viewportOverlaysMenu})
+        foreach(var b in new Button?[]{_arrangeButton,_moveToolButton,_rotateToolButton,_scaleToolButton,_gizmoSpaceButton,_gizmoSnapButton,_poseToolbarButton,_drawPathButton,_finishPathButton,_workingViewButton,_viewportCameraButton,_viewportViewMenu})
         {
             if(b==null)continue;
             b.AddThemeFontSizeOverride("font_size",fontSize);
@@ -106,8 +105,6 @@ public partial class GoPrevisApp
         if(_scaleToolButton!=null)_scaleToolButton.Text=compact?"R":"Scale";
         if(_poseToolbarButton!=null)_poseToolbarButton.Text=compact?"Pos":"Pose";
         if(_drawPathButton!=null)_drawPathButton.Text=compact?"Pth":"Path";
-        if(_frameToolButton!=null)_frameToolButton.Text=compact?"F":"Frame";
-        if(_viewportOverlaysMenu!=null)_viewportOverlaysMenu.Text=compact?"Ovl":"Overlays";
         RefreshUnifiedWorkflow();
         RefreshViewportViewMenu();
     }
@@ -119,7 +116,11 @@ public partial class GoPrevisApp
         if(_scaleToolButton!=null)_scaleToolButton.ButtonPressed=!_poseEditing&&_transformTool==TransformToolMode.Scale;
         if(_gizmoSpaceButton!=null)_gizmoSpaceButton.Text=_gizmoLocalSpace?(_viewportToolbarCompact?"Loc":"Local"):(_viewportToolbarCompact?"Wld":"World");
         if(_gizmoSnapButton!=null){_gizmoSnapButton.ButtonPressed=_gizmoSnapEnabled;_gizmoSnapButton.Text=_viewportToolbarCompact?"Snp":"Snap";}
-        if(_viewportCameraButton!=null){_viewportCameraButton.ButtonPressed=_pilot;_viewportCameraButton.Text=_pilot?(_viewportToolbarCompact?"Exit":"Exit cam"):(_viewportToolbarCompact?"Cam":"Camera");}
+        if(_workingViewButton!=null&&_viewportCameraButton!=null)
+        {
+            _workingViewButton.SetPressedNoSignal(!_pilot);_viewportCameraButton.SetPressedNoSignal(_pilot);
+            (_workingViewButton.Text,_viewportCameraButton.Text)=_viewportToolbarCompact?("Free","Camera"):("Working view","Through camera");
+        }
         if(_drawPathButton!=null)_drawPathButton.Visible=_drawingPath||_selected!=null;
         if(_inspectorContext!=null)
         {

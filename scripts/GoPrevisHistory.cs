@@ -10,8 +10,8 @@ public partial class GoPrevisApp
     Button? _undoButton, _redoButton;
     HBoxContainer BuildHistoryControls()
     {
-        _undoButton=Button("↶ Undo",()=>{GetViewport().GuiReleaseFocus();Undo();});
-        _redoButton=Button("↷ Redo",()=>{GetViewport().GuiReleaseFocus();Redo();});
+        _undoButton=Button("↶",()=>{GetViewport().GuiReleaseFocus();Undo();});
+        _redoButton=Button("↷",()=>{GetViewport().GuiReleaseFocus();Redo();});
         _undoButton.TooltipText="Undo the last edit (Ctrl+Z)";
         _redoButton.TooltipText="Redo the last undone edit (Ctrl+Shift+Z or Ctrl+Y)";
         var controls=Row(_undoButton,_redoButton);controls.AddThemeConstantOverride("separation",3);

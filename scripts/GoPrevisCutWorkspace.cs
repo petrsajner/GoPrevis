@@ -9,8 +9,7 @@ namespace GoPrevis;
 public partial class GoPrevisApp
 {
     bool CutMode => _workspacePreset == "Cut";
-    Control? _layoutRail, _viewportToolbarPanel, _layoutInspectorBody, _cutTitlePanel, _cutShotPanel, _cutCameraPanel, _cutTransport;
-    MenuButton? _cutExportMenu;
+    Control? _viewportToolbarPanel, _layoutInspectorBody, _cutTitlePanel, _cutShotPanel, _cutCameraPanel, _cutTransport;
     Button? _prevKeyButton, _nextKeyButton, _cutViewButton, _cutUseButton;
     Label? _cutTitle, _cutTitleCamera, _cutFilmTime, _cutShotTitle, _cutShotHint;
     VBoxContainer? _cutShotFields;
@@ -19,7 +18,6 @@ public partial class GoPrevisApp
     OptionButton? _cutShotCamera, _cutShotState;
     Label? _cutShotStateLabel;
     SpinBox? _cutShotStart, _cutShotEnd, _cutShotLength, _cutShotPlace;
-    Action? _cutRestoreView;
     bool _cutTookPilot, _cutLaneWasShown, _refreshingCut;
     string _cutCategory = "", _cutTypingIn = "";
     List<string> _cutSelection = new();
@@ -44,41 +42,28 @@ public partial class GoPrevisApp
         _cutCategory = _category; if (_category != "Outliner") ShowCategory("Outliner");
         _cutLaneWasShown = _shotStripPanel!.Visible; _shotStripPanel.Visible = true;
         _cutTookPilot = !_pilot; if (!_pilot) LookThroughCamera();
-        _cutFollowedTime = double.NaN; ArrangeCutPanels(); FitAnimationShot();
+        _cutFollowedTime = double.NaN; ArrangeWorkspace(); FitAnimationShot();
         if (_shots.Count > 0 && ShotAtPlayhead() == null) GoToShot(CurrentShot ?? _shots[0], (CurrentShot ?? _shots[0]).Start);
         UpdateCutWorkspace();
     }
     void LeaveCut()
     {
         SetPlaying(false); _cutTypingIn = "";
-        if (_cutTookPilot && _pilot) { TogglePilot(); _cutRestoreView?.Invoke(); }
-        _cutRestoreView = null; _shotStripPanel!.Visible = _cutLaneWasShown; ArrangeCutPanels();
+        if (_cutTookPilot && _pilot) TogglePilot();
+        _shotStripPanel!.Visible = _cutLaneWasShown; ArrangeWorkspace();
         if (_cutCategory != "Outliner" && _category == "Outliner") ShowCategory(_cutCategory);
         var selected = _entries.Where(e => _cutSelection.Contains(e.Data.Id)).ToList();
         if (selected.Count > 0) SelectEntries(selected, ""); else if (_cutCameraWasSelected && _cameras.FirstOrDefault(c => c.Rig == _shot) is { } camera) SelectCamera(camera);
         _cutSelection.Clear();
     }
-    /// <summary>Shows what belongs to the workspace and hides the rest. The panels themselves stay as they were.</summary>
-    void ArrangeCutPanels()
-    {
-        bool cut = CutMode;
-        foreach (var control in new Control?[] { _layoutRail, _viewportToolbarPanel, _layoutInspectorBody, _layoutOutlinerSection, _shotButtons, _shotsToggle }) if (control != null) control.Visible = !cut;
-        foreach (var control in new Control?[] { _cutTitlePanel, _cutShotPanel, _cutCameraPanel, _cutTransport, _cutExportMenu }) if (control != null) control.Visible = cut;
-        if (_prevKeyButton != null && _nextKeyButton != null)
-        {
-            (_prevKeyButton.Text, _nextKeyButton.Text) = cut ? ("«|", "|»") : ("«◆", "◆»");
-            _prevKeyButton.TooltipText = cut ? "Previous cut ([ or Alt+Left)" : "Previous keyframe ([ or Alt+Left)"; _nextKeyButton.TooltipText = cut ? "Next cut (] or Alt+Right)" : "Next keyframe (] or Alt+Right)";
-        }
-        RefreshPreviewRendering(); SetAnimationWorkspaceMode(_animationWorkspaceMode); FitShotLane(); QueueTimeAxisLayout();
-    }
     void RefreshPreviewRendering() => _previewViewport.RenderTargetUpdateMode = _previewAspect!.Visible && !CutMode ? SubViewport.UpdateMode.Always : SubViewport.UpdateMode.Disabled;
 
-    void LookThroughCamera() { if (_pilot) return; _cutRestoreView = KeepEditorView(); TogglePilot(); }
+    void LookThroughCamera() { if (!_pilot) TogglePilot(); }
     /// <summary>Leaves the camera to look around the scene, or returns to it.</summary>
     void ToggleCutView()
     {
         SetPlaying(false);
-        if (_pilot) { TogglePilot(); _cutRestoreView?.Invoke(); Status("Working view. + From view makes a camera here."); }
+        if (_pilot) { TogglePilot(); Status("Working view. + From view makes a camera here."); }
         else { LookThroughCamera(); Status("Looking through " + ActiveCameraName + "."); }
     }
 
@@ -106,14 +91,6 @@ public partial class GoPrevisApp
         var add = CutButton("+ Shot", AddShot); add.TooltipText = "Add a shot of the camera you are looking through. It fills the empty part at the playhead, the In/Out range, or the part after the last shot.";
         _cutTransport = Row(cut, add); _cutTransport.Visible = false; return _cutTransport;
     }
-    MenuButton BuildCutExportMenu()
-    {
-        var more = new MenuButton { Text = "Export ⌄", FocusMode = FocusModeEnum.None, TooltipText = "Export the cut" }; var popup = more.GetPopup();
-        popup.AddItem("All shots and the cut…", 0); popup.AddItem("Storyboard PDF…", 1); popup.AddItem("Edit list (EDL)…", 2);
-        popup.IdPressed += id => { if (OperationRunning()) return; if (id == 0) OpenAllShotsExport(); else if (id == 1) ChooseStoryboardFile(); else ChooseEdlFile(); };
-        return more;
-    }
-
     /// <summary>Properties of the current shot. Every change is made at once and can be undone.</summary>
     Control BuildCutShotPanel()
     {
