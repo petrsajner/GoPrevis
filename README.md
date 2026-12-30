@@ -1,5 +1,7 @@
 # GoPrevis 0.22.0 Alpha - Fast 3D previs for AI video
 
+Version **0.34.4** teaches **AI Director** groups, domes with editable values, followed points and hand-overs, and keeps parts in place when they change groups that move.
+
 Version **0.34.3** keeps objects where they stand at the playhead when an agent disconnects a followed point or removes a moving group.
 
 Version **0.34.2** lets an object **follow a point** of another one: a finial stays on the top of a dome while its height is dragged, without a script. [Python SDK](docs/PYTHON-SDK.md#a-dome-that-stays-editable)

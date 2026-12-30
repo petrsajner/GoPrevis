@@ -1,4 +1,4 @@
-# Development after 0.34.3 — parts of moving groups
+# GoPrevis 0.34.4 Alpha — AI Director with groups, domes and hand-overs
 
 Verified on Windows x64 from source, with the tests of these corrections and of the parts they touch.
 
