@@ -84,7 +84,7 @@ public partial class GoPrevisApp
             var view = new SubViewport
             {
                 Size = new Vector2I(Setup.RenderWidth, Setup.RenderHeight), World3D = _app._sceneViewport.World3D, RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled,
-                PositionalShadowAtlasSize = smoothEdges ? 2048 : 0, Msaa3D = smoothEdges ? Viewport.Msaa.Msaa4X : Viewport.Msaa.Disabled
+                PositionalShadowAtlasSize = smoothEdges ? 2048 : ControlPassRenderer.ShadowAtlasSize, Msaa3D = smoothEdges ? Viewport.Msaa.Msaa4X : Viewport.Msaa.Disabled
             };
             _app.AddChild(view);
             var camera = new Camera3D { Current = true, CullMask = 1 }; view.AddChild(camera);

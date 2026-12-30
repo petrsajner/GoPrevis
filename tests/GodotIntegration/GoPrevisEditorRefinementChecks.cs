@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 
 namespace GoPrevis;
@@ -137,6 +138,61 @@ public partial class GoPrevisApp
                     Check(ShadowPixels(exportWithout,exportWith)>50,light.Data.Kind+" shadows survive the actual shot exporter, including its first frame");
                     Check(File.ReadAllBytes(Directory.GetFiles(Path.Combine(unshadowed,"depth"),"*.png").Single()).SequenceEqual(File.ReadAllBytes(Directory.GetFiles(Path.Combine(shadowed,"depth"),"*.png").Single())),light.Data.Kind+" shadow switch does not contaminate the geometric depth pass");
                 }
+                // Every pass that carries data has to be the same with a shadow as without it, also with a person behind a wall and many lights.
+                var person=AddObject("actor",new Vector3(-2.1f,0,-1));var wall=AddObject("box",new Vector3(1.2f,0,.6f));wall.Data.Scale=new[]{3f,4f,.2f};
+                point.Data.Light!.Enabled=true;directional.Data.Light!.Enabled=false;ApplySceneLight(directional);
+                async Task<(Dictionary<string,byte[]> Files,int Wall,int Person)> DataPasses(bool shadows,bool deep)
+                {
+                    foreach(var light in _entries.Where(e=>e.Data.Kind=="point_light")){light.Data.Light!.Shadows=shadows;ApplySceneLight(light);}
+                    string target=Path.Combine(output,"data-"+_entries.Count(e=>e.Data.Kind=="point_light")+(shadows?"-shadow":"")+(deep?"-16":""));
+                    await using(var renderer=new FrameRenderer(this,new FrameRenderPlan{Directory=target,Width=320,Height=180,Fps=1,Passes=new[]{"normal","segmentation","depth","pose"},Depth16=deep,MaskObjects=new[]{((Node)wall.Node,Colors.Red),((Node)person.Node,Colors.Green)}}))
+                    {for(int i=0;i<2;i++)await renderer.RenderAsync(0,i,_cameras.Single(),default);await renderer.FinishAsync(default);}
+                    var camera=_cameras.Single();var setup=CameraProjectionMath.ResolveCameraSetup(camera.Rig.ShotCamera,camera.Rig.FocalLengthMm,320,180,ProjectAspect,"keep_width",camera.Rig.SensorWidthMm,camera.Rig.Shift);
+                    var seen=await MeasurePixelVisibilityAsync(camera,setup,new[]{wall.Data.Id,person.Data.Id},default);
+                    return(Directory.GetFiles(target,"*",SearchOption.AllDirectories).ToDictionary(f=>Path.GetRelativePath(target,f),File.ReadAllBytes),seen[wall.Data.Id].VisiblePixels,seen[person.Data.Id].VisiblePixels);
+                }
+                foreach(int lights in new[]{1,60})
+                {
+                    for(int i=1;i<lights;i++){AddSceneLight("point_light");_selected!.Data.Position=new[]{-4+i%11*.8f,3+i%3,-4+i/11*.8f};}
+                    SetTime(0);
+                    foreach(bool deep in new[]{false,true})
+                    {
+                        var plain=await DataPasses(false,deep);var with=await DataPasses(true,deep);string kind=lights+" point lights, "+(deep?16:8)+"-bit depth: ";
+                        Check(plain.Files.Count==10&&plain.Wall>500&&plain.Person>50,kind+"normals, masks, depth and pose of two frames are written, the wall and the person are seen");
+                        string[] changed=plain.Files.Where(f=>!f.Value.SequenceEqual(with.Files[f.Key])).Select(f=>f.Key).ToArray();
+                        Check(changed.Length==0,kind+"shadows change no data pass "+string.Join(", ",changed));
+                        Check(with.Wall==plain.Wall&&with.Person==plain.Person,kind+"query_visibility counts the same pixels ("+plain.Wall+"/"+plain.Person+" and "+with.Wall+"/"+with.Person+")");
+                    }
+                }
+                // The same through the tools of agents, and a batch an older version drew black.
+                string batchFolder=Path.Combine(output,"mcp"),cameraId=_cameras.Single().Id;
+                async Task<JsonObject> Tool(string name,JsonObject args)=>ParseMcpPayload(await CallMcpToolDirect(name,args));
+                async Task<JsonObject> Batch(string folder,bool resume=false)
+                {
+                    var state=await Tool("render_batch",new(){["expectedRevision"]=(await Tool("get_scene",new()))["revision"]!.GetValue<string>(),["outputDirectory"]=folder,["width"]=320,["height"]=180,["fps"]=24,["skipCompleted"]=resume,
+                        ["jobs"]=new JsonArray(new JsonObject{["id"]="data",["cameraId"]=cameraId,["frames"]=new JsonArray(0,1),["passes"]=new JsonArray("depth","segmentation","pose")},new JsonObject{["id"]="picture",["cameraId"]=cameraId,["frames"]=new JsonArray(0),["passes"]=new JsonArray("color")})});
+                    string id=state["jobId"]!.GetValue<string>();
+                    for(int i=0;i<600&&state["state"]!.GetValue<string>()=="running";i++){await Settle();state=await Tool("get_render_batch_status",new(){["jobId"]=id});}
+                    return state;
+                }
+                async Task<int> Seen()=>(await Tool("query_visibility",new(){["cameraId"]=cameraId,["time"]=0,["width"]=320,["height"]=180,["objectIds"]=new JsonArray(wall.Data.Id),["includePixelCoverage"]=true})).ToJsonString() is var text&&System.Text.RegularExpressions.Regex.Match(text,"\"visiblePixels\":(\\d+)") is {Success:true} match?int.Parse(match.Groups[1].Value):-1;
+                byte[][] Data(string folder)=>Directory.GetFiles(Path.Combine(folder,"data"),"*",SearchOption.AllDirectories).OrderBy(f=>f,StringComparer.Ordinal).Select(File.ReadAllBytes).ToArray();
+                async Task<int[]> Outdated()=>(await Tool("find_outdated_renders",new(){["manifest"]=batchFolder}))["jobs"]!.AsArray().Select(j=>j!["outdated"]!.AsArray().Count).ToArray();
+                foreach(var light in _entries.Where(e=>e.Data.Kind=="point_light")){light.Data.Light!.Shadows=false;ApplySceneLight(light);}
+                var plainBatch=await Batch(batchFolder+"-plain");int plainSeen=await Seen();
+                foreach(var light in _entries.Where(e=>e.Data.Kind=="point_light")){light.Data.Light!.Shadows=true;ApplySceneLight(light);}
+                var batch=await Batch(batchFolder);
+                Check(plainBatch["state"]!.GetValue<string>()=="completed"&&batch["state"]!.GetValue<string>()=="completed"&&Data(batchFolder).Length==8&&Data(batchFolder).Zip(Data(batchFolder+"-plain")).All(p=>p.First.SequenceEqual(p.Second)),"render_batch draws the same depth, masks and pose with shadows of point lights as without them");
+                int seenNow=await Seen();Check(seenNow>500&&seenNow==plainSeen,"query_visibility of an agent counts the same pixels with shadows ("+plainSeen+" and "+seenNow+")");
+                Check((await Outdated()).SequenceEqual(new[]{0,0}),"a new batch is up to date");
+                var again=await Batch(batchFolder,true);Check(again["jobs"]!.AsArray().All(j=>j!["state"]!.GetValue<string>()=="skipped_completed"),"skipCompleted keeps the finished jobs of a new batch");
+                string manifestPath=Path.Combine(batchFolder,"batch-manifest.json"),blackDepth=Path.Combine(batchFolder,"data","depth","000000.png");
+                var older=JsonNode.Parse(File.ReadAllText(manifestPath))!.AsObject();older.Remove("dataPassVersion");File.WriteAllText(manifestPath,older.ToJsonString());
+                using(var dark=Image.CreateEmpty(320,180,false,Image.Format.Rgb8))dark.SavePng(blackDepth);
+                Check((await Outdated()).SequenceEqual(new[]{2,0}),"find_outdated_renders names the data passes of an older version and leaves its colour picture alone");
+                again=await Batch(batchFolder,true);
+                Check(again["jobs"]!.AsArray().Select(j=>j!["state"]!.GetValue<string>()).SequenceEqual(new[]{"completed","skipped_completed"})&&File.ReadAllBytes(blackDepth).SequenceEqual(File.ReadAllBytes(Path.Combine(batchFolder+"-plain","data","depth","000000.png"))),"skipCompleted renders the black data passes of an older version again and keeps the colour picture");
+                Check((await Outdated()).SequenceEqual(new[]{0,0}),"after that the batch is up to date");
                 Select(point);ShowCategory("Objects");await Settle();GetViewport().GetTexture().GetImage().SavePng(Path.Combine(output,"editor-ui.png"));
             }
             passed=true;GD.Print("EDITOR_REFINEMENTS_OK checks="+checks+" output="+output);

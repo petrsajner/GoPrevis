@@ -1,3 +1,13 @@
+# Development after 0.34.6 — depth, masks and pose with shadows of point lights
+
+- **Depth pictures and object masks could be black, and pose showed joints that are behind something, where a point light casts shadows.** The view that draws these passes had no shadow atlas, and the engine then draws every mesh black, also with materials that take no light. Colour, normals and directional lights were right.
+- In exports and `render_batch` since 0.33.0, in the pixel coverage of `query_visibility` since 0.32.0. The atlas is now set in the one place all of them go through.
+- `render_batch` writes `dataPassVersion` to its manifest. `find_outdated_renders` names data passes of older manifests when the scene has a point light with shadows, and `skipCompleted` renders those jobs again.
+- `--editor-refinements-test` passes again, 59 checks: normals, masks, 8- and 16-bit depth and pose with 1 and 60 shadows are the same files as without shadows, and the same through the tools of agents, with a batch of an older version. With the fix taken out the check for 60 shadows failed on masks, depth and pose.
+- `--anka-mcp-test`, `--continuity-test` and `--shot-export-test` passed.
+- On a copy of a production project depth and masks of 24 cameras were compared with and without the fix: all are the same, so its pictures were not affected. Why its one light with shadows does not cause the fault was not looked into.
+- The message "Index sampler = 0 is out of bounds" when that project opens has another cause; it is still there.
+
 # Development after 0.34.6 — one time axis
 
 - **Shots, sounds, motions and keys share one axis**: one ruler, one playhead and one zoom. Shots lie over the part of the scene they film instead of one after another; their order in the film is a number, changed in the right-click menu or in the shot's details. Motions, paths, hand-overs and camera moves are bars on the rows of their objects.
@@ -5,7 +15,7 @@
 - `--time-axis-test`, new, 112 checks with mouse events sent to the window: the same moment at the same place in every lane over keys, curves and separate tracks, zoomed, after opening a project and in three window sizes; ruler, In/Out, trimming and sliding of shots, sounds, a motion and a key on the same row, retiming, the rows shown, search, pasting a motion, Undo.
 - Found by it and corrected: a dragged motion followed the real mouse instead of the event, Undo opened the row of the selected object, and the head of the playhead in the ruler stayed behind.
 - `--shots-test`, `--sound-test`, `--simple-ui-test`, `--timeline-delete-test`, `--timeline-workflow-test`, `--property-animation-test`, `--animation-editing-test`, `--hand-over-test`, `--interaction-test`, `--history-test`, `--correction-test`, `--animal-pose-test` and `--ux-clickthrough` passed. Checks that described the shot strip, the former toolbar and the Clips lane above the keys were changed to the new layout.
-- `--editor-refinements-test` fails, and fails the same way in the commit before this work: with a shadow of a point light the exported depth picture is black. Not corrected here.
+- `--editor-refinements-test` fails, and fails the same way in the commit before this work: with a shadow of a point light the exported depth picture is black. Corrected above.
 - On a copy of a production project with 710 objects a step of the playhead takes 45 ms as before; the rows are 99 instead of 824.
 - The format of projects stays 14 and is not touched.
 

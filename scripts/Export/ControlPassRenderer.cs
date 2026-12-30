@@ -73,6 +73,8 @@ public sealed class ControlPassRenderer : IDisposable
     public static readonly string[] Coco18Names={"nose","neck","right_shoulder","right_elbow","right_wrist","left_shoulder","left_elbow","left_wrist","right_hip","right_knee","right_ankle","left_hip","left_knee","left_ankle","right_eye","left_eye","right_ear","left_ear"};
     static readonly (int A,int B)[] Limbs={(1,2),(1,5),(2,3),(3,4),(5,6),(6,7),(1,8),(8,9),(9,10),(1,11),(11,12),(12,13),(1,0),(0,14),(14,16),(0,15),(15,17)};
     static readonly (byte R,byte G,byte B)[] Palette={(255,0,0),(255,85,0),(255,170,0),(255,255,0),(170,255,0),(85,255,0),(0,255,0),(0,255,85),(0,255,170),(0,255,255),(0,170,255),(0,85,255),(0,0,255),(85,0,255),(170,0,255),(255,0,255),(255,0,170),(255,0,85)};
+    /// <summary>In a viewport without a shadow atlas (Godot's default for a SubViewport) a point light with shadows turns every mesh black, unshaded ones as well.</summary>
+    public const int ShadowAtlasSize=256;
     readonly Node _scene;
     readonly Camera3D _camera;
     readonly float _near,_far;
@@ -123,6 +125,7 @@ public sealed class ControlPassRenderer : IDisposable
     {
         if(!float.IsFinite(depthNear)||!float.IsFinite(depthFar)||depthNear<0||depthFar<=depthNear)throw new ArgumentException("Invalid depth normalization range.");
         _scene=sceneRoot??throw new ArgumentNullException(nameof(sceneRoot));_camera=captureCamera??throw new ArgumentNullException(nameof(captureCamera));_near=depthNear;_far=depthFar;
+        if(_camera.GetViewport() is {PositionalShadowAtlasSize:0} view)view.PositionalShadowAtlasSize=ShadowAtlasSize;
         _depthShader=new Shader{Code=DepthShader};_depthMaterial=new ShaderMaterial{Shader=_depthShader};_depthMaterial.SetShaderParameter("depth_near",_near);_depthMaterial.SetShaderParameter("depth_far",_far);
         _depth16Shader=new Shader{Code=Depth16Shader};_depth16Material=new ShaderMaterial{Shader=_depth16Shader};_depth16Material.SetShaderParameter("depth_near",_near);_depth16Material.SetShaderParameter("depth_far",_far);
         _normalShader=new Shader{Code=NormalShader};_normalMaterial=new ShaderMaterial{Shader=_normalShader};

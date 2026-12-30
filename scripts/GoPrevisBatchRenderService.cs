@@ -58,6 +58,14 @@ public partial class GoPrevisApp
         public string? Error { get; init; }
     }
 
+    /// <summary>1 (no number in the manifest): GoPrevis 0.33.0 to 0.34.6 drew depth, masks and pose black where a point light casts shadows. 2: they are right.</summary>
+    const int BatchDataPassVersion = 2;
+
+    /// <summary>True when a finished job may hold the black data passes of an older version.</summary>
+    bool HasBlackDataPasses(JsonObject manifest, JsonObject job) =>
+        (manifest["dataPassVersion"]?.GetValue<int>() ?? 1) < BatchDataPassVersion && _entries.Any(e => e.Data.Kind == "point_light" && e.Data.Light?.Shadows == true) &&
+        (job["files"] as JsonArray ?? new()).OfType<JsonObject>().Any(f => (f["pass"] ?? f["Pass"])?.GetValue<string>() is "depth" or "segmentation" or "pose");
+
     sealed record BatchViewRecord(int FrameIndex, double TimeSeconds, string Fingerprint);
 
     sealed class BatchRenderItemResult
@@ -120,6 +128,7 @@ public partial class GoPrevisApp
             createdUtc = CreatedUtc,
             finishedUtc = FinishedUtc,
             conventions = CameraProjectionMath.Conventions,
+            dataPassVersion = BatchDataPassVersion,
             totalJobs = Items.Count,
             completedJobs = Items.Count(i => i.State is "completed" or "skipped_completed"),
             failedJobs = Items.Count(i => i.State == "failed"),
@@ -311,7 +320,7 @@ public partial class GoPrevisApp
                         string pid = pj["id"]?.GetValue<string>() ?? "";
                         string pstate = pj["state"]?.GetValue<string>() ?? "";
                         if (string.IsNullOrEmpty(pid)) continue;
-                        if (pstate is "cancelled" or "failed" or "running" or "pending" or "aborted_revision_changed")
+                        if (pstate is "cancelled" or "failed" or "running" or "pending" or "aborted_revision_changed" || HasBlackDataPasses(prevRoot, pj))
                         {
                             previouslyIncomplete.Add(pid);
                             continue;

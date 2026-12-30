@@ -252,15 +252,16 @@ public partial class GoPrevisApp
                 string id = job["id"]?.GetValue<string>() ?? "", cameraId = job["cameraId"]?.GetValue<string>() ?? ""; var camera = _cameras.FirstOrDefault(c => c.Id == cameraId); var old = new List<(int?, double)>(); var why = new HashSet<string>(StringComparer.Ordinal); int count = 0;
                 var pictures = (job["views"] as JsonArray ?? new()).OfType<JsonObject>().ToList(); string state = job["stateId"]?.GetValue<string>() is { } s && s != "scene" ? s : "";
                 string? problem = camera == null ? "The camera is no longer in the scene." : pictures.Count == 0 ? "This render has no record of what the camera saw. Render it again to compare it later." : state != "" && _states.All(x => x.Id != state) ? "The state is no longer in the scene." : null;
+                bool black = HasBlackDataPasses(root, job); if (black) why.Add("Depth, masks and pose were drawn by an older version, which made them black where a point light casts shadows");
                 if (problem == null)
                 {
                     _sceneView = new(state, cameraId, job["hidden"]?.Deserialize<string[]>()?.ToHashSet(StringComparer.Ordinal)); int width = job["width"]!.GetValue<int>(), height = job["height"]!.GetValue<int>(); Dictionary<string, Aabb>? still = null;
                     foreach (var picture in pictures)
                     {
                         cancellation.ThrowIfCancellationRequested(); double time = picture["timeSeconds"]!.GetValue<double>(); string before = picture["fingerprint"]!.GetValue<string>(); SetTime(time); still ??= ShotStillBounds(); var now = ViewContent(camera!, width, height, still); count++;
+                        if (black || Fingerprint(now) != before) old.Add((picture["frameIndex"]?.GetValue<int>(), time));
                         if (Fingerprint(now) != before)
                         {
-                            old.Add((picture["frameIndex"]?.GetValue<int>(), time));
                             if (views.TryGetValue(before, out var was)) foreach (string key in was.Keys.Union(now.Keys)) if (was.GetValueOrDefault(key) != now.GetValueOrDefault(key)) why.Add(key == "camera" ? "Camera" : TargetName(key) + (was.ContainsKey(key) ? now.ContainsKey(key) ? "" : " (gone from the picture)" : " (new in the picture)"));
                         }
                         if (pause.ElapsedMilliseconds > 60) { await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); pause.Restart(); }
