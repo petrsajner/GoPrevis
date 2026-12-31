@@ -1,3 +1,10 @@
+# GoPrevis 0.37.1 Alpha — a switch for MCP that works, and one window of settings
+
+- **MCP**: items of Tools shared their numbers. The switch of MCP also opened the preferences, opening the preferences also switched MCP, Copy MCP HTTP URL also opened the Python environment, and the check mark went to the wrong item. The state is now said in words: off, running with the address of this window, or on without a server and why, with Try again now.
+- **Tools is gone.** Scene states, Check the set and Continuity checks are in the menu Scene. Settings (Ctrl+,) has the pages Mouse & view, AI agents (MCP), AI Director, and Blender & Python. A change holds at once. Whether time is shown as a timecode or as frames is remembered.
+- `--settings-test`, new, 40 checks: no menu has two items with one number, every item of Scene opens its own window and changes no setting, MCP starts, answers at /health, stops, follows another window and says when all its ports are taken. Passed after the change they concern: `--workspaces-test` 56, `--cut-test` 63 without the messages about a drag preview, `--mcp-endpoint-test` 36, `--credential-isolation-test` 9, `--python-environment-test`.
+- The format of projects stays 14.
+
 # GoPrevis 0.37.0 Alpha — a local model for AI Director, and people on flat soles
 
 - **Local · Marvin** in AI Director uses the model Marvin runs on the same computer. No key, no cost, no limits. The window shows whether Marvin is ready, loading or off; Thinking is Quick, Thorough or Maximum. A shot waits while Marvin serves another request and pauses when it stops.

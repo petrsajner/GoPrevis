@@ -1,5 +1,7 @@
 # GoPrevis 0.22.0 Alpha - Fast 3D previs for AI video
 
+Version **0.37.1** repairs the switch of MCP, which opened the preferences instead of showing what it did. The menu Tools is gone: **Scene** holds the states and checks of the scene, and one window, **Settings** (Ctrl+,), sets the mouse and the view, AI agents (MCP), AI Director, Blender and Python.
+
 Version **0.37.0** lets AI Director build shots with the local model of Marvin, without a key and without a cost. People stand on flat soles and hold their heads up in every recorded motion; projects made before are straightened as they open.
 
 Version **0.36.0** shows the film in a small window while you drag the time in Set and Animate; the button **Picture** or the key **M** opens and closes it. Curves zoom and pan freely in time and value, shortcuts belong to the panel under the mouse, and the wheel or Up/Down changes the digit behind the text cursor.

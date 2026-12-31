@@ -1,4 +1,4 @@
-# GoPrevis 0.37.0 Alpha
+# GoPrevis 0.37.1 Alpha
 
 After extracting the ZIP, use **Settings → Blender & Python** to install the included private Python, NumPy and Pillow when you need external modeling or texture scripts. The environment is created at the current location. If you move the portable folder later, run the environment check and repair it there. [Python environment](docs/WINDOWS-INSTALLATION.md#python-environment)
 
