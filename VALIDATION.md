@@ -1,3 +1,12 @@
+# GoPrevis 0.37.0 Alpha — a local model for AI Director, and people on flat soles
+
+- **Local · Marvin** in AI Director uses the model Marvin runs on the same computer. No key, no cost, no limits. The window shows whether Marvin is ready, loading or off; Thinking is Quick, Thorough or Maximum. A shot waits while Marvin serves another request and pauses when it stops.
+- A tool call the model wrote wrongly goes back to it, and asking for the details of a motion answers instead of failing.
+- **Soles and heads**: the slope of the foot bone was taken for the pitch of the foot, so feet pointed 7 to 31 degrees down in all human motions. Only the heading is taken from the bone now, in new and in older projects. Corrections made by hand and saved poses stay as they are. The covers of 386 motions were drawn again.
+- `--marvin-test`, new, 22 checks against a stand-in for Marvin. `--feet-test`, new, 4 checks over 92 motions: soles have the pitch of the recording. Passed after the change they concern: `--ai-model-picker-test`, `--ai-reliability-test`, `--sides-test`, `--reach-test`, `--pose-test`, unit tests.
+- With a running Marvin (Mistral 5 Nano), before the soles were corrected: a small edit with Quick took 35 s, a new scene of two shots with Thorough 340 s. The same scene with Quick was stopped unfinished after 9 minutes. Other models were not tried. No paid provider was asked.
+- The format of projects stays 14.
+
 # GoPrevis 0.36.0 Alpha — a calmer view and controls that follow the mouse
 
 - **The picture is closed** until the button Picture or the key M opens it. **Film** shows the cut while the time is dragged in Set and Animate: every moment through the camera, in the state and with the changes of its shot. The active camera, the selection and the working view stay.
