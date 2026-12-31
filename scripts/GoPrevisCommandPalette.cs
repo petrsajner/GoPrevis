@@ -221,9 +221,12 @@ public partial class GoPrevisApp
             new("File", "Save project", "Ctrl+S", SaveProject),
             new("File", "Open project…", "Ctrl+O", OpenProject),
             new("File", "New scene", "Reset", NewScene),
-            new("Tools", "Open AI Director…", "Generate / edit shot", OpenAiDirector),
-            new("Tools", "Project setup…", "Aspect ratio & FPS", OpenProjectSetup),
-            new("Tools", "Preferences & navigation…", NavigationPreset, OpenPreferencesDialog),
+            new("AI", "Open AI Director…", "Generate / edit shot", OpenAiDirector),
+            new("File", "Project setup…", "Aspect ratio & FPS", OpenProjectSetup),
+            new("Settings", "Mouse & view…", "Navigation: " + NavigationPreset, () => OpenSettings("View")),
+            new("Settings", "AI agents (MCP)…", McpState switch { McpAccess.Running => "Now: running", McpAccess.Off => "Now: off", _ => "Now: on, not running" }, () => OpenSettings("Agents")),
+            new("Settings", "AI Director: model & connection…", "Provider key, local model", () => OpenSettings("Director")),
+            new("Settings", "Blender & Python…", "Programs GoPrevis works with", () => OpenSettings("Programs")),
             new("Help", "Open English PDF User Guide", "Manual", OpenBundledPdfManual)
         });
 

@@ -15,8 +15,9 @@ public partial class GoPrevisApp
 {
     GoPrevisMcpHost? _mcpHost;
     GoPrevisMcpHttpServer? _mcpHttp;
-    PopupMenu? _mcpMenu;
-    const int McpToggle = 950, McpCopyConfig = 951, McpCopyUrl = 952;
+    /// <summary>The choice of the user as it was read last, and why the server does not run although it should.</summary>
+    bool _mcpAllowed;
+    string _mcpProblem = "";
     string? _lastMcpUndoRevision;
     bool _mcpPreviewBusy;
     bool _mcpManaged;
@@ -25,51 +26,43 @@ public partial class GoPrevisApp
 
     string CurrentMcpHttpUrl => _mcpHttp?.EndpointUrl ?? $"http://127.0.0.1:{GoPrevisMcpHttpServer.DefaultPortStart}/mcp";
 
-    void ConfigureMcpMenu(PopupMenu menu)
+    /// <summary>Whether agents may connect, and whether they can right now.</summary>
+    enum McpAccess { Off, Running, NotRunning }
+    McpAccess McpState => _mcpHttp != null && _mcpHost != null ? McpAccess.Running : _mcpAllowed ? McpAccess.NotRunning : McpAccess.Off;
+
+    string McpStateText => McpState switch
     {
-        _mcpMenu = menu;
-        menu.AddSeparator();
-        menu.AddCheckItem("Allow local AI agents (MCP)", McpToggle);
-        menu.SetItemTooltip(menu.GetItemIndex(McpToggle), "Applies to all GoPrevis windows and future launches on this account.");
-        menu.AddItem("Copy MCP HTTP URL", McpCopyUrl);
-        menu.AddItem("Copy MCP client configuration", McpCopyConfig);
-        menu.IdPressed += id =>
-        {
-            if (id == McpToggle)
-            {
-                try
-                {
-                    LocalMcpAccess.SetEnabled(!LocalMcpAccess.Enabled);
-                    UpdateMcpAccess(0, true);
-                }
-                catch (Exception e) { Error("Could not update local AI access: " + e.Message); }
-            }
-            if (id == McpCopyUrl)
-            {
-                string url = CurrentMcpHttpUrl;
-                DisplayServer.ClipboardSet(url);
-                Status($"MCP HTTP endpoint copied: {url}");
-            }
-            if (id == McpCopyConfig)
-            {
-                string url = CurrentMcpHttpUrl;
-                var config = new { mcpServers = new { goprevis = new { type = "http", url } } };
-                DisplayServer.ClipboardSet(JsonSerializer.Serialize(config, new JsonSerializerOptions { WriteIndented = true }));
-                Status($"Streamable HTTP MCP configuration copied ({url}). Start GoPrevis before connecting an AI client.");
-            }
-        };
+        McpAccess.Running => "Running. Agents connect to this window at the address below." + (_mcpHttp!.Port == GoPrevisMcpHttpServer.DefaultPortStart ? ""
+            : $" Port {GoPrevisMcpHttpServer.DefaultPortStart} is taken, usually by another GoPrevis window, so this window has its own address."),
+        McpAccess.NotRunning => "On, but not running. " + (_mcpProblem == "" ? "GoPrevis is starting it." : _mcpProblem + " GoPrevis keeps trying."),
+        _ => "Off. No agent can connect."
+    };
+
+    /// <summary>Turns the access of agents on or off for all GoPrevis windows and later starts.</summary>
+    void AllowMcp(bool allowed)
+    {
+        try { LocalMcpAccess.SetEnabled(allowed); }
+        catch (Exception e) { Error("Could not change the access of AI agents: " + e.Message); }
+        if (allowed) StopMcp();
+        UpdateMcpAccess(0, true);
+        Status(McpState switch { McpAccess.Running => "AI agents can connect at " + CurrentMcpHttpUrl, McpAccess.Off => "AI agents cannot connect.", _ => McpStateText });
     }
 
-    void RefreshMcpMenuState(bool enabled)
+    void CopyMcpAddress() { DisplayServer.ClipboardSet(CurrentMcpHttpUrl); Status("MCP address copied: " + CurrentMcpHttpUrl); }
+
+    static string McpClientConfiguration(string url) =>
+        JsonSerializer.Serialize(new { mcpServers = new { goprevis = new { type = "http", url } } }, new JsonSerializerOptions { WriteIndented = true });
+
+    void CopyMcpConfiguration()
     {
-        if (_mcpMenu == null) return;
-        int toggleIndex = _mcpMenu.GetItemIndex(McpToggle);
-        if (toggleIndex < 0) return;
-        _mcpMenu.SetItemChecked(toggleIndex, enabled);
-        string tooltip = enabled && _mcpHttp != null
-            ? $"Streamable HTTP MCP listening at {_mcpHttp.EndpointUrl}. Applies to all GoPrevis windows and future launches on this account."
-            : "Applies to all GoPrevis windows and future launches on this account.";
-        _mcpMenu.SetItemTooltip(toggleIndex, tooltip);
+        DisplayServer.ClipboardSet(McpClientConfiguration(CurrentMcpHttpUrl));
+        Status("Configuration for the AI client copied (" + CurrentMcpHttpUrl + ").");
+    }
+
+    void StopMcp()
+    {
+        _mcpHttp?.Dispose(); _mcpHttp = null;
+        _mcpHost?.Dispose(); _mcpHost = null;
     }
 
     void CloseMcpWithEditor()
@@ -92,44 +85,34 @@ public partial class GoPrevisApp
         _nextMcpPreferenceCheck -= elapsed;
         if (!force && _nextMcpPreferenceCheck > 0) return;
         _nextMcpPreferenceCheck = 1;
-        bool enabled = false;
         try
         {
-            enabled = LocalMcpAccess.Enabled;
+            _mcpAllowed = LocalMcpAccess.Enabled;
             string? failure = _mcpHost?.LastError ?? _mcpHttp?.LastError;
-            if (enabled && failure != null)
+            if (_mcpAllowed && failure != null)
             {
-                _mcpHttp?.Dispose();
-                _mcpHttp = null;
-                _mcpHost?.Dispose();
-                _mcpHost = null;
+                StopMcp();
                 _nextMcpPreferenceCheck = 5;
-                RefreshMcpMenuState(false);
-                Status("Local MCP connection interrupted. Retrying in five seconds. " + failure);
-                return;
+                _mcpProblem = "The connection was interrupted: " + failure;
+                Status("AI agents: " + McpStateText);
             }
-            if (enabled != (_mcpHost != null && _mcpHttp != null)) SetMcpEnabled(enabled);
+            else if (_mcpAllowed != (_mcpHost != null && _mcpHttp != null)) { SetMcpEnabled(_mcpAllowed); _mcpProblem = ""; }
         }
         catch (Exception e)
         {
-            _mcpHttp?.Dispose();
-            _mcpHttp = null;
-            _mcpHost?.Dispose();
-            _mcpHost = null;
-            _nextMcpPreferenceCheck = 15;
-            Status("Local MCP unavailable: " + e.Message);
+            StopMcp();
+            _nextMcpPreferenceCheck = 5;
+            bool known = _mcpProblem == e.Message; _mcpProblem = e.Message;
+            if (!known) Status("AI agents: " + McpStateText);
         }
-        RefreshMcpMenuState(enabled);
+        RefreshAgentSettings();
     }
 
     void SetMcpEnabled(bool enabled)
     {
         if (enabled)
         {
-            _mcpHttp?.Dispose();
-            _mcpHttp = null;
-            _mcpHost?.Dispose();
-            _mcpHost = null;
+            StopMcp();
             var host = new GoPrevisMcpHost(HandleMcpRequest);
             GoPrevisMcpHttpServer? http = null;
             try
@@ -152,11 +135,8 @@ public partial class GoPrevisApp
         }
         else
         {
-            _mcpHttp?.Dispose();
-            _mcpHttp = null;
-            _mcpHost?.Dispose();
-            _mcpHost = null;
-            Status("Local AI access disabled for this account.");
+            StopMcp();
+            Status("AI agents cannot connect any more.");
         }
     }
     string? McpSelection => _selected?.Data.Id ?? _selectedCamera?.Id;

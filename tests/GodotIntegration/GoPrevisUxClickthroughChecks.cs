@@ -364,9 +364,9 @@ public partial class GoPrevisApp
         StopPoseEditing();
 
         // 9. Preferences Dialog open & visual check
-        OpenPreferencesDialog();
+        OpenSettings("View");
         await Snap("09-preferences.png");
-        foreach (var dlg in GetChildren().OfType<AcceptDialog>().Where(d => d.Title.Contains("Preferences"))) dlg.QueueFree();
+        _settingsDialog!.Hide();
 
         // 10. Viewport Marquee Box Selection, Shared Group Centroid Pivot (Move/Rotate/Scale/AutoKey/Undo), and Group Frame (F)
         SetNavigationPreset("GoPrevis");

@@ -13,6 +13,8 @@ public partial class GoPrevisApp
     {
         public string NavigationPreset { get; set; } = "GoPrevis";
         public bool ShowCameraFrustums { get; set; } = true;
+        /// <summary>The time in the transport is a number of a frame, not a timecode.</summary>
+        public bool ShowFrameNumbers { get; set; }
         /// <summary>The size of the camera or film picture: Small in the corner of the view, or Large beside it.</summary>
         public string CameraPicture { get; set; } = "Small";
         public bool MonitorOpen { get; set; }
@@ -89,55 +91,6 @@ public partial class GoPrevisApp
     {
         if (_status != null)
             _status.TooltipText = NavigationPresetHint(NavigationPreset) + " · Q Arrange · W Move · E Rotate · R Scale · F Frame";
-    }
-
-    void OpenPreferencesDialog()
-    {
-        var dialog = new AcceptDialog { Title = "Preferences & Navigation", Exclusive = true, Transient = true, WrapControls = false, MinSize = new Vector2I(500, 260) };
-        var box = new VBoxContainer { CustomMinimumSize = new Vector2(468, 210) };
-        box.AddThemeConstantOverride("separation", 10);
-
-        box.AddChild(Text("VIEWPORT MOUSE NAVIGATION", 11, true));
-        var navChoice = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        string[] presets = { "GoPrevis", "Blender", "Maya" };
-        for (int i = 0; i < presets.Length; i++)
-        {
-            navChoice.AddItem(NavigationPresetLabel(presets[i]), i);
-            if (presets[i] == NavigationPreset) navChoice.Select(i);
-        }
-        var hintLabel = Text(NavigationPresetHint(NavigationPreset), 11, true);
-        hintLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        navChoice.ItemSelected += idx =>
-        {
-            string selected = presets[(int)idx];
-            SetNavigationPreset(selected);
-            hintLabel.Text = NavigationPresetHint(selected);
-        };
-        box.AddChild(navChoice);
-        box.AddChild(hintLabel);
-
-        box.AddChild(new HSeparator());
-        box.AddChild(Text("VIEWPORT OVERLAYS", 11, true));
-        var frustumToggle = new CheckButton { Text = "Show camera frustums in working view", ButtonPressed = _showCameraFrustums };
-        frustumToggle.Toggled += v =>
-        {
-            _showCameraFrustums = v;
-            UiPrefs.ShowCameraFrustums = v;
-            SaveUiPreferences();
-            RefreshViewportViewMenu();
-            UpdatePreview();
-        };
-        box.AddChild(frustumToggle);
-
-        var tip = Text("Tip: Arrange (Q) lets you drag any object across the floor directly. Use Move (W), Rotate (E), or Scale (R) for persistent 3D handles.", 11, true);
-        tip.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        box.AddChild(tip);
-
-        dialog.AddChild(box);
-        dialog.Confirmed += () => dialog.QueueFree();
-        dialog.Canceled += () => dialog.QueueFree();
-        AddChild(dialog);
-        dialog.PopupCentered(new Vector2I(500, 275));
     }
 
     void BuildViewportCompassOverlay()

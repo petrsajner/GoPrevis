@@ -4,7 +4,7 @@ Open your shot and choose **File → Export animated 3D scene**. Choose a format
 
 | Format | When to use it |
 | --- | --- |
-| **Blender scene (.blend)** | Open the file directly in Blender to continue lighting, rendering or editing the animation. GoPrevis uses Blender 4.5 LTS or newer to create this file. If prompted, select Blender's executable. GoPrevis remembers the path. Choose **Locate Blender…** to change it. |
+| **Blender scene (.blend)** | Open the file directly in Blender to continue lighting, rendering or editing the animation. GoPrevis uses Blender 4.5 LTS or newer to create this file. If prompted, select Blender's executable. GoPrevis remembers the path. Change it in **Settings > Blender & Python**. |
 | **Binary glTF (.glb)** | Deliver a single binary glTF 2.0 asset with geometry, materials, textures, cameras and animation. This export works directly from GoPrevis. |
 | **glTF (.gltf)** | Deliver the JSON form of glTF 2.0 with embedded binary data so the file can travel on its own. |
 

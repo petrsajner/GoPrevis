@@ -95,15 +95,16 @@ public partial class GoPrevisApp
         _aiConnectionStatus.Text=!listed?"Model unavailable in this catalog · Browse models to refresh or choose another":
             available?"API key available · "+AiCredentials.Source(AiSettings.Provider,AiSettings.UseVividia):"No API key · open Connection to add your provider key";
         _aiBuild.Disabled=_aiBusy||!available||!listed;
-        RefreshModelConnectionPanel();
+        RefreshModelConnectionPanel();RefreshDirectorSettings();
     }
     void OpenAiConnection()=>RunSafeAsync(()=>OpenAiConnectionAsync(),"AI connection");
     async Task OpenAiConnectionAsync(string? resumeProvider=null,string? resumeModel=null)
     {
         if(_aiBusy)return;
+        if(_aiDialog==null)BuildAiDirector();
         if(_aiConnectionDialog!=null){_aiConnectionDialog.GetParent().RemoveChild(_aiConnectionDialog);_aiConnectionDialog.QueueFree();}
         _resumeConnectionProvider=resumeProvider;_resumeConnectionModel=resumeModel;
-        _aiConnectionDialog=new AcceptDialog{Title="AI connection · "+ProviderLabel(ConnectionProvider),Exclusive=true,Transient=true,WrapControls=false,MinSize=new Vector2I(520,270)};_aiDialog!.AddChild(_aiConnectionDialog);_aiConnectionDialog.GetOkButton().Hide();
+        _aiConnectionDialog=new AcceptDialog{Title="AI connection · "+ProviderLabel(ConnectionProvider),Exclusive=true,Transient=true,WrapControls=false,MinSize=new Vector2I(520,270)};(_aiDialog!.Visible||_settingsDialog==null?_aiDialog:_settingsDialog).AddChild(_aiConnectionDialog);_aiConnectionDialog.GetOkButton().Hide();
         var panel=new VBoxContainer{CustomMinimumSize=new Vector2(500,225)};panel.AddThemeConstantOverride("separation",10);_aiConnectionDialog.AddChild(panel);
         if(resumeProvider==null)
         {

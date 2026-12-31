@@ -8,7 +8,8 @@ using System.Threading.Tasks;
 
 namespace GoPrevis;
 
-internal partial class PythonEnvironmentDialog : AcceptDialog
+/// <summary>State of the private Python, its path, and its installation or repair.</summary>
+internal partial class PythonEnvironmentPanel : VBoxContainer
 {
     readonly Label _status = new() { AutowrapMode = TextServer.AutowrapMode.WordSmart };
     readonly Label _versions = new();
@@ -23,37 +24,25 @@ internal partial class PythonEnvironmentDialog : AcceptDialog
 
     public override void _Ready()
     {
-        Title = "Python environment";
-        Exclusive = true;
-        Transient = true;
-        WrapControls = false;
-        MinSize = new Vector2I(425,240);
-        GetOkButton().Text = "Close";
-        var box = new VBoxContainer();
-        box.AddThemeConstantOverride("separation", 9);
-        AddChild(box);
-        box.AddChild(_status);
-        box.AddChild(_versions);
-        box.AddChild(new Label { Text = "GoPrevis interpreter" });
+        AddThemeConstantOverride("separation", 7);
+        AddChild(_status);
+        AddChild(_versions);
         var location = new HBoxContainer();
-        box.AddChild(location);
+        AddChild(location);
+        location.AddChild(new Label { Text = "Interpreter" });
         location.AddChild(_path);
         location.AddChild(_copy);
         var actions = new HBoxContainer();
         actions.AddChild(_check);
         actions.AddChild(_install);
-        box.AddChild(actions);
+        AddChild(actions);
         _copy.Pressed += () => { if (_result?.Executable is {} path) DisplayServer.ClipboardSet(path); };
         _check.Pressed += () => _ = CheckAsync();
         _install.Pressed += () => _ = RunSetupAsync();
         TreeExiting += _lifetime.Cancel;
     }
 
-    internal void Open()
-    {
-        PopupCenteredClamped(new Vector2I(555,265),.92f);
-        if (!_working) _ = CheckAsync();
-    }
+    internal void Check() => _ = CheckAsync();
 
     void ShowBusy(string text)
     {

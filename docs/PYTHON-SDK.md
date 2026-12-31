@@ -6,7 +6,7 @@ The complete sample is `examples/python/pavilion.py`: terrace, balustrade, colum
 
 ## Start
 
-1. Ask `get_python_environment` for the interpreter path, or copy it from **Tools > Python environment…**.
+1. Ask `get_python_environment` for the interpreter path, or copy it from **Settings > Blender & Python**.
 2. Open GoPrevis with **Allow local AI agents (MCP)** on.
 3. Write a script in the project folder and run it with that interpreter.
 
@@ -215,7 +215,7 @@ print(way["clearance"]["width"], way["clearance"]["left"], way["clearance"]["rig
 - `support`: parts that no contact connects with the ground.
 - `clearance`: the narrowest place, the lowest headroom and obstacles on a route for somebody `height` tall.
 
-A group ID stands for everything in the group. Nothing is changed. The editor has the same check in **Tools > Check the set…**.
+A group ID stands for everything in the group. Nothing is changed. The editor has the same check in **Scene > Check the set…**.
 
 ## Any other tool
 

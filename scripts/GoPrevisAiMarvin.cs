@@ -38,11 +38,11 @@ public partial class GoPrevisApp
             {
                 var status=await _marvin.ReadAsync(AiSettings.MarvinAddress,CancellationToken.None);
                 if(watch!=_marvinWatch||_aiShuttingDown||!IsInsideTree())return;
-                if(!_aiBusy)_aiConnectionStatus.Text=_aiConnectionStatus.TooltipText=MarvinConnection.Line(status);
+                if(!_aiBusy){_aiConnectionStatus.Text=_aiConnectionStatus.TooltipText=MarvinConnection.Line(status);RefreshDirectorSettings();}
             }
             await ToSignal(GetTree().CreateTimer(2),SceneTreeTimer.SignalName.Timeout);
         }
-        while(watch==_marvinWatch&&!_aiShuttingDown&&IsInsideTree()&&_aiDialog!.Visible);
+        while(watch==_marvinWatch&&!_aiShuttingDown&&IsInsideTree()&&(_aiDialog!.Visible||_settingsDialog?.Visible==true));
     }
 
     /// <summary>A Marvin that is not there leaves the last paused request as it is.</summary>

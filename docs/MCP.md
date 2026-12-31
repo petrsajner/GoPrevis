@@ -6,7 +6,7 @@ A passive local `stdio` helper (`goprevis-mcp.exe` / `GoPrevis.Mcp.exe`) also re
 
 ## Connect (Streamable HTTP — recommended)
 
-Start GoPrevis and keep **Tools → Allow local AI agents (MCP)** checked (enabled by default for this Windows account). You can copy the live URL via **Tools → Copy MCP HTTP URL** or a ready-to-paste client snippet via **Tools → Copy MCP client configuration**.
+Start GoPrevis and keep **Settings → AI agents (MCP)** switched on (enabled by default for this Windows account). You can copy the live URL via **Settings → AI agents (MCP) → Copy** or a ready-to-paste client snippet via **Copy configuration for the client**.
 
 For **Codex** (`~/.codex/config.toml`), register the URL once:
 
@@ -38,7 +38,7 @@ Endpoint details:
 - **Loopback security:** binds `127.0.0.1` only and rejects non-loopback `Host` or `Origin` headers with `403 Forbidden`.
 - **Session lifecycle:** returns an `Mcp-Session-Id` header on `initialize` and responds with `404 Not Found` if a stale session ID is reused after GoPrevis restarts, prompting the client to re-initialize cleanly.
 
-Turning off **Tools → Allow local AI agents (MCP)** stops both the HTTP listener and the passive named pipe immediately across this Windows account.
+Turning off **Settings → AI agents (MCP)** stops both the HTTP listener and the passive named pipe immediately across this Windows account.
 
 ## Legacy stdio fallback (passive)
 
@@ -61,7 +61,7 @@ Advanced stdio clients may supply `--pid <PID>` to pin a specific editor or `--n
 
 Both transports expose all 33 tools (29 live scene/render tools plus 4 knowledge and environment tools) and all 35 embedded help resources:
 
-- **get_python_environment** checks the private Python virtual environment belonging to this GoPrevis installation and returns the verified interpreter path plus the versions of NumPy, Pillow and the [goprevis SDK](PYTHON-SDK.md), which builds whole sets from a script. If it needs installation or repair, open **Tools → Python environment…** in GoPrevis.
+- **get_python_environment** checks the private Python virtual environment belonging to this GoPrevis installation and returns the verified interpreter path plus the versions of NumPy, Pillow and the [goprevis SDK](PYTHON-SDK.md), which builds whole sets from a script. If it needs installation or repair, open **Settings → Blender & Python** in GoPrevis.
 - **get_program_guide** returns a topic index, machine-readable tool and operation names, and the recommended scene workflow.
 - **search_program_help** finds relevant passages. **read_program_help** reads a topic in pages. The same material is available through standard MCP resources (`resources/list`, `resources/read`).
 - Start with the **agent/recipes** topic for concrete examples of animating a door, walking around a corner and orbiting a target.

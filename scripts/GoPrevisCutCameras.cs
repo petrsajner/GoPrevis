@@ -161,7 +161,7 @@ public partial class GoPrevisApp
         public override Variant _GetDragData(Vector2 at)
         {
             if (CardAt(at) is not { } camera || App.IsBusy) return default;
-            _pressed = ""; SetDragPreview(CreateLibraryDragPreview(camera.Name, App.CutCameraPicture(camera) ?? (Texture2D)App.UiIcon("camera", new Color("c3aeff"), 26)));
+            _pressed = ""; if (GetViewport().GuiIsDragging()) SetDragPreview(CreateLibraryDragPreview(camera.Name, App.CutCameraPicture(camera) ?? (Texture2D)App.UiIcon("camera", new Color("c3aeff"), 26)));
             return new Godot.Collections.Dictionary { ["cut_camera"] = camera.Id };
         }
         void ShowMenu(CameraEntry camera, Vector2 position)

@@ -110,7 +110,7 @@ internal sealed class GoPrevisMcpHttpServer : IDisposable
             string range = _portStart == end
                 ? _portStart.ToString(CultureInfo.InvariantCulture)
                 : $"{_portStart}-{end}";
-            throw new IOException($"Could not bind local MCP HTTP port {range}.", lastSocketError);
+            throw new IOException($"Port {range} is taken by other programs or GoPrevis windows.", lastSocketError);
         }
 
         _listener = bound;

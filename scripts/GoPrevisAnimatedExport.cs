@@ -20,7 +20,7 @@ public partial class GoPrevisApp
         public object Describe() => new { jobId=Id, state=State, progress=Progress, path=Path, message=Message };
     }
     AnimatedExportJob? _animatedExportJob;
-    static string BlenderPathSetting => ProjectSettings.GlobalizePath("user://settings/blender-path.txt");
+    static string BlenderPathSetting => ProjectSettings.GlobalizePath(DiagnosticRun?"res://output/test-settings/blender-path.txt":"user://settings/blender-path.txt");
     string? ConfiguredBlender()
     {
         string? preferred=File.Exists(BlenderPathSetting)?File.ReadAllText(BlenderPathSetting).Trim():null;
@@ -34,12 +34,9 @@ public partial class GoPrevisApp
         formats.AddItem("Blender scene (.blend)…",0);
         formats.AddItem("Binary glTF (.glb)…",1);
         formats.AddItem("glTF (.gltf)…",2);
-        formats.AddSeparator();
-        formats.AddItem("Locate Blender…",3);
         formats.IdPressed+=id=>
         {
             if(OperationRunning())return;
-            if(id==3){ChooseBlenderExecutable(path=>Status("Blender executable saved: "+path));return;}
             string ext=id switch {0=>".blend",1=>".glb",_=>".gltf"};
             if(ext==".blend" && ConfiguredBlender()==null)
             {
@@ -86,7 +83,7 @@ public partial class GoPrevisApp
         if(extension==".blend")
         {
             blenderExecutable??=ConfiguredBlender();
-            if(blenderExecutable==null)throw new FileNotFoundException("Blender is required for .blend. Locate it from File → Export animated 3D scene → Blender scene, or export GLB.");
+            if(blenderExecutable==null)throw new FileNotFoundException("Blender is required for .blend. Choose it in Settings → Programs, or export GLB.");
         }
         var job=new AnimatedExportJob {Path=path};
         _animatedExportJob=job;

@@ -22,7 +22,6 @@ public partial class GoPrevisApp
     Control _layoutHeader=null!,_layoutTimelinePane=null!;
     HBoxContainer? _transportRow;
     GridContainer _libraryTabs=null!;
-    PythonEnvironmentDialog? _pythonEnvironmentDialog;
     int _layoutBreakpoint=-1;
 
     void BuildResponsiveUi()
@@ -42,40 +41,21 @@ public partial class GoPrevisApp
         var addMenu=new MenuButton{Text="Add",FocusMode=FocusModeEnum.None};FillAddMenu(addMenu.GetPopup());
         var viewMenu=new MenuButton{Text="View",FocusMode=FocusModeEnum.None};FillViewMenu(viewMenu.GetPopup());
 
-        var toolsMenu=new MenuButton{Text="Tools",FocusMode=FocusModeEnum.None};
-        var toolsPopup=toolsMenu.GetPopup();
-        toolsPopup.AddItem("Command Palette… (Ctrl+K)",949);
-        toolsPopup.AddItem("Scene states…",953);
-        toolsPopup.AddItem("Continuity checks…",954);
-        toolsPopup.AddItem("Check the set…",955);
-        toolsPopup.AddItem("Preferences & navigation…",950);
-        toolsPopup.AddSeparator();
-        ConfigureMcpMenu(toolsPopup);
-        toolsPopup.AddItem("Python environment…",952);
-        toolsPopup.IdPressed+=id=>
-        {
-            if(OperationRunning())return;
-            if(id==949){OpenCommandPalette();return;}
-            if(id==950){OpenPreferencesDialog();return;}
-            if(id==953){OpenStatesDialog();return;}
-            if(id==954){OpenChecksDialog();return;}
-            if(id==955){OpenSetCheckDialog();return;}
-            if(id!=952)return;
-            if(_pythonEnvironmentDialog==null)
-            {
-                _pythonEnvironmentDialog=new PythonEnvironmentDialog();
-                AddChild(_pythonEnvironmentDialog);
-            }
-            _pythonEnvironmentDialog.Open();
-        };
+        var sceneMenu=new MenuButton{Text="Scene",FocusMode=FocusModeEnum.None};
+        var scenePopup=sceneMenu.GetPopup();
+        foreach(var (id,title,tip) in new[]{(0,"Scene states…","One scene with differences for a scene or a shot: what is hidden, moved, lit or replaced"),(1,"Check the set…","Finds a flickering ground, broken surfaces, parts in the air and overlaps"),(2,"Continuity checks…","What must stay visible for a camera, and what gets in the way")})
+        {scenePopup.AddItem(title,id);scenePopup.SetItemTooltip(scenePopup.GetItemIndex(id),tip);}
+        scenePopup.IdPressed+=id=>{if(OperationRunning())return;switch(id){case 0:OpenStatesDialog();break;case 1:OpenSetCheckDialog();break;case 2:OpenChecksDialog();break;}};
+        var settingsButton=Button("Settings",()=>OpenSettings());settingsButton.TooltipText="Mouse and view, AI agents (MCP), AI Director, Blender and Python (Ctrl+,)";
 
         var helpMenu=new MenuButton{Text="Help",FocusMode=FocusModeEnum.None};
         var helpPopup=helpMenu.GetPopup();
+        helpPopup.AddItem("Find a command… (Ctrl+K)",3);
         helpPopup.AddItem("Keyboard & timeline shortcuts…",0);
         helpPopup.AddItem("Open English PDF User Guide",1);
         helpPopup.AddSeparator();
         helpPopup.AddItem("About GoPrevis",2);
-        helpPopup.IdPressed+=id=>{switch(id){case 0:ShowTimelineShortcutGuide();break;case 1:OpenBundledPdfManual();break;case 2:ShowAboutDialog();break;}};
+        helpPopup.IdPressed+=id=>{switch(id){case 0:ShowTimelineShortcutGuide();break;case 1:OpenBundledPdfManual();break;case 2:ShowAboutDialog();break;case 3:OpenCommandPalette();break;}};
 
         filePopup.AddSeparator();
         filePopup.AddItem("Export scene archive…", 12);
@@ -86,7 +66,7 @@ public partial class GoPrevisApp
         _projectNameLabel=Text("Untitled",13);_projectNameLabel.SizeFlagsHorizontal=SizeFlags.ExpandFill;_projectNameLabel.ClipText=true;_projectNameLabel.TextOverrunBehavior=TextServer.OverrunBehavior.TrimEllipsis;_projectNameLabel.HorizontalAlignment=HorizontalAlignment.Right;_projectNameLabel.MouseFilter=MouseFilterEnum.Pass;RefreshProjectIdentity();
         var headerMenuStyle=CompactStyle(new Color("222228"),5,4);
         var headerMenuHover=CompactStyle(new Color("303039"),5,4);
-        foreach(var mb in new[]{fileMenu,editMenu,addMenu,viewMenu,toolsMenu,helpMenu})
+        foreach(var mb in new Button[]{fileMenu,editMenu,addMenu,viewMenu,sceneMenu,settingsButton,helpMenu})
         {
             mb.AddThemeStyleboxOverride("normal",headerMenuStyle);
             mb.AddThemeStyleboxOverride("hover",headerMenuHover);
@@ -95,7 +75,7 @@ public partial class GoPrevisApp
         _projectSetupButton.AddThemeStyleboxOverride("normal",headerMenuStyle);_projectSetupButton.AddThemeStyleboxOverride("hover",headerMenuHover);
         var saveBtn=Button("Save",SaveProject);saveBtn.AddThemeStyleboxOverride("normal",headerMenuStyle);saveBtn.AddThemeStyleboxOverride("hover",headerMenuHover);
         // Both sides take the same room, so the workspaces stay in the middle.
-        var headerLeft=Row(Text("GOPREVIS "+AppVersion,14),fileMenu,editMenu,addMenu,viewMenu,toolsMenu,helpMenu);
+        var headerLeft=Row(Text("GOPREVIS "+AppVersion,14),fileMenu,editMenu,addMenu,viewMenu,sceneMenu,settingsButton,helpMenu);
         var headerRight=Row(_projectNameLabel,_projectSetupButton,BuildHistoryControls(),aiBtn,saveBtn,export);
         foreach(var side in new[]{headerLeft,headerRight}){side.SizeFlagsHorizontal=SizeFlags.ExpandFill;side.AddThemeConstantOverride("separation",3);}
         var header=Row(headerLeft,BuildWorkspaceTabs(),headerRight);

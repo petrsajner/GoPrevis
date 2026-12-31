@@ -14,11 +14,8 @@ public partial class GoPrevisApp
         Directory.CreateDirectory(output);
         try
         {
-            var menu = Descendants(this).OfType<MenuButton>().Single(item => item.Text=="Edit").GetPopup();
-            int entry = menu.GetItemIndex(952);
-            Require(entry >= 0 && menu.GetItemText(entry)=="Python environment…", "Python environment is in the Edit menu");
-            menu.EmitSignal(PopupMenu.SignalName.IdPressed,952L);
-            var dialog = _pythonEnvironmentDialog ?? throw new InvalidOperationException("Environment dialog did not open.");
+            OpenSettings("Programs");
+            var dialog = _pythonSetting ?? throw new InvalidOperationException("Settings did not open the Python environment.");
             var labels = Descendants(dialog).OfType<Label>().ToArray();
             var actions = Descendants(dialog).OfType<Button>().ToArray();
             var check = actions.Single(b => b.Text=="Check again");
@@ -37,7 +34,7 @@ public partial class GoPrevisApp
             }
 
             await Refresh(output);
-            Require(dialog.Visible && copy.Disabled && path.Text.Length==0 && labels.Any(l=>l.Text.Contains("not installed",StringComparison.Ordinal)),
+            Require(dialog.IsVisibleInTree() && copy.Disabled && path.Text.Length==0 && labels.Any(l=>l.Text.Contains("not installed",StringComparison.Ordinal)),
                 "An empty workstation reports the GoPrevis environment as missing");
             Directory.CreateDirectory(Path.Combine(output,"tools","python"));
             Directory.CreateDirectory(Path.Combine(output,"tools","runtime-setup"));
@@ -53,8 +50,8 @@ public partial class GoPrevisApp
                     labels.Any(l=>l.Text.Contains("NumPy ",StringComparison.Ordinal) && l.Text.Contains("Pillow ",StringComparison.Ordinal)),
                     "A working venv exposes its exact interpreter and verified package versions");
             }
-            Require(check.GetGlobalRect().End.Y <= dialog.GetOkButton().GetGlobalRect().Position.Y+1 &&
-                copy.GetGlobalRect().End.X <= dialog.Size.X, "Path and actions fit inside the native dialog");
+            Require(check.GetGlobalRect().End.Y <= _settingsDialog!.GetOkButton().GetGlobalRect().Position.Y+1 &&
+                copy.GetGlobalRect().End.X <= _settingsDialog.Size.X, "Path and actions fit inside the native dialog");
             if (DisplayServer.GetName()!="headless")
             {
                 await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);

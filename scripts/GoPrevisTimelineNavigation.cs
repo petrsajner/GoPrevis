@@ -13,7 +13,7 @@ public partial class GoPrevisApp
     HBoxContainer? _animationNavigationControls;
     Label? _animationViewRangeLabel;
     Button? _animationFitValues, _autoKeyButton, _timeDisplayButton;
-    bool _showFrameCounter;
+    bool _showFrameCounter => UiPrefs.ShowFrameNumbers;
     bool _animationSpaceHeld,_animationSpacePanned;
 
     void SetAutoKey(bool enabled)
@@ -39,7 +39,7 @@ public partial class GoPrevisApp
     }
     void ToggleTimeDisplayFormat()
     {
-        _showFrameCounter = !_showFrameCounter;
+        UiPrefs.ShowFrameNumbers = !UiPrefs.ShowFrameNumbers; SaveUiPreferences();
         SetTime(_time);
     }
     void StepFrame(int deltaFrames)

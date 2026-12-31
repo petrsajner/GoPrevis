@@ -737,6 +737,8 @@ public partial class GoPrevisApp : Control
         {CancelActiveTransformDrag();GetViewport().SetInputAsHandled();return;}
         if(input is InputEventKey{Pressed:true,Echo:false,CtrlPressed:true,AltPressed:false,MetaPressed:false,Keycode:Key.K}&&!IsBusy&&!Descendants(this).OfType<Window>().Any(w=>w.Visible))
         {OpenCommandPalette();GetViewport().SetInputAsHandled();return;}
+        if(input is InputEventKey{Pressed:true,Echo:false,CtrlPressed:true,ShiftPressed:false,AltPressed:false,MetaPressed:false,Keycode:Key.Comma}&&!Descendants(this).OfType<Window>().Any(w=>w.Visible))
+        {OpenSettings();GetViewport().SetInputAsHandled();return;}
         if(GiveKeyToPlace(input)||HandleWorkspaceShortcut(input)||HandleTimelineNavigationInput(input)||HandleTimelinePropertyShortcut(input)){GetViewport().SetInputAsHandled();return;}
         UpdateViewportModifiers(input);
         if(input is InputEventMouseButton { Pressed: false } button) { if(button.ButtonIndex==MouseButton.Right){_rightDown=false;_navZoomDown=false;} if(button.ButtonIndex==MouseButton.Middle){_middleDown=false;_middleZoom=false;_zoomUndo=false;_navOrbitDown=false;_navPanDown=false;_navZoomDown=false;} if(button.ButtonIndex==MouseButton.Left){_navOrbitDown=false;ReleasePoseViewportDrag();ReleaseObjectGizmoDrag();ReleasePathWaypointDrag();EndArrangeDrag();} }

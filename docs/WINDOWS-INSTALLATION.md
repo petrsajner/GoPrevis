@@ -10,7 +10,7 @@ Setup installs GoPrevis for your Windows account. It includes the Godot and .NET
 
 GoPrevis includes its own base Python and the wheels for NumPy and Pillow in an offline maintenance installer. During installation it creates a standard Python virtual environment (`venv`) at the chosen destination. Setup checks that the environment can perform a NumPy calculation and process a PNG with Pillow.
 
-If you skipped this component or it needs repair, open **Tools → Python environment…** in GoPrevis. Check the status and use the install or repair button. The same maintenance installer is available under `tools\runtime-setup` in the program folder. Use the environment dialog again after moving a portable copy to a different folder.
+If you skipped this component or it needs repair, open **Settings → Blender & Python** in GoPrevis. Check the status and use the install or repair button. The same maintenance installer is available under `tools\runtime-setup` in the program folder. Use the same page again after moving a portable copy to a different folder.
 
 To run a script for modeling or texture preparation, copy the interpreter path from this dialog. For example, in PowerShell with the default installation:
 
@@ -44,7 +44,7 @@ Start **Marvin** on the same computer, then choose **Local · Marvin** in AI Dir
 
 ## Connect an MCP client
 
-When GoPrevis is running with **Tools → Allow local AI agents (MCP)** enabled (default), it hosts a loopback-only **Streamable HTTP MCP** endpoint at **`http://127.0.0.1:43900/mcp`** (fallback ports `43900–43909` for additional open windows). No background helper runs when GoPrevis is closed.
+When GoPrevis is running with **Settings → AI agents (MCP)** enabled (default), it hosts a loopback-only **Streamable HTTP MCP** endpoint at **`http://127.0.0.1:43900/mcp`** (fallback ports `43900–43909` for additional open windows). No background helper runs when GoPrevis is closed.
 
 For **Codex**, register the Streamable HTTP endpoint once:
 
@@ -58,7 +58,7 @@ For **Claude Code**, register the HTTP transport once:
 claude mcp add --transport http goprevis http://127.0.0.1:43900/mcp
 ```
 
-For **Antigravity** and other Streamable HTTP MCP clients, copy the live endpoint or client snippet via **Tools → Copy MCP HTTP URL** or **Tools → Copy MCP client configuration**:
+For **Antigravity** and other Streamable HTTP MCP clients, copy the live endpoint or client snippet via **Settings → AI agents (MCP) → Copy** or **Copy configuration for the client**:
 
 ```json
 {
