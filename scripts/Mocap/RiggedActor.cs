@@ -66,7 +66,7 @@ public partial class RiggedActor : Node3D
         {
             corrections[i] = Quaternion.Identity;
             if (map[i] < 0) continue;
-            Vector3 sourceAim = CanonicalMotionVector(SourceAim(candidate, map, i),axes);
+            Vector3 sourceAim = CanonicalMotionVector(StandingAim(i, SourceAim(candidate, map, i)),axes);
             if (sourceAim.LengthSquared() > 0.00001f && _bones[i].Aim.LengthSquared() > 0.00001f)
                 corrections[i] = Align(_bones[i].Aim.Normalized(), sourceAim.Normalized());
         }
@@ -352,6 +352,20 @@ public partial class RiggedActor : Node3D
         foreach (int sourceChild in motion.Joints[source].Children)
             if (motion.Joints[sourceChild].Offset.LengthSquared() > 0.00001f) return motion.Joints[sourceChild].Offset;
         return _bones[target].Aim;
+    }
+
+    /// <summary>
+    /// The bone of a foot runs from the ankle down to the toes and the bone of a head leans a little, although a
+    /// recorded person stands on flat soles and looks ahead. Only the heading of a foot is taken from the bone.
+    /// A foot that hangs down or a head that lies in the rest pose keeps the direction of its bone.
+    /// </summary>
+    private Vector3 StandingAim(int bone, Vector3 aim)
+    {
+        if (aim.LengthSquared() < .00001f) return aim;
+        Vector3 direction = aim.Normalized(), flat = new(direction.X, 0, direction.Z);
+        string name = _bones[bone].Name;
+        if (name.EndsWith("Foot", StringComparison.Ordinal) || name.EndsWith("Toe", StringComparison.Ordinal)) return flat.Length() >= .5f ? flat.Normalized() : aim;
+        return name == "Head" && direction.Y >= .7f ? Vector3.Up : aim;
     }
 
     private static string Normalize(string name)

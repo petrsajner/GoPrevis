@@ -185,7 +185,7 @@ public partial class RiggedActor
         {
             corrections[i] = Quaternion.Identity;
             if (map[i] < 0) continue;
-            Vector3 aim = CanonicalMotionVector(SourceAim(motion, map, i),axes);
+            Vector3 aim = CanonicalMotionVector(StandingAim(i, SourceAim(motion, map, i)),axes);
             if (aim.LengthSquared() > .00001f && _bones[i].Aim.LengthSquared() > .00001f)
                 corrections[i] = Align(_bones[i].Aim.Normalized(), aim.Normalized());
         }

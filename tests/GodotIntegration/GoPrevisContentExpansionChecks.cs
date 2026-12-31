@@ -26,7 +26,8 @@ public partial class GoPrevisApp
         try
         {
             StopHistoryPlayback();ClearObjects();_projectPath="";var ual=MotionCatalog.All.Where(m=>m.Id.StartsWith("human-ual",StringComparison.Ordinal)).ToArray();Check(ual.Length==84,"both free Standard archives provide 42 playable animations each");
-            var human=AddObject("actor",Vector3.Zero,"Animation validation");var actor=(RiggedActor)human.Node;
+            // The covers are kept with the sides of older figures; the library turns them over.
+            var human=prepare?AddObject("actor",Vector3.Zero,"Animation validation",true,false):AddObject("actor",Vector3.Zero,"Animation validation");var actor=(RiggedActor)human.Node;
             foreach(var motion in ual)
             {
                 human.Data.MotionClips=new(){new(){MotionPath=MotionCatalog.MaterializeSource(motion),Name=motion.Name,Duration=motion.Duration,SourceScale=motion.SourceScale,Loop=motion.Loop}};RebuildTrack(human);SetTime(Math.Min(motion.Duration*.4,_duration));

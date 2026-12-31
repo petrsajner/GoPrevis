@@ -107,7 +107,8 @@ public partial class HumanContentProbe : SceneTree
                     result.SourceJointsIncludingEndSites = source.Joints.Count;
                     result.SourceDuration = source.DurationSeconds;
                     Require(entry.SourceOffset >= source.FrameTime && entry.Duration > 0, "The converter calibration frame must be skipped.");
-                    actor = new RiggedActor { Name = "ContentActor" };
+                    // The covers are kept with the sides of older figures; the library turns them over.
+                    actor = new RiggedActor { TrueSides = false, Name = "ContentActor" };
                     stage.AddChild(actor);
                     actor.SetMotionClips(new[] { new MotionClipData
                     {
@@ -239,7 +240,7 @@ public partial class HumanContentProbe : SceneTree
             foreach (string identifier in new[] { "human-walk-gesture", "human-cmu-walk" })
             {
                 LibraryMotion descriptor = MotionCatalog.Find(identifier) ?? throw new InvalidDataException("Missing original motion " + identifier);
-                var actor = new RiggedActor(); stage.AddChild(actor);
+                var actor = new RiggedActor { TrueSides = false }; stage.AddChild(actor);
                 actor.SetMotionClips(new[] { new MotionClipData
                 {
                     Name = descriptor.Name, MotionPath = MotionCatalog.MaterializeSource(descriptor),
