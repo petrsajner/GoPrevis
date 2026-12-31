@@ -56,7 +56,8 @@ public partial class GoPrevisApp
         _aiBrowseModels=Button("Browse models…",()=>OpenAiModelBrowser(_aiDialog));
         _aiBrowseModels.TooltipText="Search all compatible OpenRouter models by name.";
         panel.AddChild(Row(_aiModelChoice,_aiBrowseModels,Button("Connection…",OpenAiConnection)));
-        _aiConnectionStatus=Text("",11,true);panel.AddChild(_aiConnectionStatus);
+        _aiConnectionStatus=Text("",11,true);_aiConnectionStatus.ClipText=true;_aiConnectionStatus.SizeFlagsHorizontal=SizeFlags.ExpandFill;
+        _aiThinking=NewMarvinThinkingChoice();panel.AddChild(Row(_aiConnectionStatus,_aiThinking));
         _aiModeChoice=new OptionButton();_aiModeChoice.AddItem("Edit current scene");_aiModeChoice.AddItem("New scene · replace current shot (Undo available)");panel.AddChild(_aiModeChoice);
         var examples=_aiExamples=new MenuButton{Text="Examples"};foreach(string title in new[]{"Car starts, turns and stops","Cafe with seated and walking people","Dog runs to a person"})examples.GetPopup().AddItem(title);examples.GetPopup().IdPressed+=index=>{_aiPrompt.Text=AiExamplePrompts[(int)index];_aiModeChoice.Select(1);};_aiReferencesButton=Button("References · 0",OpenAiReferences);panel.AddChild(Row(Text("Shot description",12,true),Space(),_aiReferencesButton,examples));
         _aiPrompt=new TextEdit{PlaceholderText="Example: A woman walks to a table, stops and turns her head. The camera follows her, then slowly moves closer.",CustomMinimumSize=new Vector2(0,185),SizeFlagsVertical=SizeFlags.ExpandFill,WrapMode=TextEdit.LineWrappingMode.Boundary};panel.AddChild(_aiPrompt);
@@ -83,7 +84,12 @@ public partial class GoPrevisApp
     void RefreshAiConnection()
     {
         if(_aiDialog==null)return;
-        SynchronizeModelChoices();
+        SynchronizeModelChoices();_aiThinking.Visible=AiSettings.IsLocal;_marvinWatch++;
+        if(AiSettings.IsLocal)
+        {
+            _aiBuild.Disabled=_aiBusy;RefreshModelConnectionPanel();_=WatchMarvinAsync();return;
+        }
+        _aiConnectionStatus.TooltipText="";
         bool available=AiCredentials.Has(AiSettings.Provider,AiSettings.UseVividia);
         bool listed=AiSettings.Provider!="openrouter"||CurrentDirectorModels().Models.Any(model=>model.Id==AiSettings.Model);
         _aiConnectionStatus.Text=!listed?"Model unavailable in this catalog · Browse models to refresh or choose another":
@@ -110,13 +116,14 @@ public partial class GoPrevisApp
             var resumed=Text("Resume with "+resumeModel,12);resumed.ClipText=true;resumed.TooltipText=resumeModel;
             panel.AddChild(resumed);
         }
-        var info=Text("Use your provider key. Keys stay on this computer and are excluded from saved projects and exports.",12,true);info.CustomMinimumSize=new Vector2(500,0);info.AutowrapMode=TextServer.AutowrapMode.WordSmart;panel.AddChild(info);
+        var info=_aiConnectionInfo=Text("",12,true);info.CustomMinimumSize=new Vector2(500,0);info.AutowrapMode=TextServer.AutowrapMode.WordSmart;panel.AddChild(info);
         _aiKeyInput=new LineEdit{Secret=true,PlaceholderText="API key · leave blank to keep the current connection"};panel.AddChild(_aiKeyInput);
+        _aiMarvinAddress=new LineEdit{Text=AiSettings.MarvinAddress,PlaceholderText="Marvin address · "+MarvinConnection.DefaultAddress};panel.AddChild(_aiMarvinAddress);
         var budgetSpin=Spin(0,100,.25,(double)AiSettings.MaxEstimatedUsd);budgetSpin.TooltipText="Optional soft spend cap in USD per request (0 = unlimited).";
         var requestLimitSpin=Spin(0,500,1,AiSettings.MaxRequests);requestLimitSpin.TooltipText="Optional soft provider-request cap per session (0 = unlimited).";
-        panel.AddChild(Row(Text("Soft budget ($ · 0=off)",11,true),budgetSpin,Text("Max req",11,true),requestLimitSpin));
+        _aiSpendingRow=Row(Text("Soft budget ($ · 0=off)",11,true),budgetSpin,Text("Max req",11,true),requestLimitSpin);panel.AddChild(_aiSpendingRow);
         var connectionError=Text("",11,true);connectionError.AutowrapMode=TextServer.AutowrapMode.WordSmart;panel.AddChild(connectionError);
-        panel.AddChild(Button("Save connection",()=>{try{if(!string.IsNullOrWhiteSpace(_aiKeyInput.Text))AiCredentials.Save(ConnectionProvider,_aiKeyInput.Text);_aiKeyInput.Text="";AiSettings.MaxEstimatedUsd=(decimal)budgetSpin.Value;AiSettings.MaxRequests=(int)requestLimitSpin.Value;AiSettings.Save(AiSettingsPath);RefreshAiConnection();_aiConnectionDialog.Hide();}catch(Exception error){connectionError.Text=error.Message;}}));
+        panel.AddChild(Button("Save connection",()=>{try{if(!string.IsNullOrWhiteSpace(_aiKeyInput.Text))AiCredentials.Save(ConnectionProvider,_aiKeyInput.Text);_aiKeyInput.Text="";AiSettings.MaxEstimatedUsd=(decimal)budgetSpin.Value;AiSettings.MaxRequests=(int)requestLimitSpin.Value;AiSettings.MarvinAddress=MarvinConnection.Address(_aiMarvinAddress.Text);AiSettings.Save(AiSettingsPath);RefreshAiConnection();_aiConnectionDialog.Hide();}catch(Exception error){connectionError.Text=error.Message;}}));
         // Vividia's key, read where Vividia keeps it — offered when Vividia has one for this provider.
         _vividiaConnectionButton=Button("",()=>{try{AiSettings.UseVividia=!AiSettings.UseVividia;AiSettings.Save(AiSettingsPath);RefreshAiConnection();_aiConnectionDialog.Hide();}catch(Exception error){connectionError.Text=error.Message;}});
         panel.AddChild(_vividiaConnectionButton);
@@ -132,12 +139,12 @@ public partial class GoPrevisApp
         StopHistoryPlayback();StopPoseEditing();ReleaseObjectGizmoDrag();EndArrangeDrag();_rightDown=false;_middleDown=false;
         _aiReplaceScene=replace;string fingerprint=StableAiSceneSignature();
         if(session!=null){if(session.SceneSignature!=""&&session.SceneSignature!=fingerprint)throw new InvalidOperationException("The saved starting scene could not be restored. The draft and provider work remain saved.");session.OriginalScene??=Snapshot();if(session.SceneSignature==""){session.OriginalProjectPath=_projectPath;session.OriginalTime=_time;}session.SceneSignature=fingerprint;session.ReplaceScene=replace;}
-        var result=await (service??(_aiService??=new())).GenerateAsync(connection,prompt,AiSceneContext(replace),AiReadTool,plan=>{_=CompileAiPlan(plan,replace);},message=>{if(_aiProgress!=null)_aiProgress.Text=message.StartsWith("Correcting plan:",StringComparison.Ordinal)?"Correcting scene plan…":message;if(OS.GetCmdlineUserArgs().Any(argument=>argument.Contains("live-test",StringComparison.Ordinal)))GD.Print("AI_PROGRESS "+message);},cancellation,(proposal,token)=>PreviewAiPlan(proposal,replace,token),session,state=>{state.Save(AiSessionPath);if(_aiResult!=null)_aiResult.Text=AiUsageText(state)+"\nDraft and completed provider work are saved. Cancel pauses; Resume continues this request.";},_aiReferences,AiSettings.MaxEstimatedUsd,AiSettings.MaxRequests,inspectView:InspectAiView);
+        var result=await (service??(_aiService??=new())).GenerateAsync(connection,prompt,AiSceneContext(replace),AiReadTool,plan=>{_=CompileAiPlan(plan,replace);},message=>{if(_aiProgress!=null)_aiProgress.Text=message.StartsWith("Correcting plan:",StringComparison.Ordinal)?"Correcting scene plan…":message;if(OS.GetCmdlineUserArgs().Any(argument=>argument.Contains("live-test",StringComparison.Ordinal)))GD.Print("AI_PROGRESS "+message);},cancellation,(proposal,token)=>PreviewAiPlan(proposal,replace,token),session,state=>{state.Save(AiSessionPath);if(_aiResult!=null)_aiResult.Text=AiUsageText(state)+"\nDraft and completed provider work are saved. Cancel pauses; Resume continues this request.";},_aiReferences,connection.IsLocal?0:AiSettings.MaxEstimatedUsd,connection.IsLocal?0:AiSettings.MaxRequests,inspectView:InspectAiView);
         cancellation.ThrowIfCancellationRequested();
         if(fingerprint!=StableAiSceneSignature())throw new InvalidOperationException("The scene changed while AI was planning. Run the request again to use the updated scene.");
         if(_aiShuttingDown)throw new OperationCanceledException();await ApplyAiPlan(result.Plan,replace,cancellation);if(session!=null){session.Status="Completed";session.Save(AiSessionPath);}return result;
     }
-    static string AiUsageText(AiGenerationSession state)=>state.Requests+" provider request(s) · "+state.InputTokens+" input / "+state.OutputTokens+" output tokens"+(state.EstimatedUsd is {} cost?" · usage $"+cost.ToString("0.0000",System.Globalization.CultureInfo.InvariantCulture):"")+(state.Draft is {} draft?"\nSaved draft: "+draft.Objects.Count+" objects · "+draft.Cameras.Count+" cameras":"");
+    static string AiUsageText(AiGenerationSession state)=>state.Requests+" provider request(s) · "+state.InputTokens+" input / "+state.OutputTokens+" output tokens"+(state.Provider==AiConnectionSettings.LocalProvider?" · on this computer":state.EstimatedUsd is {} cost?" · usage $"+cost.ToString("0.0000",System.Globalization.CultureInfo.InvariantCulture):"")+(state.Draft is {} draft?"\nSaved draft: "+draft.Objects.Count+" objects · "+draft.Cameras.Count+" cameras":"");
     async Task BuildAiShot(bool resume=false)
     {
         if(IsBusy||_aiPrompt==null)return;
@@ -145,7 +152,9 @@ public partial class GoPrevisApp
         if(resume&&(_aiSession==null||_aiSession.Status=="Completed")){_aiResult.Text="There is no paused request to resume.";return;}
         string prompt=resume?_aiSession!.Prompt:_aiPrompt.Text.Trim();if(prompt==""){_aiResult.Text="Describe the shot first.";return;}
         string provider=resume?_aiSession!.Provider:AiSettings.Provider,model=resume?_aiSession!.Model:AiSettings.Model;
-        string? key=AiCredentials.Read(provider,AiSettings.UseVividia);
+        bool local=provider==AiConnectionSettings.LocalProvider;
+        string? key=local?"":AiCredentials.Read(provider,AiSettings.UseVividia);
+        if(local&&(!await MarvinAnswersAsync()||IsBusy))return;
         if(key==null)
         {
             await OpenAiConnectionAsync(resume?provider:null,resume?model:null);
@@ -170,8 +179,8 @@ public partial class GoPrevisApp
         _aiLastResult=null;_aiBusy=true;RefreshHistoryControls();_aiStarted=DateTime.UtcNow;_aiExamples.Disabled=true;_aiBrowseModels.Disabled=true;_aiCancellation=new();_aiBuild.Disabled=true;_aiModelChoice.Disabled=true;_aiModeChoice.Disabled=true;_aiPrompt.Editable=false;_aiCancel.Disabled=false;_aiActivity.Visible=true;_aiView.Disabled=true;_aiResult.Text="Planning your shot…";
         try
         {
-            _aiResume.Disabled=true;AiSettings.Save(AiSettingsPath);var result=await RunAiDirector(prompt,_aiSession!.ReplaceScene,new(provider,model,key),_aiCancellation.Token,session:_aiSession);
-            _aiLastResult=result;string cost=result.EstimatedUsd is {} amount?" · estimated $"+amount.ToString("0.0000",System.Globalization.CultureInfo.InvariantCulture):" · cost not supplied by provider";
+            _aiResume.Disabled=true;AiSettings.Save(AiSettingsPath);var connection=new AiDirectorConnection(provider,model,key);if(local)connection=await ConnectMarvinAsync(connection,_aiCancellation.Token);var result=await RunAiDirector(prompt,_aiSession!.ReplaceScene,connection,_aiCancellation.Token,session:_aiSession);
+            _aiLastResult=result;string cost=local?" · on this computer, no cost":result.EstimatedUsd is {} amount?" · estimated $"+amount.ToString("0.0000",System.Globalization.CultureInfo.InvariantCulture):" · cost not supplied by provider";
             _aiResult.Text=result.Plan.Summary+"\n\n"+string.Join("\n",result.VerifiedOperations)+"\n\n"+result.Requests+" request(s) · "+result.InputTokens+" input / "+result.OutputTokens+" output tokens"+cost+"\nAll scene changes are editable. Ctrl+Z undoes this complete request.";
             _aiProgress.Text="Shot ready · "+(DateTime.UtcNow-_aiStarted).TotalSeconds.ToString("0")+" s";_aiView.Disabled=false;_aiModeChoice.Select(0);
         }

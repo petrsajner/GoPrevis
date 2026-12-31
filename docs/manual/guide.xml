@@ -413,7 +413,14 @@
 <li>For another OpenRouter model, click <b>Browse models…</b>, type part of its name or provider, and select a row. Compare input and output prices per million tokens, then click <b>Use model</b>. The list includes models with image input and tool calling. You can search the included list offline and use <b>Refresh</b> to update prices and availability.</li>
 <li>Open <b>Connection…</b>, enter the key for the provider named in the dialog and choose <b>Save connection</b>. Windows stores a manually entered key in the operating system's credential store. A model request uses that provider's account and billing. Opening the catalog or playing a saved shot is free of model-generation charges.</li>
 </steps>
-<figure src="model-browser.png" crop="231,84,868,589" width="333" caption="Searching for Gemini lists matching OpenRouter models. Select a row to see its precise route, token prices and context size."/>
+<figure src="model-browser.png" crop="231,84,868,589" width="270" caption="Searching for Gemini lists matching OpenRouter models. Select a row to see its precise route, token prices and context size."/>
+<h2>Use a local model without a key</h2>
+<p>With <b>Marvin</b> running on the same computer, choose <b>Local · Marvin</b> under <b>On this computer</b>. Its model builds the shot without a key and without a cost. The line below the model shows whether Marvin is ready, loading its model or not running.</p>
+<steps>
+<li>Set <b>Thinking</b>: <b>Quick</b> for a small edit, <b>Thorough</b> for a whole scene, <b>Maximum</b> when a result needs more care. A small edit usually takes under a minute, a new scene several minutes.</li>
+<li>In Marvin, load a model that sees images. A whole scene needs about 100,000 tokens of context.</li>
+<li>The model answers one request at a time, so a shot waits while Marvin works on something else. If Marvin is closed or changes its model, the request pauses; start Marvin and click <b>Resume</b>.</li>
+</steps>
 <page/>
 <h2>Describe the shot and attach references</h2>
 <steps>

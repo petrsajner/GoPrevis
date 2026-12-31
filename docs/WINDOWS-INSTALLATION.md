@@ -32,6 +32,16 @@ For a first look, open **examples\city-street-15s.goprevis** in your installatio
 
 Open **AI Director** and choose a model from **Featured** or **Budget**. Gemini 3.8 Flash is under **Budget**. To see other compatible OpenRouter models, click **Browse models…**, type part of the name, select a row and click **Use model**. The browser shows input and output prices per million tokens. Browsing uses the public catalog. To generate a shot, connect your own key through **Connection…**.
 
+## Use a local model
+
+Start **Marvin** on the same computer, then choose **Local · Marvin** in AI Director. No key is needed and nothing is charged. The line under the model shows whether Marvin is ready, still loading or not running.
+
+- **Thinking** sets how long the model thinks before each step. **Quick** suits small edits, **Thorough** whole scenes. A new scene takes minutes, a small edit usually under one.
+- Load a model that sees images and has room for a long conversation; a whole scene needs about 100,000 tokens of context.
+- The model answers one request at a time. When Marvin is working on something else, the shot waits for its turn.
+- When Marvin is closed or switches its model during a request, the request pauses. Start Marvin again and click **Resume**.
+- Marvin is found by itself. If it uses another address, enter it in **Connection…**.
+
 ## Connect an MCP client
 
 When GoPrevis is running with **Tools → Allow local AI agents (MCP)** enabled (default), it hosts a loopback-only **Streamable HTTP MCP** endpoint at **`http://127.0.0.1:43900/mcp`** (fallback ports `43900–43909` for additional open windows). No background helper runs when GoPrevis is closed.

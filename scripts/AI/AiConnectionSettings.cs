@@ -13,6 +13,8 @@ public sealed class AiConnectionSettings
 {
     public const string DefaultProfile = "openai/gpt-6.2-sol";
     public const string CustomProfile = "custom";
+    /// <summary>The model Marvin runs on this computer: no key, no price.</summary>
+    public const string LocalProvider = "marvin", LocalProfile = "local:marvin";
     const string Luna = "openai/gpt-6-luna";
     const string OpenAiDirect = "direct:openai/gpt-6-luna";
     const string GoogleDirect = "direct:google/gemini-3.8-flash";
@@ -29,7 +31,9 @@ public sealed class AiConnectionSettings
         Router("anthropic/claude-haiku-5.5", "Claude Haiku 5.5", true),
         Router("google/gemini-3.8-flash", "Gemini 3.8 Flash", true),
         new AiModelPreset(OpenAiDirect, "GPT-6 Luna", "openai", "gpt-6-luna", true),
-        new AiModelPreset(GoogleDirect, "Gemini 3.8 Flash", "gemini", "gemini-3.8-flash", true)
+        new AiModelPreset(GoogleDirect, "Gemini 3.8 Flash", "gemini", "gemini-3.8-flash", true),
+        // Marvin decides which model this is, so a paused request resumes with whichever it runs.
+        new AiModelPreset(LocalProfile, "Local", LocalProvider, "local-model", false)
     });
 
     public string ProfileId { get; set; } = DefaultProfile;
@@ -39,9 +43,13 @@ public sealed class AiConnectionSettings
     public bool UseVividia { get; set; }
     public decimal MaxEstimatedUsd { get; set; }
     public int MaxRequests { get; set; }
+    /// <summary>Marvin's address; empty finds it on this computer.</summary>
+    public string MarvinAddress { get; set; } = "";
+    public string MarvinThinking { get; set; } = MarvinConnection.Thorough;
 
     AiModelPreset? Preset => Presets.FirstOrDefault(p => p.Id == ProfileId);
     [JsonIgnore] public bool IsCustom => ProfileId == CustomProfile;
+    [JsonIgnore] public bool IsLocal => Provider == LocalProvider;
     [JsonIgnore] public string Provider => IsCustom ? "openrouter" : Preset?.Provider ?? "";
     [JsonIgnore] public string Model => IsCustom ? CustomModel : Preset?.Model ?? "";
     [JsonIgnore] public string DisplayName => IsCustom

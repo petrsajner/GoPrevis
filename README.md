@@ -77,6 +77,8 @@ The result is ordinary editable scene content. You can refine it manually, reque
 
 **GoPrevis works fully without AI.** Scene building, posing, animation, camera work and exports require no API key and incur no AI usage fees. Only the optional AI Director uses your own provider API key and incurs provider charges.
 
+**AI Director also runs on a local model.** Choose **Local · Marvin** and it uses the model that [Marvin](docs/WINDOWS-INSTALLATION.md#use-a-local-model) runs on your computer: no key, no cost, and the scene and its pictures stay on the computer.
+
 ## Built with Godot
 
 GoPrevis is built with **Godot and C#**, using [Godot's support for Windows, macOS and Linux desktop projects](https://docs.godotengine.org/en/stable/tutorials/scripting/c_sharp/c_sharp_basics.html). The current release is built and tested for **Windows x64**. If there is interest, **macOS and Linux versions can be prepared from the same project**.

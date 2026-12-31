@@ -14,6 +14,10 @@ namespace GoPrevis;
 
 public sealed record AiDirectorConnection(string Provider,string Model,string Key)
 {
+    /// <summary>Marvin's running model and the request fields for the chosen length of thinking.</summary>
+    public MarvinModel? Marvin {get;init;}
+    public JsonObject? MarvinThinking {get;init;}
+    public bool IsLocal=>Provider==AiConnectionSettings.LocalProvider;
     public override string ToString()=>Provider+" / "+Model+" (credentials redacted)";
 }
 public sealed record AiDirectorResult(AiScenePlan Plan,int Requests,long InputTokens,long OutputTokens,decimal? EstimatedUsd,IReadOnlyList<string> Actions)
@@ -111,6 +115,13 @@ public sealed partial class AiDirectorClient:IDisposable
             body=new(){["systemInstruction"]=new JsonObject{["parts"]=new JsonArray(new JsonObject{["text"]=Instructions})},["contents"]=gemini.DeepClone(),["generationConfig"]=new JsonObject{["thinkingConfig"]=new JsonObject{["thinkingLevel"]="HIGH"}},["tools"]=new JsonArray(new JsonObject{["functionDeclarations"]=new JsonArray(Tools.Select(t=>(JsonNode)new JsonObject{["name"]=t.Name,["description"]=t.Description,["parametersJsonSchema"]=t.Schema()}).ToArray())})};
             if (c.Model == "gemini-3.8-flash") body["generationConfig"]!["maxOutputTokens"] = 65536;
         }
+        else if(c.IsLocal)
+        {
+            var model=c.Marvin??throw new InvalidOperationException(MarvinConnection.NotRunningText);
+            url=model.Url+"/chat/completions";
+            body=new(){["model"]=c.Model,["messages"]=model.Vision?chat.DeepClone():WithoutImages(chat),["tools"]=new JsonArray(Tools.Select(t=>(JsonNode)new JsonObject{["type"]="function",["function"]=new JsonObject{["name"]=t.Name,["description"]=t.Description,["parameters"]=t.Schema()}}).ToArray())};
+            foreach(var field in c.MarvinThinking??new())body[field.Key]=field.Value?.DeepClone();
+        }
         else
         {
             url="https://openrouter.ai/api/v1/chat/completions";
@@ -132,9 +143,21 @@ public sealed partial class AiDirectorClient:IDisposable
             }
         }
         var request=new HttpRequestMessage(HttpMethod.Post,url){Content=new StringContent(body.ToJsonString(),Encoding.UTF8,"application/json")};
-        if(c.Provider=="gemini")request.Headers.Add("x-goog-api-key",c.Key);else request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",c.Key);
+        if(c.Provider=="gemini")request.Headers.Add("x-goog-api-key",c.Key);else if(!c.IsLocal)request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",c.Key);
         if(c.Provider=="openrouter"){request.Headers.Add("HTTP-Referer","https://github.com/petrsajner/GoPrevis");request.Headers.Add("X-Title","GoPrevis");}
         return request;
+    }
+    // A model without vision still has the captions and the measured review.
+    static JsonArray WithoutImages(JsonArray chat)
+    {
+        var copy=chat.DeepClone().AsArray();
+        foreach(var message in copy)
+        {
+            if(message?["content"] is not JsonArray parts)continue;
+            string text=string.Join("\n",parts.Where(part=>part?["type"]?.GetValue<string>()=="text").Select(part=>part!["text"]!.GetValue<string>()));
+            message["content"]=text+"\nThe images themselves cannot be shown to you. Judge by the captions and by the measurements in visualReview.";
+        }
+        return copy;
     }
     static (long Input,long Output,decimal? Cost) Usage(AiDirectorConnection c,JsonObject root,DirectorCatalogModel? routerModel)
     {
@@ -142,7 +165,7 @@ public sealed partial class AiDirectorClient:IDisposable
         long Get(string name)=>usage?[name]?.GetValue<long>()??0;
         long input=c.Provider=="gemini"?Get("promptTokenCount"):c.Provider=="openai"?Get("input_tokens"):Get("prompt_tokens");
         long output=c.Provider=="gemini"?Get("candidatesTokenCount")+Get("thoughtsTokenCount"):c.Provider=="openai"?Get("output_tokens"):Get("completion_tokens");
-        decimal? cost=usage?["cost"]?.GetValue<decimal>();
+        decimal? cost=c.IsLocal?0m:usage?["cost"]?.GetValue<decimal>();
         if(cost==null&&c.Provider=="gemini"&&c.Model=="gemini-3.8-flash")cost=(input*.75m+output*3.75m)*(DateTime.UtcNow.Year>=2027?2:1)/1_000_000;
         if(cost==null&&c.Provider=="openai"&&c.Model=="gpt-6-luna")cost=(input*.1m+output*.5m)/1_000_000;
         if(cost==null&&c.Provider=="openai"&&c.Model=="gpt-6.1-sol")cost=(input*2m+output*10m)/1_000_000;
@@ -154,8 +177,8 @@ public sealed partial class AiDirectorClient:IDisposable
     {
         string message="The provider could not complete the request.";
         try{message=JsonNode.Parse(body)?["error"]?["message"]?.GetValue<string>()??message;}catch(JsonException){}
-        message=message.Replace(c.Key,"[redacted]",StringComparison.Ordinal);message=Regex.Replace(message,@"(?:sk-|AIza)[A-Za-z0-9_\-]{12,}","[redacted]");
+        if(c.Key!="")message=message.Replace(c.Key,"[redacted]",StringComparison.Ordinal);message=Regex.Replace(message,@"(?:sk-|AIza)[A-Za-z0-9_\-]{12,}","[redacted]");
         if(message.Length>450)message=message[..450];
-        return c.Provider+" HTTP "+status+": "+message;
+        return (c.IsLocal?"Marvin":c.Provider)+" HTTP "+status+": "+message;
     }
 }

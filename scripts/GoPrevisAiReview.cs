@@ -49,6 +49,8 @@ public partial class GoPrevisApp
     string AiAssetDetails(string id)
     {
         if(IsSceneLightKind(id))return JsonSerializer.Serialize(new{id,kind="light",travel="position/rotation or a path",rigged=false},AiDirectorClient.Json);
+        // Models ask about the motions they found the same way as about objects.
+        if(MotionCatalog.All.FirstOrDefault(m=>m.Id==id) is {} clip)return JsonSerializer.Serialize(new{id=clip.Id,kind="motion",name=clip.Name,family=clip.ActorFamily,duration=clip.Duration,loop=clip.Loop,category=clip.Category,description=clip.Description},AiDirectorClient.Json);
         var model=ContentCatalog.Find(id)??throw new ArgumentException("Unknown asset ID: "+id);var geometry=AiAssetGeometry(id);
         return JsonSerializer.Serialize(new{id,name=model.Name,family=model.ActorFamily,animated=geometry.Animated,defaultScale=model.BodyScale,
             localBoundsAtObjectScaleOne=new{minimum=Array3(geometry.Bounds.Position),size=Array3(geometry.Bounds.Size)},bones=geometry.Bones,

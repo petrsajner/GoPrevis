@@ -4,7 +4,7 @@ After extracting the ZIP, use **Tools → Python environment…** to install the
 
 AI Director and local MCP clients can inspect a scene from a temporary camera, examine imported mesh parts and materials, copy modeled details, extrude new profiles and build custom triangle meshes for scenery. Use **Edit current scene** in AI Director to extend an existing set.
 
-AI Director offers GPT-6.2 Astra, GPT-6.2 Sol, Claude Fable 5.2 and Gemini 4 Neon, with GPT-6 Luna, Claude Haiku 5.5 and Gemini 3.8 Flash under **Budget**. **Browse models…** opens a searchable OpenRouter directory. Select a model by name to use it for new requests.
+AI Director offers GPT-6.2 Astra, GPT-6.2 Sol, Claude Fable 5.2 and Gemini 4 Neon, with GPT-6 Luna, Claude Haiku 5.5 and Gemini 3.8 Flash under **Budget**. **Browse models…** opens a searchable OpenRouter directory. Select a model by name to use it for new requests. **Local · Marvin** uses the model Marvin runs on your computer, without a key or a cost.
 
 This is an alpha development build. Extract the complete archive and launch **GoPrevis.exe**. Keep the executable, PCK, runtime directory and tools together. Godot and the .NET SDK do not need to be installed.
 

@@ -5,6 +5,7 @@ using System.Linq;
 using System.Net.Http;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -20,10 +21,10 @@ public sealed partial class AiDirectorClient
         decimal maxEstimatedUsd=0,int maxRequests=0,
         Func<JsonObject,AiScenePlan?,CancellationToken,Task<AiPreviewImage>>? inspectView=null)
     {
-        if(string.IsNullOrWhiteSpace(connection.Key))throw new InvalidOperationException("Connect an API key first.");
+        if(!connection.IsLocal&&string.IsNullOrWhiteSpace(connection.Key))throw new InvalidOperationException("Connect an API key first.");
         if(string.IsNullOrWhiteSpace(prompt))throw new ArgumentException("Describe the shot first.");
-        if(connection.Provider is not("openrouter" or "openai" or "gemini"))throw new ArgumentException("Unknown AI provider.");
-        if(!DirectorModelCatalog.IsValidModelId(connection.Model))throw new ArgumentException("Choose a model in AI Director.");
+        if(connection.Provider is not("openrouter" or "openai" or "gemini" or AiConnectionSettings.LocalProvider))throw new ArgumentException("Unknown AI provider.");
+        if(!connection.IsLocal&&!DirectorModelCatalog.IsValidModelId(connection.Model))throw new ArgumentException("Choose a model in AI Director.");
         session??=new();
         if(session.Provider!=""&&(session.Provider!=connection.Provider||session.Model!=connection.Model))throw new ArgumentException("Resume this session using its original provider and model.");
         session.Provider=connection.Provider;session.Model=connection.Model;session.Prompt=prompt;
@@ -39,7 +40,7 @@ public sealed partial class AiDirectorClient
             Save();
         }
         var routerModel = connection.Provider == "openrouter" ? DirectorModelCatalog.Find(connection.Model) : null;
-        int emptyTurns=0,repeatedErrors=0;string lastToolError="";
+        int emptyTurns=0,repeatedErrors=0,unreadable=0;string lastToolError="";
         while(true)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -56,10 +57,8 @@ public sealed partial class AiDirectorClient
                     throw new InvalidOperationException($"AI Director paused after {session.Requests} provider requests (limit: {maxRequests}). Raise the limit in Connection settings or click Resume to continue.");
                 }
                 progress("Planning · request "+(session.Requests+1)+" · "+session.InputTokens+" input / "+session.OutputTokens+" output tokens");
-                using var request=BuildRequest(connection,session.Chat,session.Responses,session.Gemini,routerModel);
-                using var response=await _http.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,cancellation);
-                string text=await response.Content.ReadAsStringAsync(cancellation);
-                if(!response.IsSuccessStatusCode)throw new InvalidOperationException(SafeError(connection,text,(int)response.StatusCode));
+                var (status,text)=await SendAsync(connection,session,routerModel,progress,cancellation);
+                if(status is <200 or >299)throw new InvalidOperationException(SafeError(connection,text,status));
                 var root=JsonNode.Parse(text)?.AsObject()??throw new InvalidOperationException("The provider returned an empty response. The saved session can be resumed.");
                 var usage=Usage(connection,root,routerModel);bool firstRequest=session.Requests==0;session.Requests++;session.InputTokens+=usage.Input;session.OutputTokens+=usage.Output;
                 if(usage.Cost.HasValue)session.EstimatedUsd=(session.EstimatedUsd??0m)+usage.Cost.Value;
@@ -73,7 +72,16 @@ public sealed partial class AiDirectorClient
                 AddText(session,"The previous completion reached the provider's native per-response limit. Its partial output and paid usage are saved. Continue this same task by staging smaller scene sections with stage_scene_changes; do not shorten the user's request or repeat completed work. Use get_staged_scene to inspect saved draft work.");
                 session.LastIssue="Provider response was incomplete; continuing with saved work.";session.PendingResponse=null;session.ResponseAdded=false;Save();continue;
             }
-            var calls=ReadCalls(connection.Provider,pending);
+            List<StoredCall> calls;
+            try{calls=ReadCalls(connection.Provider,pending);unreadable=0;}
+            catch(Exception error)when(error is JsonException or FormatException or InvalidOperationException or NullReferenceException)
+            {
+                // The answer never enters the conversation: a call that cannot be read cannot get its result.
+                session.LastIssue="The model sent a tool call that could not be read.";session.PendingResponse=null;session.ResponseAdded=false;session.NextTool=0;
+                AddText(session,"Your last tool call could not be read: "+error.Message+" Send it again with complete, valid JSON arguments.");Save();
+                if(++unreadable>=6)throw new InvalidOperationException("The model sent six tool calls in a row that could not be read. The session is saved; Resume tries again.");
+                continue;
+            }
             if(!session.ResponseAdded){AppendModelOutput(session,pending);session.ResponseAdded=true;Save();}
             for(int i=session.NextTool;i<calls.Count;i++)
             {
@@ -81,7 +89,7 @@ public sealed partial class AiDirectorClient
                 progress(call.Name switch{"search_library"=>"Searching library…","inspect_object"=>"Inspecting geometry and materials…","inspect_view"=>"Rendering an inspection view…","inspect_scene_plan" or "inspect_staged_scene"=>"Rehearsing and reviewing proposed scene…","stage_scene_changes"=>"Saving draft scene section…","apply_scene_plan"=>"Applying the reviewed shot…",_=>"Using "+call.Name+"…"});
                 string result;
                 try{result=await ExecuteTool(session,call,readTool,validate,preview,inspectView,cancellation);repeatedErrors=0;lastToolError="";}
-                catch(Exception error)when(error is ArgumentException or FormatException or InvalidOperationException or InvalidDataException)
+                catch(Exception error)when(error is ArgumentException or FormatException or InvalidOperationException or InvalidDataException or JsonException)
                 {
                     if(error.Message==lastToolError)repeatedErrors++;else{lastToolError=error.Message;repeatedErrors=1;}
                     session.LastIssue=error.Message;progress("Correcting plan: "+error.Message);
@@ -110,6 +118,24 @@ public sealed partial class AiDirectorClient
             }
             else emptyTurns=0;
             session.PendingResponse=null;session.ResponseAdded=false;session.NextTool=0;session.GeminiResults=new();session.RenderedImages.Clear();Save();
+        }
+    }
+    async Task<(int Status,string Text)> SendAsync(AiDirectorConnection connection,AiGenerationSession session,DirectorCatalogModel? routerModel,Action<string> progress,CancellationToken cancellation)
+    {
+        while(true)
+        {
+            using var request=BuildRequest(connection,session.Chat,session.Responses,session.Gemini,routerModel);
+            try
+            {
+                using var response=await _http.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,cancellation);
+                int status=(int)response.StatusCode;string text=await response.Content.ReadAsStringAsync(cancellation);
+                // Marvin's model takes one request at a time; its engine refuses one that waited too long for its turn.
+                if(!connection.IsLocal||status!=429&&!(status==503&&Regex.IsMatch(text,"queue|loading",RegexOptions.IgnoreCase)))return(status,text);
+                progress("Marvin is working on something else · waiting for its turn…");
+            }
+            catch(Exception error)when(connection.IsLocal&&error is HttpRequestException or IOException&&!cancellation.IsCancellationRequested)
+            {throw new InvalidOperationException("Marvin stopped answering. It may have been closed or switched to another model.",error);}
+            await Task.Delay(1000,cancellation);
         }
     }
     static async Task<string> ExecuteTool(AiGenerationSession session,StoredCall call,
@@ -179,7 +205,7 @@ public sealed partial class AiDirectorClient
         if(call.Name is not("get_scene" or "search_library" or "get_program_guide" or "get_asset_details"))throw new ArgumentException("Read get_program_guide for the available operations.");
         return await readTool(call.Name,call.Arguments);
     }
-    static bool Incomplete(string provider,JsonObject root)=>provider=="openrouter"?root["choices"]?[0]?["finish_reason"]?.GetValue<string>()=="length":provider=="gemini"?root["candidates"]?[0]?["finishReason"]?.GetValue<string>()=="MAX_TOKENS":root["status"]?.GetValue<string>()=="incomplete";
+    static bool Incomplete(string provider,JsonObject root)=>provider is "openrouter" or AiConnectionSettings.LocalProvider?root["choices"]?[0]?["finish_reason"]?.GetValue<string>()=="length":provider=="gemini"?root["candidates"]?[0]?["finishReason"]?.GetValue<string>()=="MAX_TOKENS":root["status"]?.GetValue<string>()=="incomplete";
     static List<StoredCall> ReadCalls(string provider,JsonObject root)
     {
         var calls=new List<StoredCall>();
@@ -211,7 +237,7 @@ public sealed partial class AiDirectorClient
             responses.Insert(0,new JsonObject{["type"]="input_text",["text"]=session.Responses[^1]!["content"]!.GetValue<string>()});session.Responses[^1]!["content"]=responses;
             foreach(var part in geminiResults)session.Gemini[^1]!["parts"]!.AsArray().Add(part?.DeepClone());
         }
-        else if(session.Provider=="openrouter")session.Chat.Add(new JsonObject{["role"]="user",["content"]=chat});
+        else if(session.Provider is "openrouter" or AiConnectionSettings.LocalProvider)session.Chat.Add(new JsonObject{["role"]="user",["content"]=chat});
         else if(session.Provider=="openai")session.Responses.Add(new JsonObject{["role"]="user",["content"]=responses});
         else session.Gemini.Add(new JsonObject{["role"]="user",["parts"]=geminiResults.DeepClone()});
     }

@@ -23,7 +23,7 @@ public partial class GoPrevisApp
 
     static string ProviderLabel(string provider)=>provider switch
     {
-        "openrouter"=>"OpenRouter","openai"=>"OpenAI", "gemini"=>"Google", _=>provider
+        "openrouter"=>"OpenRouter","openai"=>"OpenAI", "gemini"=>"Google",AiConnectionSettings.LocalProvider=>"Marvin", _=>provider
     };
 
     OptionButton NewDirectorModelChoice()
@@ -53,13 +53,14 @@ public partial class GoPrevisApp
             string lastSection="";
             foreach(var model in AiConnectionSettings.Presets)
             {
-                string section=model.Provider!="openrouter"?"Direct connections":model.IsBudget?"Budget":"Featured";
+                string section=model.Provider==AiConnectionSettings.LocalProvider?"On this computer":model.Provider!="openrouter"?"Direct connections":model.IsBudget?"Budget":"Featured";
                 if(section!=lastSection){choice.AddSeparator(section);lastSection=section;}
                 string name=model.Provider=="openrouter"?model.Name:model.Name+" · "+ProviderLabel(model.Provider);
                 choice.AddItem(name);
                 int index=choice.ItemCount-1;
                 choice.SetItemMetadata(index,model.Id);
-                choice.GetPopup().SetItemTooltip(index,model.Model+" · "+ProviderLabel(model.Provider));
+                choice.GetPopup().SetItemTooltip(index,model.Provider==AiConnectionSettings.LocalProvider
+                    ?"The model Marvin runs on this computer. No key and no cost.":model.Model+" · "+ProviderLabel(model.Provider));
                 if(model.Id==AiSettings.ProfileId)choice.Select(index);
             }
             if(AiSettings.IsCustom)
@@ -93,14 +94,19 @@ public partial class GoPrevisApp
     {
         if(_aiConnectionDialog==null||!GodotObject.IsInstanceValid(_aiConnectionDialog)||!_aiConnectionDialog.IsInsideTree())return;
         if(_aiModelPrice==null||!GodotObject.IsInstanceValid(_aiModelPrice)||!_aiConnectionDialog.IsAncestorOf(_aiModelPrice))return;
-        string provider=ConnectionProvider;
+        string provider=ConnectionProvider;bool local=provider==AiConnectionSettings.LocalProvider;
+        _aiKeyInput.Visible=_aiSpendingRow.Visible=!local;_aiMarvinAddress.Visible=local;
+        _aiConnectionInfo.Text=local?"Marvin runs the model on this computer, so no key is needed. Leave the address empty to find Marvin by itself."
+            :"Use your provider key. Keys stay on this computer and are excluded from saved projects and exports.";
         string modelId=_resumeConnectionModel??AiSettings.Model;
         _aiConnectionDialog.Title="AI connection · "+ProviderLabel(provider);
         _aiKeyInput.PlaceholderText=ProviderLabel(provider)+" API key · leave blank to keep current key";
         string? price=provider=="openrouter"
             ?CurrentDirectorModels().Models.FirstOrDefault(m=>m.Id==modelId)?.PriceLabel:null;
+        if(local){_aiModelPrice.Text="No cost. The model can be changed in Marvin; choose one that sees images.";_aiModelPrice.TooltipText="";}
+        else{
         _aiModelPrice.Text=price==null?ProviderLabel(provider)+" pricing applies to "+(_resumeConnectionModel??AiSettings.DisplayName)+".":price;
-        _aiModelPrice.TooltipText=modelId;
+        _aiModelPrice.TooltipText=modelId;}
         if(_vividiaConnectionButton!=null&&GodotObject.IsInstanceValid(_vividiaConnectionButton))
         {
             bool offered=AiCredentials.VividiaTarget(provider)!=null && (AiSettings.UseVividia||AiCredentials.VividiaHas(provider));
