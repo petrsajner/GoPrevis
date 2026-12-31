@@ -14,7 +14,7 @@ Set-Content -LiteralPath (Join-Path $PSScriptRoot 'output\.gdignore') -Value ''
 if ($LASTEXITCODE -ne 0) { throw 'C# build failed.' }
 & $previsGodot --headless --editor --path $PSScriptRoot --import --quit
 if ($LASTEXITCODE -ne 0) { throw 'Godot asset import failed.' }
-$previsOutput = Join-Path $PSScriptRoot 'build\GoPrevis-0.35.0-Windows'
+$previsOutput = Join-Path $PSScriptRoot 'build\GoPrevis-0.36.0-Windows'
 New-Item -ItemType Directory -Path $previsOutput -Force | Out-Null
 New-Item -ItemType Directory -Path (Join-Path $PSScriptRoot 'output') -Force | Out-Null
 $previsLog = Join-Path $PSScriptRoot 'output\export.log'

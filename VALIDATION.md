@@ -1,4 +1,4 @@
-# Development after 0.35.0 — a calmer view and controls that follow the mouse
+# GoPrevis 0.36.0 Alpha — a calmer view and controls that follow the mouse
 
 - **The picture is closed** until the button Picture or the key M opens it. **Film** shows the cut while the time is dragged in Set and Animate: every moment through the camera, in the state and with the changes of its shot. The active camera, the selection and the working view stay.
 - **The graph moves freely in time and value**: wheel both, Alt+wheel time, Ctrl+wheel values, middle button pans, Alt+middle button zooms each way, the numbers on the left stretch the values. F frames the selected keys in time and value, or the shown curves; Shift+F the whole shot. Pasting keys no longer throws away the detail one works in, and clicking a key no longer moves the graph.
